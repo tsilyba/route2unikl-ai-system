@@ -108,6 +108,19 @@ class GuardTests(IsolationTestBase):
             self.assert_blocked("service-account credential", google.auth.load_credentials_from_dict, {})
         self.assertNotIn(KEY_PATH, opened, "the key file is never opened")
 
+    def test_the_key_project_reader_is_refused_before_the_key_is_read(self):
+        opened = []
+        real_open = open
+
+        def spy_open(file, *args, **kwargs):
+            opened.append(str(file))
+            return real_open(file, *args, **kwargs)
+
+        with mock.patch("builtins.open", side_effect=spy_open):
+            self.assert_blocked("service-account credential", core_firebase.read_service_account_project_id,
+                                Path(KEY_PATH))
+        self.assertNotIn(KEY_PATH, opened, "the key file is never opened")
+
     def test_no_application_default_credentials(self):
         self.assert_blocked("application default credentials", fb_credentials.ApplicationDefault)
         self.assert_blocked("application default credentials", google.auth.default)
@@ -181,7 +194,8 @@ class IncidentPathTests(IsolationTestBase):
         stack = mock.patch.multiple(core_firebase, _initialized_config=None, _initialized_app=None)
         stack.start()
         self.addCleanup(stack.stop)
-        env = firebase_env({})  # production mode: no ROUTE2UNIKL_FIREBASE_MODE, no emulator hosts
+        # Production mode, selected explicitly (M3D-0A.2 removed the implicit default); no emulator hosts.
+        env = firebase_env({"ROUTE2UNIKL_FIREBASE_MODE": "production"})
         env.__enter__()
         self.addCleanup(env.__exit__, None, None, None)
 
@@ -189,6 +203,20 @@ class IncidentPathTests(IsolationTestBase):
         self.production_mode()
         self.assert_blocked("service-account credential", core_firebase.initialize_firebase)
         self.assertIsNone(core_firebase.initialized_config(), "nothing recorded as initialised")
+
+    def test_a_missing_mode_is_refused_before_the_key_reader_is_even_reached(self):
+        # M3D-0A.2: with no mode, initialization stops at the configuration check: no guard is even triggered.
+        stack = mock.patch.multiple(core_firebase, _initialized_config=None, _initialized_app=None)
+        stack.start()
+        self.addCleanup(stack.stop)
+        with firebase_env({}):
+            with self.assertRaises(core_firebase.FirebaseConfigError):
+                core_firebase.initialize_firebase()
+            with self.assertRaises(access.AccountAccessError) as ctx:
+                access.read_access_record("student-uid-123")
+        self.assertEqual(ctx.exception.code, access.FIREBASE_UNAVAILABLE)
+        self.assertEqual(isolation.BLOCKED[self.blocked_before:], [], "nothing reached any guarded path")
+        self.assertIsNone(core_firebase.initialized_config())
 
     def test_the_student_data_check_fails_closed_instead_of_reaching_production(self):
         self.production_mode()
@@ -199,8 +227,11 @@ class IncidentPathTests(IsolationTestBase):
             student_access.read_record_or_refuse("student-uid-123")
         self.assertEqual((refused.exception.status_code, refused.exception.detail["code"]),
                          (503, "ACCOUNT_STATUS_UNAVAILABLE"))
-        self.assertEqual(isolation.BLOCKED[-1], ("service-account credential", "credentials.Certificate"))
-        self.assertGreaterEqual(len(isolation.BLOCKED) - self.blocked_before, 2)
+        # Since M3D-0A the path stops even earlier: at the key-project check, before credentials.Certificate.
+        attempts = isolation.BLOCKED[self.blocked_before:]
+        self.assertEqual(isolation.BLOCKED[-1], ("service-account credential", "core.firebase key project reader"))
+        self.assertNotIn(("service-account credential", "credentials.Certificate"), attempts)
+        self.assertGreaterEqual(len(attempts), 2)
 
 
 TEST_MODULES = sorted(list((BACKEND_DIR / "tests").glob("test_*.py"))
@@ -210,7 +241,8 @@ AUDITED_MODULES = {"tests/test_auth.py", "tests/test_firebase_config.py", "tests
 GUARD_PACKAGES = ("tests", "integration_tests")
 GUARDED_ROOTS = ("core", "routes", "services", "main", "firebase_admin", "google")
 FIREBASE_ENV = ("ROUTE2UNIKL_FIREBASE_MODE", "ROUTE2UNIKL_EMULATOR_PROJECT_ID", "FIREBASE_AUTH_EMULATOR_HOST",
-                "FIRESTORE_EMULATOR_HOST", "GCLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT", "GOOGLE_APPLICATION_CREDENTIALS")
+                "FIRESTORE_EMULATOR_HOST", "GCLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT", "GOOGLE_APPLICATION_CREDENTIALS",
+                "ROUTE2UNIKL_STAGING_PROJECT_ID", "ROUTE2UNIKL_SERVICE_ACCOUNT_PATH")
 # Emulator settings for importing integration modules only: nothing connects at import time (port 9 is unused).
 FAKE_EMULATOR_ENV = {"FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9", "FIRESTORE_EMULATOR_HOST": "127.0.0.1:9",
                      "GCLOUD_PROJECT": "demo-route2unikl"}
@@ -253,17 +285,30 @@ for attempt in (lambda: credentials.Certificate("serviceAccountKey.json"),
     except iso.IsolationError:
         refused += 1
 for name in ("ROUTE2UNIKL_FIREBASE_MODE", "ROUTE2UNIKL_EMULATOR_PROJECT_ID", "FIREBASE_AUTH_EMULATOR_HOST",
-             "FIRESTORE_EMULATOR_HOST", "GCLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT"):
+             "FIRESTORE_EMULATOR_HOST", "GCLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT",
+             "ROUTE2UNIKL_STAGING_PROJECT_ID", "ROUTE2UNIKL_SERVICE_ACCOUNT_PATH"):
     os.environ.pop(name, None)
 from core import firebase as core_firebase
+blocked_before = len(iso.BLOCKED)
 try:
-    core_firebase.initialize_firebase()  # production mode: must be refused before the key is read
+    core_firebase.initialize_firebase()  # mode missing (M3D-0A.2): refused by configuration, no guard reached
+except core_firebase.FirebaseConfigError:
+    refused += 1
+except Exception as exc:
+    print("UNEXPECTED_MISSING_MODE", type(exc).__name__)
+    sys.exit(41)
+if len(iso.BLOCKED) != blocked_before:
+    print("MISSING_MODE_REACHED_A_GUARD")
+    sys.exit(42)
+os.environ["ROUTE2UNIKL_FIREBASE_MODE"] = "production"
+try:
+    core_firebase.initialize_firebase()  # explicit production: must be refused before the key is read
 except iso.IsolationError:
     refused += 1
 except Exception as exc:
     print("UNEXPECTED", type(exc).__name__)
     sys.exit(40)
-if refused != 5 or firebase_admin._apps or core_firebase.initialized_config() is not None:
+if refused != 6 or firebase_admin._apps or core_firebase.initialized_config() is not None:
     print("NOT_REFUSED", refused)
     sys.exit(50)
 print("PROTECTED", iso.installed_mode(), sorted({kind for kind, _ in iso.BLOCKED}))

@@ -5,7 +5,7 @@
 | Baseline date | 22 November 2026 (MYT) |
 | Branch | `feature/admin-module` |
 | Baseline commit | `2287868` (M1.5B), in sync with `origin/feature/admin-module` when this baseline was written |
-| Last updated | 26 November 2026 (MYT): **M3C Account Lifecycle Security Hardening: IMPLEMENTED BUT UNCOMMITTED, local emulators only, not deployed; owner browser walkthrough completed with partial coverage; final security audit PASS WITH LIMITATIONS (27 Nov 2026)** ([section 8 M](#m-m3c--account-lifecycle-security-hardening-emulator-only)): Disable/Enable locks renewed with an ownership check before every step, a 35-minute takeover grace and a stale-operation record check before every Firebase Authentication write (audit finding M1 mitigated, not eliminated); the backend's student-data endpoints enforce the experimental guard's decision in emulator mode (missing, malformed, disabled and deletion records refused; sessions before `sessionsValidAfter` refused: JL1, KL1, DL3); student self-service deletion through a protected, emulator-only backend endpoint that reuses the M3B-3 deletion, with a recent sign-in required, replacing the unsafe browser deletion (S4, FL6, DL5); the owner's profile delete removed from the experimental rules (S5/W1 under the guard); DL14 texts corrected; production behaviour of the backend unchanged; the production app no longer offers self-delete. M3B-3 (`0c3d3b0`) Admin Delete Student Account, **local emulators only, not deployed; owner browser walkthrough on 26 Nov 2026 partially verified the D1–D14 plan (5 verified, 8 partially verified, 1 not verified; D4, D5 and D13 incomplete)**: permanent deletion of `active` or `disabled` student accounts (Firebase Authentication account, `users`, `results` and `ai_assessments` documents), with a typed-email confirmation in the browser and a uid confirmation checked by the server; access closed first, data deleted in one atomic Firestore batch, Auth deleted only after the data removal is confirmed, minimal tombstone and audit record kept; every failure recorded and resumable, including an Auth account already gone ("Incomplete deletions"); administrators protected at three points; deletion locks renewed with a takeover grace period; the backend's student-data endpoints refuse accounts in deletion (JL1, emulator mode only); the L1 403-message defect fixed; saving S3's results in the app during the walkthrough opened the AI-assessment page, so the AI generation workflow was triggered (external AI provider request not verified; browser test plan corrected); post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable only as a local-emulator development milestone, **not production-ready** ([section 8 L](#l-m3b-3--admin-delete-student-account-emulator-only)). M3B-2 (`e5e41a6`) Admin Disable & Enable accounts, **local emulators only, not deployed**: protected endpoints mounted only in emulator mode, coordinated with the account-access record, operation locks, audit records, resumable incomplete operations, and Manage Users controls; owner browser walkthrough on 26 Nov 2026: 13/13 conversational checkpoints passed (owner-reported); these do not map one-to-one to the 13 planned tests, of which 3 were verified, 7 partially verified, 1 not verified and 2 covered by automated tests only; Firestore rules rejection, audit-record contents and old refresh-token behaviour after Enable were not manually verified; post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable as a local-emulator development milestone, **not production-ready** (Medium findings M1–M3 open) ([section 8 K](#k-m3b-2--admin-disable--enable-accounts-emulator-only)). M3B-1B-P1-B2B/C (`7936909`) local account integration, **local emulators only, not deployed**: the backend mounts the registration route only when it starts in Firebase emulator mode, and the React dev server uses the emulators and backend registration only with `VITE_USE_FIREBASE_EMULATORS=true`; production behaviour unchanged; owner browser walkthrough in emulator mode completed on 26 Nov 2026 (11 of 11 steps passed, with recorded limitations), after a password-length defect found in step M5 was fixed in the frontend; registration passwords containing hidden control characters (Unicode `Cc`) are now refused on both registration paths and the backend (JL9 change; owner browser retest pending) ([section 8 J](#j-m3b-1b-p1-b2bc--local-account-integration-emulator-only)). M3B-1B-P1-B2A (`29fcdd3`) trusted backend registration, **local emulator testing only**, **not deployed** ([section 8 I](#i-m3b-1b-p1-b2a--trusted-backend-registration-emulator-only)). M3B-1B-P1-B1 (`6e3675f`) backend account-access service for `account_access/{uid}` records, backend-only, **not deployed** ([section 8 H](#h-m3b-1b-p1-b1--backend-account-access-service)). M3B-1B-P1-A (`7ec0ecb`) Firebase Authentication emulator foundation for local development and tests; the backend records its Firebase configuration at initialization, refuses emulator settings in production mode, and re-checks the configuration before and after every token verification (503 on any mismatch) ([section 8 G](#g-m3b-1b-p1-a--firebase-authentication-emulator-foundation)). M3B-1B-P0 experimental Firestore account-access guard (`d646700`), an emulator proof of concept in test-only files, **not deployed**, production rules unchanged ([section 8 F](#f-m3b-1b-p0--experimental-firestore-account-access-guard)). 23 November 2026 (MYT): Admin sign-out hardening (`69bcc07`); Admin fail-closed security & testing register added ([section 8](#8-admin-module--fail-closed-security--testing-register)); M3A Manage Users (read-only) committed (`4905ac0`), M3B deferred; M2 Admin Dashboard & Sidebar implemented; browser-side Gemini OCR disabled for security; M1.5C **deferred**; frontend provider-secret review; shared grade validation for both grade-entry pages (see [section 5](#ocr-status-m15c-deferred)) |
+| Last updated | 27 November 2026 (MYT): **M3D-0A Backend Firebase environment isolation: IMPLEMENTED AND TESTED — UNCOMMITTED; `ROUTE2UNIKL_FIREBASE_MODE` now required (no default); M3D-0B NOT STARTED** ([section 8 N](#n-m3d-0a--backend-firebase-environment-isolation-implemented-and-tested-uncommitted)). Before that: **M3C Account Lifecycle Security Hardening: COMMITTED AND PUSHED as `55c9d06` (27 Nov 2026), local emulators only, not deployed; owner browser walkthrough completed with partial coverage; final security audit PASS WITH LIMITATIONS (27 Nov 2026)** ([section 8 M](#m-m3c--account-lifecycle-security-hardening-emulator-only)): Disable/Enable locks renewed with an ownership check before every step, a 35-minute takeover grace and a stale-operation record check before every Firebase Authentication write (audit finding M1 mitigated, not eliminated); the backend's student-data endpoints enforce the experimental guard's decision in emulator mode (missing, malformed, disabled and deletion records refused; sessions before `sessionsValidAfter` refused: JL1, KL1, DL3); student self-service deletion through a protected, emulator-only backend endpoint that reuses the M3B-3 deletion, with a recent sign-in required, replacing the unsafe browser deletion (S4, FL6, DL5); the owner's profile delete removed from the experimental rules (S5/W1 under the guard); DL14 texts corrected; production behaviour of the backend unchanged; the production app no longer offers self-delete. M3B-3 (`0c3d3b0`) Admin Delete Student Account, **local emulators only, not deployed; owner browser walkthrough on 26 Nov 2026 partially verified the D1–D14 plan (5 verified, 8 partially verified, 1 not verified; D4, D5 and D13 incomplete)**: permanent deletion of `active` or `disabled` student accounts (Firebase Authentication account, `users`, `results` and `ai_assessments` documents), with a typed-email confirmation in the browser and a uid confirmation checked by the server; access closed first, data deleted in one atomic Firestore batch, Auth deleted only after the data removal is confirmed, minimal tombstone and audit record kept; every failure recorded and resumable, including an Auth account already gone ("Incomplete deletions"); administrators protected at three points; deletion locks renewed with a takeover grace period; the backend's student-data endpoints refuse accounts in deletion (JL1, emulator mode only); the L1 403-message defect fixed; saving S3's results in the app during the walkthrough opened the AI-assessment page, so the AI generation workflow was triggered (external AI provider request not verified; browser test plan corrected); post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable only as a local-emulator development milestone, **not production-ready** ([section 8 L](#l-m3b-3--admin-delete-student-account-emulator-only)). M3B-2 (`e5e41a6`) Admin Disable & Enable accounts, **local emulators only, not deployed**: protected endpoints mounted only in emulator mode, coordinated with the account-access record, operation locks, audit records, resumable incomplete operations, and Manage Users controls; owner browser walkthrough on 26 Nov 2026: 13/13 conversational checkpoints passed (owner-reported); these do not map one-to-one to the 13 planned tests, of which 3 were verified, 7 partially verified, 1 not verified and 2 covered by automated tests only; Firestore rules rejection, audit-record contents and old refresh-token behaviour after Enable were not manually verified; post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable as a local-emulator development milestone, **not production-ready** (Medium findings M1–M3 open) ([section 8 K](#k-m3b-2--admin-disable--enable-accounts-emulator-only)). M3B-1B-P1-B2B/C (`7936909`) local account integration, **local emulators only, not deployed**: the backend mounts the registration route only when it starts in Firebase emulator mode, and the React dev server uses the emulators and backend registration only with `VITE_USE_FIREBASE_EMULATORS=true`; production behaviour unchanged; owner browser walkthrough in emulator mode completed on 26 Nov 2026 (11 of 11 steps passed, with recorded limitations), after a password-length defect found in step M5 was fixed in the frontend; registration passwords containing hidden control characters (Unicode `Cc`) are now refused on both registration paths and the backend (JL9 change; owner browser retest pending) ([section 8 J](#j-m3b-1b-p1-b2bc--local-account-integration-emulator-only)). M3B-1B-P1-B2A (`29fcdd3`) trusted backend registration, **local emulator testing only**, **not deployed** ([section 8 I](#i-m3b-1b-p1-b2a--trusted-backend-registration-emulator-only)). M3B-1B-P1-B1 (`6e3675f`) backend account-access service for `account_access/{uid}` records, backend-only, **not deployed** ([section 8 H](#h-m3b-1b-p1-b1--backend-account-access-service)). M3B-1B-P1-A (`7ec0ecb`) Firebase Authentication emulator foundation for local development and tests; the backend records its Firebase configuration at initialization, refuses emulator settings in production mode, and re-checks the configuration before and after every token verification (503 on any mismatch) ([section 8 G](#g-m3b-1b-p1-a--firebase-authentication-emulator-foundation)). M3B-1B-P0 experimental Firestore account-access guard (`d646700`), an emulator proof of concept in test-only files, **not deployed**, production rules unchanged ([section 8 F](#f-m3b-1b-p0--experimental-firestore-account-access-guard)). 23 November 2026 (MYT): Admin sign-out hardening (`69bcc07`); Admin fail-closed security & testing register added ([section 8](#8-admin-module--fail-closed-security--testing-register)); M3A Manage Users (read-only) committed (`4905ac0`), M3B deferred; M2 Admin Dashboard & Sidebar implemented; browser-side Gemini OCR disabled for security; M1.5C **deferred**; frontend provider-secret review; shared grade validation for both grade-entry pages (see [section 5](#ocr-status-m15c-deferred)) |
 | Production Firebase project | `route2unikl` |
 | Related documents | [CLAUDE.md](../CLAUDE.md) · [FIRESTORE_BASELINE.md](FIRESTORE_BASELINE.md) |
 
@@ -91,7 +91,7 @@ AI output quality or OCR accuracy.
 | M3B-1B-P1-B2B/C — Local account integration (emulator only), with the JL9 password fix | `7936909` | 26 Nov 2026 | 15 | Registration route mounted only in emulator mode; React dev server on the emulators only with `VITE_USE_FIREBASE_EMULATORS=true`; emulator-mode registration through the backend and a login-time access check; password rule on both registration paths (6–128 characters, no control characters); 9 emulator integration tests; owner browser walkthrough 11/11 (section 8 J). |
 | M3B-2 — Admin Disable & Enable accounts (emulator only) | `e5e41a6` | 26 Nov 2026 | 14 | Disable and Enable routes mounted only in emulator mode; coordinated with the access record; operation locks, audit records, resumable incomplete operations; Account access panel; 42 backend unit and 10 emulator integration tests, 22 frontend unit tests (section 8 K). |
 | M3B-3 — Admin Delete Student Account (emulator only) | `0c3d3b0` | 26 Nov 2026 | 20 | Permanent, recoverable deletion of student accounts and their `users`, `results` and `ai_assessments` documents; tombstone and audit; recovery list; student-data endpoints refuse accounts in deletion (emulator mode); L1 fixed; 38 backend unit, 14 emulator integration and 19 frontend unit tests; owner browser walkthrough partially verified the plan (D4, D5 and D13 incomplete); post-implementation audit PASS WITH LIMITATIONS; local-emulator development milestone only, not production-ready (section 8 L). |
-| M3C — Account Lifecycle Security Hardening (emulator only) | **Not committed** | 26 Nov 2026 | — | Disable/Enable lock hardening (renewal and ownership check before every step, takeover grace, stale-operation record check; M1 mitigated); strict student-data enforcement in emulator mode (JL1, KL1, DL3); emulator-only student self-deletion through the backend (S4, FL6, DL5); owner's profile delete removed from the experimental rules (S5/W1); DL14 texts; 41 backend unit, 11 emulator integration, 12 frontend unit and 4 rules tests; owner browser walkthrough with partial coverage; final audit PASS WITH LIMITATIONS (section 8 M). |
+| M3C — Account Lifecycle Security Hardening (emulator only) | `55c9d06` | 26 Nov 2026 | — | Disable/Enable lock hardening (renewal and ownership check before every step, takeover grace, stale-operation record check; M1 mitigated); strict student-data enforcement in emulator mode (JL1, KL1, DL3); emulator-only student self-deletion through the backend (S4, FL6, DL5); owner's profile delete removed from the experimental rules (S5/W1); DL14 texts; 41 backend unit, 11 emulator integration, 12 frontend unit and 4 rules tests; owner browser walkthrough with partial coverage; final audit PASS WITH LIMITATIONS (section 8 M). |
 
 Recorded test results (not re-run for this documentation baseline):
 
@@ -201,6 +201,7 @@ Recorded test results (not re-run for this documentation baseline):
   audit PASS WITH LIMITATIONS, no Critical or High findings; A1 and A2 corrected afterwards: backend tests — 303 tests,
   `OK`; emulator integration tests — 81 tests, `OK` (twice), plus `test_auth_emulator.py` executed directly — 14 `OK`
   (section 8 M).
+- **M3D-0A (backend Firebase environment isolation; uncommitted when recorded):** M3D-0A automated results (27 Nov 2026; mocks and synthetic values only; test-isolation guards active; no Firebase connection, no credentials read): backend unit tests 335 passed; configuration tests (`test_firebase_config.py`) 61 passed; isolation tests (`test_isolation.py`) 21 passed; emulator integration tests 81 passed; direct emulator authentication tests (`test_auth_emulator.py` run directly) 14 passed. L1 (implicit production default) resolved in M3D-0A.2 (section 8 N).
 
 ## 3. Repository status at baseline
 
@@ -346,8 +347,8 @@ Programme data exists in three places, read by different parts of the system:
 | 1 | M2 — Admin Dashboard and Sidebar | **Implemented.** Admin layout, sidebar, mobile navigation and logout; Admin access confirmed with `/api/admin/verify`. | Module cards are labelled "Coming soon"; no statistics. |
 | 2 | M3A — Manage Users (read-only) | **Implemented.** `require_admin` list and details endpoints using the Admin SDK; Manage Users and User Details pages. | Listing limits and missing-profile detection: see section 5. |
 | — | **M3B — Account actions** | Disable, enable and delete accounts. | **M3B-2 Disable & Enable** (section 8 K) and **M3B-3 Delete** (section 8 L, `0c3d3b0`; browser walkthrough partially verified; audit PASS WITH LIMITATIONS): implemented for the local emulators only; not usable in production until the production blockers in sections 8 J, K, L and M are met. |
-| — | **M3C — Account Lifecycle Security Hardening** | Disable/Enable lock hardening, strict student-data enforcement, backend student self-delete, experimental rules without the owner's delete, DL14 texts. | Implemented for the local emulators only (section 8 M); IMPLEMENTED BUT UNCOMMITTED; owner browser walkthrough with partial coverage; final audit PASS WITH LIMITATIONS. |
-| — | **M3D — Real Firebase staging** (proposed) | The account lifecycle against a separate staging project with test accounts only, never `route2unikl`. | Not started. Needs owner approval for each step (project creation, staging rules, staging admin claim, `auth_time` canary). |
+| — | **M3C — Account Lifecycle Security Hardening** | Disable/Enable lock hardening, strict student-data enforcement, backend student self-delete, experimental rules without the owner's delete, DL14 texts. | Implemented for the local emulators only (section 8 M); committed and pushed as `55c9d06`; owner browser walkthrough with partial coverage; final audit PASS WITH LIMITATIONS. |
+| — | **M3D — Real Firebase staging** (proposed) | The account lifecycle against a separate staging project with test accounts only, never `route2unikl`. | In progress: **M3D-0A** (backend Firebase environment isolation) IMPLEMENTED AND TESTED — UNCOMMITTED (section 8 N); **M3D-0B NOT STARTED**. Needs owner approval for each step (project creation, staging rules, staging admin claim, `auth_time` canary). |
 | 3 | M4 — Manage Programmes | Admin CRUD for programmes. | Decide the programme single source of truth and sync strategy first; guard the seeders. |
 | 4 | M5 — Manage Programme Criteria | Eligibility fields (`min_spm_credits`, `min_math_grade`, `min_bm_grade`, `min_bi_grade`, `requires_science`). | Consumed by `recommendation_service.py`. |
 | 5 | M6 — Manage Preparatory Resources | The 118 `preparatory_guideline` entries inside programme records. | Same data-consistency strategy as M4. |
@@ -457,7 +458,7 @@ Shared helper: `frontend/src/utils/signOutFlow.js` (`endSession`, `signOutThenRe
 
 | Evidence | Scope | Latest recorded result |
 |---|---|---|
-| Backend unit tests | `test_auth.py` (26), `test_admin_users.py` (37), `test_firebase_config.py` (31), `test_account_access_service.py` (23), `test_registration.py` (34), `test_account_actions.py` (42), `test_account_deletion.py` (38), `test_account_lifecycle_hardening.py` (53), `test_isolation.py` (19) | 303 tests, `OK` |
+| Backend unit tests | `test_auth.py` (26), `test_admin_users.py` (37), `test_firebase_config.py` (61), `test_account_access_service.py` (23), `test_registration.py` (34), `test_account_actions.py` (42), `test_account_deletion.py` (38), `test_account_lifecycle_hardening.py` (53), `test_isolation.py` (21) | 335 tests, `OK` |
 | Backend emulator integration tests (M3B-1B-P1-A, P1-B1, P1-B2A, P1-B2B/C, M3B-2, M3B-3) | `backend/integration_tests/`: `test_auth_emulator.py` (14), `test_account_access_service.py` (9), `test_registration_emulator.py` (13), `test_local_account_flow.py` (9), `test_account_actions_emulator.py` (10), `test_account_deletion_emulator.py` (14) and `test_account_lifecycle_emulator.py` (12) against the Authentication and Firestore emulators (`demo-route2unikl`), separate command (section G) | 81 tests, `OK` |
 | Frontend unit tests | `gradeEntry` (18), `adminNavigation` (12), `adminVerification` (13), `adminUsers` (24), `signOutFlow` (18), `firebaseEmulator` (8), `registrationApi` (22), `accountAccess` (6), `adminAccountActions` (38), `apiErrors` (5), `selfDeletion` (9) | 173/173 passed |
 | Firestore emulator tests (production rules) | `firestore-tests/rules.test.mjs` against `firestore.rules`, run by `npm test` (12 suites, defined in `shared-rules-suite.mjs`) | 44/44 passed |
@@ -588,16 +589,16 @@ states neither the range of `seconds()` nor the precision of timestamp compariso
 P1-A adds the Firebase Authentication emulator next to the existing Firestore emulator, adds an explicit
 backend emulator mode, and tests the existing backend authentication against emulator-created accounts.
 
-**Configuration.** `backend/core/firebase.py` selects the mode with `ROUTE2UNIKL_FIREBASE_MODE`:
+**Configuration.** `backend/core/firebase.py` selects the mode with `ROUTE2UNIKL_FIREBASE_MODE` (as recorded for P1-A; **superseded by M3D-0A, section N**: three modes, the variable is required, and production must be `route2unikl`):
 
-| Setting | Production mode (default) | Emulator mode |
+| Setting | Production mode | Emulator mode |
 |---|---|---|
-| `ROUTE2UNIKL_FIREBASE_MODE` | Unset or `production` | `emulator`. Any other value is refused. |
+| `ROUTE2UNIKL_FIREBASE_MODE` | `production`, set explicitly (unset also meant production until M3D-0A.2; it is refused since) | `emulator`. Any other value is refused (`staging` added in M3D-0A, section N). |
 | `ROUTE2UNIKL_EMULATOR_PROJECT_ID` | Must not be set | Required: a `demo-` project ID, for example `demo-route2unikl` |
 | `FIREBASE_AUTH_EMULATOR_HOST`, `FIRESTORE_EMULATOR_HOST` | Must not be set | Both required: a loopback `host:port` (`127.0.0.1`, `localhost` or `[::1]`) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Not checked (unchanged) | Must not be set |
-| `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT` | Not checked (unchanged) | If set, must equal the emulator project ID |
-| Credential | `backend/serviceAccountKey.json` (unchanged) | An anonymous emulator credential: no key file, no application-default credentials |
+| `GOOGLE_CLOUD_PROJECT`, `GCLOUD_PROJECT` | Not checked until M3D-0A; since then, if set, must be `route2unikl` | If set, must equal the emulator project ID |
+| Credential | `backend/serviceAccountKey.json` (since M3D-0A its `project_id` must be `route2unikl`, checked before initialisation) | An anonymous emulator credential: no key file, no application-default credentials |
 
 `firebase.json` adds the Authentication emulator on `127.0.0.1:9099`; the Firestore emulator stays on
 `127.0.0.1:8080`. The emulator integration tests are run from `backend/` with:
@@ -608,8 +609,9 @@ firebase emulators:exec --only auth,firestore --project demo-route2unikl --confi
 
 They are kept outside `backend/tests/`, so the default backend command never needs or starts an emulator.
 
-**Running the backend against the emulators** (local only): set the emulator-mode variables above and
-start the server bound to the loopback interface, for example `uvicorn main:app --host 127.0.0.1 --port 8000`
+**Running the backend against the emulators** (local only): set `ROUTE2UNIKL_FIREBASE_MODE=emulator` and the
+other emulator-mode variables above (the mode is required since M3D-0A.2; see section N), and start the server
+bound to the loopback interface, for example `uvicorn main:app --host 127.0.0.1 --port 8000`
 (127.0.0.1 is uvicorn's default; never `--host 0.0.0.0`). An emulator-mode backend accepts forged tokens
 (GL2), so it must not be reachable from other machines.
 
@@ -622,7 +624,7 @@ unsigned, wrong-algorithm and wrong-project tokens before any network request.
 
 | # | Protection | Implementation | Evidence |
 |---|---|---|---|
-| G1 | Production initialisation | With the mode unset or `production`, the first initialisation loads the same key file and initialises the app exactly as before. Later calls validate and reuse the app this module created without reloading the key; an app created elsewhere in the process is refused (G7). | Backend unit; Code inspection |
+| G1 | Production initialisation | With the mode `production` (unset was also accepted until M3D-0A.2 and is refused since, section N), the first initialisation loads the same key file and initialises the app exactly as before. Later calls validate and reuse the app this module created without reloading the key; an app created elsewhere in the process is refused (G7). | Backend unit; Code inspection |
 | G2 | Production mode refuses emulator settings | The Admin SDK reads `FIREBASE_AUTH_EMULATOR_HOST` and `FIRESTORE_EMULATOR_HOST` itself, and while the Auth variable is set it skips ID-token signature and expiry checks. Production mode therefore raises `FirebaseConfigError` if either host or the emulator project variable is present, before loading the key. Token verification then answers 503 `AUTH_SERVICE_UNAVAILABLE` without verifying any token. | Backend unit (every emulator setting, with and without an explicit `production` mode; 503 through the real `get_current_user`); Emulator integration (test 10; the limitation test shows a forged token being accepted when the variable is set) |
 | G3 | Emulator mode accepts only a complete, isolated configuration | Requires a `demo-` project and loopback hosts for both emulators; refuses application-default credentials, a conflicting Google project, an unknown mode and an existing non-emulator app. Any failure raises; there is no fallback to production. Error messages and logs name variables, never their values. | Backend unit; Emulator integration (test 10: five invalid configurations → 503, no app created, no request made); configuration mutation check (17 of 17 weakenings detected, covering G2, G3, G7 and G8; scratch scripts, not stored in the repository) |
 | G4 | No real credentials or production project in emulator mode | Anonymous credential; the test run replaces the key loader with one that fails if called; the app's project is the `demo-` project; the Firestore client uses the emulator host; every recorded HTTP request went to a loopback address. | Emulator integration (test 9, plus a check of all request hosts when the run ends) |
@@ -839,7 +841,7 @@ may be mounted or exposed, each deferred item needs a separate, approved change:
 login and account-access checks) that can be exercised in the browser against the emulators, with the
 experimental guard (section F) loaded into the Firestore emulator.
 
-| Component | Production (default; unchanged) | Local emulator mode |
+| Component | Production | Local emulator mode |
 |---|---|---|
 | Backend `main.py` | No registration route | Mounts `POST /api/account/register` when the backend starts in Firebase emulator mode (`registration_enabled()` in `backend/routes/registration.py`) |
 | React Firebase clients (`frontend/src/firebase.js`, `frontend/src/utils/firebaseEmulator.js`) | Configuration from `frontend/.env` | Only in the Vite dev server (`DEV`) with `VITE_USE_FIREBASE_EMULATORS` exactly `true`: the demo project `demo-route2unikl` with placeholder values, the Authentication emulator on `127.0.0.1:9099` and the Firestore emulator on `127.0.0.1:8080`, connected before first use. The Firebase SDK shows its "Running in emulator mode" banner. |
@@ -1834,7 +1836,7 @@ and M3, and L2–L7 (section K).
 
 ### M. M3C — Account Lifecycle Security Hardening (Emulator Only)
 
-> **Status: IMPLEMENTED BUT UNCOMMITTED; tested against the local Firebase emulators only; not deployed.
+> **Status: COMMITTED AND PUSHED as `55c9d06` (27 Nov 2026); tested against the local Firebase emulators only; not deployed.
 > Owner browser walkthrough (27 Nov 2026): completed with partial coverage (mapping below). Final security audit
 > (27 Nov 2026): PASS WITH LIMITATIONS, no Critical or High findings; A1 and A2 corrected. Production `firestore.rules`, `firebase.json` and
 > production data unchanged. Acceptable only as a local-emulator development milestone; NOT production-ready.**
@@ -2053,8 +2055,8 @@ concurrency and incomplete-operation recovery; removal of existing `results`/`ai
 refusal of administrator self-deletion; the production Profile restriction.
 
 **Final post-implementation security audit (27 Nov 2026, read-only): PASS WITH LIMITATIONS.** No Critical or High
-findings. M3C is acceptable only as a local-emulator development milestone; it is **IMPLEMENTED BUT UNCOMMITTED** and
-**not production-ready**. ML10 is resolved in local-emulator testing and **not verified on real Firebase**.
+findings. M3C is acceptable only as a local-emulator development milestone; at the time of the audit it was
+**IMPLEMENTED BUT UNCOMMITTED** (committed afterwards as `55c9d06`), and it is **not production-ready**. ML10 is resolved in local-emulator testing and **not verified on real Firebase**.
 
 | # | Severity | Finding | Status |
 |---|---|---|---|
@@ -2104,6 +2106,77 @@ incomplete operations (L7, ML6); the access-record backfill (FL5) and production
 `users` delete (S5/W1, DL4); real-Firebase evidence for M1/ML1, M2, M3 (including `/api/auth/me`), ML10 and the clock
 assumption (ML4); retention (DL6) and administrator-claim control (DL1); S1, S7, S8, S10, S11; the owner's decision D9
 on the production Profile restriction.
+
+### N. M3D-0A — Backend Firebase Environment Isolation (Implemented and Tested; Uncommitted)
+
+> **Status (27 Nov 2026): IMPLEMENTED AND TESTED — UNCOMMITTED; not authorized for commit. M3D-0B: NOT STARTED.**
+> No staging project exists. Production `firestore.rules`, `firebase.json`, the frontend and the account-lifecycle
+> routes are unchanged. The production key's project compatibility is UNVERIFIED (L6).
+
+**Purpose.** Prepare the backend for a future, separate staging project without any risk of reaching the wrong
+Firebase project: explicit modes, strict project identity, and staging credentials outside the repository.
+
+**Modes** (`backend/core/firebase.py`; `ROUTE2UNIKL_FIREBASE_MODE` is **required**, M3D-0A.2):
+
+| Mode | Use | Requirements | Refused |
+|---|---|---|---|
+| `emulator` | Day-to-day development and tests (local Firebase emulators) | `ROUTE2UNIKL_EMULATOR_PROJECT_ID` = a `demo-` project (`demo-route2unikl`); `FIREBASE_AUTH_EMULATOR_HOST` and `FIRESTORE_EMULATOR_HOST` = loopback `host:port` (`127.0.0.1:9099`, `127.0.0.1:8080`); anonymous emulator credential | `GOOGLE_APPLICATION_CREDENTIALS`; a conflicting `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT`; the staging-only settings |
+| `staging` | A future, separate real project with fictional accounts (**not available yet**) | `ROUTE2UNIKL_STAGING_PROJECT_ID` = a valid project ID that is neither `route2unikl` nor `demo-…`; `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` = an absolute path that resolves outside this repository; the key's `project_id` must equal the staging project | Every emulator setting; `GOOGLE_APPLICATION_CREDENTIALS`; a conflicting Google project. Enables **no** account-lifecycle feature |
+| `production` | The existing project `route2unikl` (**owner-authorized start only**) | `backend/serviceAccountKey.json`, whose `project_id` must be exactly `route2unikl` | Every emulator setting; the staging-only settings; a conflicting Google project |
+
+- **Fail closed:** a missing, blank (empty or whitespace-only) or invalid value (including different capitalisation
+  or surrounding spaces) raises `FirebaseConfigError` before anything else. The backend still starts, but
+  Firebase is not initialised, no key is read, no lifecycle route is mounted, and every authenticated endpoint
+  returns 503 (`get_current_user` cannot verify the token). There is no fallback to any mode.
+- **Identity before initialisation:** for `production` and `staging`, the key's `project_id` is read and compared
+  with the expected project **before** `credentials.Certificate` and `firebase_admin.initialize_app`; the running
+  app's project is compared again afterwards. Error messages name variables only (no paths, project values or key
+  contents).
+- **Lifecycle unchanged:** Disable/Enable, Delete, self-deletion, backend registration and the strict student-data
+  check remain emulator-only (their gates compare the mode with `emulator`).
+- **Test isolation:** `core.firebase.read_service_account_project_id` is blocked in every test process
+  (`backend/tests/isolation.py`); tests mock it. The real reader is exercised only on synthetic files.
+
+**Startup.** Day-to-day (emulator; from `backend/`, in a new PowerShell window):
+
+```powershell
+# From backend/, in a NEW PowerShell window (values set with $env: persist for the whole session)
+$env:ROUTE2UNIKL_FIREBASE_MODE = 'emulator'
+$env:ROUTE2UNIKL_EMULATOR_PROJECT_ID = 'demo-route2unikl'
+$env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Production (**owner-authorized only**, never the default development command):
+
+```powershell
+# OWNER-AUTHORIZED ONLY: connects to the production Firebase project route2unikl.
+# From backend/, in a NEW PowerShell window. Clears any emulator or staging setting, which production refuses.
+Remove-Item Env:ROUTE2UNIKL_EMULATOR_PROJECT_ID, Env:FIREBASE_AUTH_EMULATOR_HOST, Env:FIRESTORE_EMULATOR_HOST, Env:ROUTE2UNIKL_STAGING_PROJECT_ID, Env:ROUTE2UNIKL_SERVICE_ACCOUNT_PATH -ErrorAction SilentlyContinue
+$env:ROUTE2UNIKL_FIREBASE_MODE = 'production'
+.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Staging has no start command until a staging project exists (M3D-1).
+
+**Automated results.** M3D-0A automated results (27 Nov 2026; mocks and synthetic values only; test-isolation guards active; no Firebase connection, no credentials read): backend unit tests 335 passed; configuration tests (`test_firebase_config.py`) 61 passed; isolation tests (`test_isolation.py`) 21 passed; emulator integration tests 81 passed; direct emulator authentication tests (`test_auth_emulator.py` run directly) 14 passed. The full M3D-0A security review (read-only) returned PASS WITH LIMITATIONS; L1 was
+then fixed (M3D-0A.2).
+
+**Limitations**
+
+| # | Status | Limitation |
+|---|---|---|
+| L1 | **Resolved (M3D-0A.2)** | An unset mode used to mean production. `ROUTE2UNIKL_FIREBASE_MODE` is now required; missing, blank or invalid values are refused |
+| L2 | Open (Low, tests only) | A mutation harness that re-executes `core/firebase.py` would restore the real key-project reader in that process; `credentials.Certificate` and app creation stay blocked. Any harness must re-install or re-check the guards after re-executing a module |
+| L3 | Open (Info) | The staging key-path check recognises only this repository: another clone of it, or a hard link into it, is not detected |
+| L4 | Open (Info) | A key file swapped between the identity read and `credentials.Certificate` is caught only by the post-initialisation project check |
+| L5 | Open (Info) | Production refuses a conflicting `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT`; `GOOGLE_APPLICATION_CREDENTIALS` is still allowed (and ignored) in production and refused in staging |
+| L6 | **Open: UNVERIFIED** | Whether `backend/serviceAccountKey.json` belongs to `route2unikl`. Not checked (that would require reading the key). If it does not, a production start refuses to initialise Firebase (fails closed, 503). Only an owner-authorized production start can settle it |
+
+**Files (uncommitted):** `backend/core/firebase.py`, `backend/tests/isolation.py`, `backend/tests/test_firebase_config.py`,
+`backend/tests/test_isolation.py`; documentation (M3D-0A.3): `CLAUDE.md`, `docs/PROJECT_STATUS.md` (and the untracked
+`HANDOFF.md`).
 
 ### Future Admin Module report
 

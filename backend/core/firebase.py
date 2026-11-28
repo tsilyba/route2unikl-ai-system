@@ -1,18 +1,38 @@
 # backend/core/firebase.py
 """
-Firebase Admin SDK initialization in one of two explicit modes, selected by
-ROUTE2UNIKL_FIREBASE_MODE:
+Firebase Admin SDK initialization in one of three explicit modes, selected by
+ROUTE2UNIKL_FIREBASE_MODE (M3D-0A: staging added; production identity enforced). The variable is REQUIRED
+(M3D-0A.2): a missing, empty, whitespace-only or unknown value is refused before anything else happens, so
+nothing is ever initialized by default.
 
-- production (the default, variable unset): loads backend/serviceAccountKey.json
-  and connects to the real Firebase project. It refuses to start while any
-  emulator setting is present: the Admin SDK reads FIREBASE_AUTH_EMULATOR_HOST
-  and FIRESTORE_EMULATOR_HOST by itself, and with FIREBASE_AUTH_EMULATOR_HOST
-  set it no longer checks ID-token signatures.
+- production (ROUTE2UNIKL_FIREBASE_MODE=production): loads backend/serviceAccountKey.json
+  and connects to the real Firebase project, which must be exactly
+  PRODUCTION_PROJECT_ID (route2unikl). It refuses to start while any emulator
+  setting is present: the Admin SDK reads FIREBASE_AUTH_EMULATOR_HOST and
+  FIRESTORE_EMULATOR_HOST by itself, and with FIREBASE_AUTH_EMULATOR_HOST set it
+  no longer checks ID-token signatures. It also refuses the staging-only settings.
+
+- staging (a separate, real Firebase project with fictional accounts; no staging
+  project exists yet): requires ROUTE2UNIKL_STAGING_PROJECT_ID, which must be a
+  well-formed project ID that is neither route2unikl nor a demo- project, and
+  ROUTE2UNIKL_SERVICE_ACCOUNT_PATH, an absolute path to the staging key that
+  resolves OUTSIDE this Git repository. It refuses every emulator setting,
+  GOOGLE_APPLICATION_CREDENTIALS and a conflicting GOOGLE_CLOUD_PROJECT /
+  GCLOUD_PROJECT. Staging enables no account-lifecycle feature: those remain
+  emulator-only (their gates compare the mode with EMULATOR_MODE).
 
 - emulator (local development and tests only): never loads a service-account
   key or application-default credentials. Requires a demo- project ID
   (ROUTE2UNIKL_EMULATOR_PROJECT_ID) and loopback hosts for both the
-  Authentication and Firestore emulators.
+  Authentication and Firestore emulators. It refuses the staging-only settings.
+
+Project identity (production and staging): the expected project is known from the
+configuration before anything is initialized. The key file's project_id is read
+and compared with it BEFORE credentials.Certificate or firebase_admin.initialize_app
+is called; a mismatch, or a key that cannot be read as a service-account key, is
+refused. The running app's project is compared again after initialization. Only the
+"type" and "project_id" fields of the key are examined; nothing from it is ever
+logged, returned or put in an error message.
 
 The first successful initialization records an immutable FirebaseConfig (mode,
 project, emulator hosts, credential type) and the app it created. Later calls
@@ -25,10 +45,11 @@ Missing, malformed, conflicting or changed settings raise FirebaseConfigError.
 There is no fallback from one mode to the other. Error messages name variables
 only, never their values.
 """
+import json
 import os
 import re
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -38,6 +59,9 @@ from google.auth.credentials import AnonymousCredentials
 
 MODE_ENV = "ROUTE2UNIKL_FIREBASE_MODE"
 EMULATOR_PROJECT_ENV = "ROUTE2UNIKL_EMULATOR_PROJECT_ID"
+STAGING_PROJECT_ENV = "ROUTE2UNIKL_STAGING_PROJECT_ID"
+SERVICE_ACCOUNT_PATH_ENV = "ROUTE2UNIKL_SERVICE_ACCOUNT_PATH"
+STAGING_ONLY_ENVS = (STAGING_PROJECT_ENV, SERVICE_ACCOUNT_PATH_ENV)
 AUTH_EMULATOR_ENV = "FIREBASE_AUTH_EMULATOR_HOST"
 FIRESTORE_EMULATOR_ENV = "FIRESTORE_EMULATOR_HOST"
 EMULATOR_HOST_ENVS = (AUTH_EMULATOR_ENV, FIRESTORE_EMULATOR_ENV)
@@ -45,11 +69,23 @@ GOOGLE_PROJECT_ENVS = ("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT")
 GOOGLE_CREDENTIALS_ENV = "GOOGLE_APPLICATION_CREDENTIALS"
 
 PRODUCTION_MODE = "production"
+STAGING_MODE = "staging"
 EMULATOR_MODE = "emulator"
+MODES = (PRODUCTION_MODE, STAGING_MODE, EMULATOR_MODE)
 SERVICE_ACCOUNT_CREDENTIAL = "service_account"
 EMULATOR_CREDENTIAL = "emulator"
 
+# The one real production project. Production mode accepts no other.
+PRODUCTION_PROJECT_ID = "route2unikl"
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+REPOSITORY_DIR = BACKEND_DIR.parent
+# The production key's location (unchanged; ignored by Git). Staging keys must live outside the repository.
+PRODUCTION_SERVICE_ACCOUNT_PATH = BACKEND_DIR / "serviceAccountKey.json"
+
 _DEMO_PROJECT_ID = re.compile(r"demo-[a-z0-9][a-z0-9-]{0,24}")
+# Google Cloud project ID format: 6-30 characters, lowercase letters, digits and hyphens, starting with a letter
+# and not ending with a hyphen.
+_PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
 _LOOPBACK_HOST_PORT = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\]):([0-9]{1,5})")
 
 
@@ -89,14 +125,32 @@ def is_loopback_host_port(value) -> bool:
     return match is not None and 1 <= int(match.group(1)) <= 65535
 
 
+def is_project_id(value) -> bool:
+    return isinstance(value, str) and _PROJECT_ID.fullmatch(value) is not None
+
+
 def firebase_mode() -> str:
-    """Return the configured mode. Unset means production; anything unknown is an error."""
+    """Return the explicitly configured mode (M3D-0A.2: there is no default).
+
+    A missing, empty or whitespace-only value is refused, and so is anything other than exactly one of MODES
+    (no trimming or case folding): nothing falls back to production, staging or emulator mode.
+    """
     mode = os.environ.get(MODE_ENV)
-    if mode is None:
-        return PRODUCTION_MODE
-    if mode in (PRODUCTION_MODE, EMULATOR_MODE):
+    if mode is None or not mode.strip():
+        raise FirebaseConfigError(
+            f"{MODE_ENV} must be set explicitly to '{PRODUCTION_MODE}', '{STAGING_MODE}' or '{EMULATOR_MODE}'.")
+    if mode in MODES:
         return mode
-    raise FirebaseConfigError(f"{MODE_ENV} must be '{PRODUCTION_MODE}' or '{EMULATOR_MODE}'.")
+    raise FirebaseConfigError(
+        f"{MODE_ENV} must be '{PRODUCTION_MODE}', '{STAGING_MODE}' or '{EMULATOR_MODE}'.")
+
+
+def _refuse_present(names, mode: str, hint: str) -> None:
+    present = [name for name in names if name in os.environ]
+    if present:
+        raise FirebaseConfigError(
+            f"{mode.capitalize()} Firebase mode refuses to start while these settings are present: "
+            f"{', '.join(present)}. {hint}")
 
 
 def emulator_project_id() -> str:
@@ -114,6 +168,7 @@ def emulator_project_id() -> str:
     for name in GOOGLE_PROJECT_ENVS:
         if name in os.environ and os.environ[name] != project_id:
             raise FirebaseConfigError(f"{name} conflicts with {EMULATOR_PROJECT_ENV}.")
+    _refuse_present(STAGING_ONLY_ENVS, EMULATOR_MODE, "They are used only in staging mode.")
     return project_id
 
 
@@ -125,15 +180,85 @@ def _refuse_emulator_settings_in_production():
             f"{', '.join(present)}. Unset them, or set {MODE_ENV}={EMULATOR_MODE} for the local emulators.")
 
 
+def _refuse_conflicting_google_project(project_id: str, source: str) -> None:
+    for name in GOOGLE_PROJECT_ENVS:
+        if name in os.environ and os.environ[name] != project_id:
+            raise FirebaseConfigError(f"{name} conflicts with {source}.")
+
+
+def staging_project_id() -> str:
+    """Validate the staging environment (except the key file itself) and return its project ID."""
+    _refuse_present((*EMULATOR_HOST_ENVS, EMULATOR_PROJECT_ENV), STAGING_MODE,
+                    f"Unset them, or set {MODE_ENV}={EMULATOR_MODE} for the local emulators.")
+    if GOOGLE_CREDENTIALS_ENV in os.environ:
+        raise FirebaseConfigError(f"{GOOGLE_CREDENTIALS_ENV} must not be set in staging mode.")
+    project_id = os.environ.get(STAGING_PROJECT_ENV)
+    if not is_project_id(project_id):
+        raise FirebaseConfigError(f"{STAGING_PROJECT_ENV} must be a valid Firebase project ID.")
+    if project_id == PRODUCTION_PROJECT_ID:
+        raise FirebaseConfigError(f"{STAGING_PROJECT_ENV} must not be the production project.")
+    if project_id.startswith("demo-"):
+        raise FirebaseConfigError(f"{STAGING_PROJECT_ENV} must not be a demo- (emulator) project.")
+    _refuse_conflicting_google_project(project_id, STAGING_PROJECT_ENV)
+    staging_service_account_path()  # the path must be valid too; the key itself is checked before use
+    return project_id
+
+
+def staging_service_account_path() -> Path:
+    """The staging key path: absolute, and resolving outside this Git repository (no file access needed)."""
+    value = os.environ.get(SERVICE_ACCOUNT_PATH_ENV)
+    if not isinstance(value, str) or not value.strip():
+        raise FirebaseConfigError(f"{SERVICE_ACCOUNT_PATH_ENV} must be set in staging mode.")
+    path = Path(value)
+    if not path.is_absolute():
+        raise FirebaseConfigError(f"{SERVICE_ACCOUNT_PATH_ENV} must be an absolute path.")
+    resolved = path.resolve()
+    repository = REPOSITORY_DIR.resolve()
+    if resolved == repository or repository in resolved.parents:
+        raise FirebaseConfigError(
+            f"{SERVICE_ACCOUNT_PATH_ENV} must point outside the Route2UniKL repository.")
+    return resolved
+
+
 def _environment_config() -> FirebaseConfig:
     """The configuration the current environment requires. Raises if the environment is invalid."""
-    if firebase_mode() == EMULATOR_MODE:
+    mode = firebase_mode()
+    if mode == EMULATOR_MODE:
         project_id = emulator_project_id()
         return FirebaseConfig(EMULATOR_MODE, project_id, os.environ[AUTH_EMULATOR_ENV],
                               os.environ[FIRESTORE_EMULATOR_ENV], EMULATOR_CREDENTIAL)
+    if mode == STAGING_MODE:
+        return FirebaseConfig(STAGING_MODE, staging_project_id(), None, None, SERVICE_ACCOUNT_CREDENTIAL)
     _refuse_emulator_settings_in_production()
-    # In production the project comes from the service-account key, not from the environment.
-    return FirebaseConfig(PRODUCTION_MODE, None, None, None, SERVICE_ACCOUNT_CREDENTIAL)
+    _refuse_present(STAGING_ONLY_ENVS, PRODUCTION_MODE,
+                    f"They are used only with {MODE_ENV}={STAGING_MODE}.")
+    _refuse_conflicting_google_project(PRODUCTION_PROJECT_ID, "the production project")
+    return FirebaseConfig(PRODUCTION_MODE, PRODUCTION_PROJECT_ID, None, None, SERVICE_ACCOUNT_CREDENTIAL)
+
+
+def _service_account_path(mode: str) -> Path:
+    return staging_service_account_path() if mode == STAGING_MODE else PRODUCTION_SERVICE_ACCOUNT_PATH
+
+
+def read_service_account_project_id(path: Path) -> str:
+    """The project_id of a service-account key file, read BEFORE any Firebase initialization.
+
+    Only the "type" and "project_id" fields are examined; nothing from the file is logged, returned (except the
+    project ID) or put into an error message, and the file's location is not echoed either.
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        raise FirebaseConfigError("The service-account key file was not found.") from None
+    except (OSError, ValueError):
+        raise FirebaseConfigError("The service-account key file could not be read as JSON.") from None
+    if not isinstance(data, dict) or data.get("type") != "service_account":
+        raise FirebaseConfigError("The service-account key file is not a service-account key.")
+    project_id = data.get("project_id")
+    if not is_project_id(project_id):
+        raise FirebaseConfigError("The service-account key file has no valid project ID.")
+    return project_id
 
 
 def _app_config(app, required: FirebaseConfig) -> FirebaseConfig:
@@ -147,9 +272,9 @@ def _app_config(app, required: FirebaseConfig) -> FirebaseConfig:
         project_id = None
     if not isinstance(project_id, str) or not project_id:
         raise FirebaseConfigError("The Firebase app's project cannot be determined.")
-    if required.project_id is not None and project_id != required.project_id:
+    if project_id != required.project_id:
         raise FirebaseConfigError("The Firebase app's project does not match the configuration.")
-    return replace(required, project_id=project_id)
+    return required
 
 
 def _check_recorded_app(app, required: FirebaseConfig) -> None:
@@ -170,20 +295,19 @@ def _default_app():
 def _create_app(required: FirebaseConfig):
     """Create the default app. The configuration is recorded only after everything has succeeded."""
     global _initialized_config, _initialized_app
-    if _initialized_config is not None:
-        # The production project is known only once the key is loaded; it is compared below.
-        recorded = _initialized_config if required.project_id is not None \
-            else replace(_initialized_config, project_id=None)
-        if required != recorded:
-            raise FirebaseConfigError(
-                "The Firebase configuration differs from the one this process was initialized with.")
+    if _initialized_config is not None and required != _initialized_config:
+        raise FirebaseConfigError(
+            "The Firebase configuration differs from the one this process was initialized with.")
 
     if required.mode == EMULATOR_MODE:
         app = firebase_admin.initialize_app(EmulatorCredential(),
                                             {"projectId": required.project_id, "httpTimeout": 10})
     else:
-        backend_dir = Path(__file__).resolve().parent.parent
-        key_path = backend_dir / "serviceAccountKey.json"
+        key_path = _service_account_path(required.mode)
+        # Project identity is verified BEFORE any credential object or app is created (M3D-0A).
+        if read_service_account_project_id(key_path) != required.project_id:
+            raise FirebaseConfigError(
+                f"The service-account key belongs to a different Firebase project than {required.mode} mode requires.")
         cred = credentials.Certificate(str(key_path))
         app = firebase_admin.initialize_app(cred)
 

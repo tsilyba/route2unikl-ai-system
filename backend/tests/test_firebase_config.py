@@ -17,8 +17,11 @@ each test.
 import base64
 import contextlib
 import json
+import importlib
+import io
 import os
 import sys
+import tempfile
 import time
 import unittest
 from dataclasses import FrozenInstanceError
@@ -50,7 +53,10 @@ from routes import admin_users as admin_users_routes  # noqa: E402
 from routes import auth_check as auth_check_routes  # noqa: E402
 
 PROJECT = "demo-route2unikl"
-PRODUCTION_TEST_PROJECT = "route2unikl-unit-test"  # made up for these tests; never contacted
+# M3D-0A: production must be exactly route2unikl (only fake apps and mocked key reads use it here; nothing is
+# contacted). The made-up project of the earlier tests is now the synthetic staging project.
+PRODUCTION_PROJECT = core_firebase.PRODUCTION_PROJECT_ID
+STAGING_TEST_PROJECT = "route2unikl-unit-test"  # made up for these tests; never contacted
 KEY_PATH = str(BACKEND_DIR / "serviceAccountKey.json")
 # Used as a configuration value where an error message must not echo it.
 SENTINEL = "sentinel-value-7f3a9c"
@@ -59,9 +65,13 @@ FIREBASE_ENV_NAMES = (
     core_firebase.MODE_ENV,
     core_firebase.EMULATOR_PROJECT_ENV,
     *core_firebase.EMULATOR_HOST_ENVS,
+    *core_firebase.STAGING_ONLY_ENVS,
     *core_firebase.GOOGLE_PROJECT_ENVS,
     core_firebase.GOOGLE_CREDENTIALS_ENV,
 )
+
+# M3D-0A.2: production must be selected explicitly; an empty environment means "mode missing" and is refused.
+PRODUCTION_ENV = {"ROUTE2UNIKL_FIREBASE_MODE": "production"}
 
 VALID_EMULATOR_ENV = {
     "ROUTE2UNIKL_FIREBASE_MODE": "emulator",
@@ -71,9 +81,30 @@ VALID_EMULATOR_ENV = {
 }
 
 PRODUCTION_CONFIG = core_firebase.FirebaseConfig(
-    "production", PRODUCTION_TEST_PROJECT, None, None, "service_account")
+    "production", PRODUCTION_PROJECT, None, None, "service_account")
 EMULATOR_CONFIG = core_firebase.FirebaseConfig(
     "emulator", PROJECT, "127.0.0.1:9099", "127.0.0.1:8080", "emulator")
+STAGING_CONFIG = core_firebase.FirebaseConfig(
+    "staging", STAGING_TEST_PROJECT, None, None, "service_account")
+# A synthetic staging key location OUTSIDE the repository (the system temp folder). No file is created there:
+# the key's project is always mocked, and the real reader is blocked by tests/isolation.py.
+OUTSIDE_KEY_PATH = str(Path(tempfile.gettempdir()) / "route2unikl-synthetic-staging-key.json")
+VALID_STAGING_ENV = {
+    "ROUTE2UNIKL_FIREBASE_MODE": "staging",
+    "ROUTE2UNIKL_STAGING_PROJECT_ID": STAGING_TEST_PROJECT,
+    "ROUTE2UNIKL_SERVICE_ACCOUNT_PATH": OUTSIDE_KEY_PATH,
+}
+
+
+def staging_env(**changes):
+    """The valid staging environment with some variables changed (None removes one)."""
+    env = dict(VALID_STAGING_ENV)
+    for name, value in changes.items():
+        if value is None:
+            env.pop(name, None)
+        else:
+            env[name] = value
+    return env
 
 # Endpoints protected by get_current_user (student) or require_admin, with a token allowed on each.
 PROTECTED_ENDPOINTS = (
@@ -106,7 +137,7 @@ def emulator_env(**changes):
 
 
 def mode_label(env):
-    return env.get("ROUTE2UNIKL_FIREBASE_MODE", "production")
+    return env.get("ROUTE2UNIKL_FIREBASE_MODE", "missing")
 
 
 def bearer(token):
@@ -152,7 +183,10 @@ class FakeFirebaseApps:
 class FirebaseTestBase(unittest.TestCase):
     def setUp(self):
         self.fake = FakeFirebaseApps()
-        self.service_account = SimpleNamespace(project_id=PRODUCTION_TEST_PROJECT)
+        self.service_account = SimpleNamespace(project_id=PRODUCTION_PROJECT)
+        # The key file is never read in tests (tests/isolation.py blocks the real reader): its project is mocked.
+        self.key_project = self.patch("core.firebase.read_service_account_project_id",
+                                      return_value=PRODUCTION_PROJECT)
         self.certificate = self.patch("core.firebase.credentials.Certificate", return_value=self.service_account)
         self.initialize_app = self.patch("core.firebase.firebase_admin.initialize_app",
                                          side_effect=self.fake.initialize_app)
@@ -170,7 +204,7 @@ class FirebaseTestBase(unittest.TestCase):
         return patcher.start()
 
     def reset_mocks(self):
-        for m in (self.certificate, self.initialize_app, self.delete_app, self.firestore_client):
+        for m in (self.key_project, self.certificate, self.initialize_app, self.delete_app, self.firestore_client):
             m.reset_mock()
 
     def reset_firebase(self):
@@ -200,6 +234,7 @@ class FirebaseTestBase(unittest.TestCase):
         """Initialization raises FirebaseConfigError without loading a key or creating an app."""
         self.reset_mocks()
         message = self.assert_config_error(core_firebase.initialize_firebase, env)
+        self.key_project.assert_not_called()
         self.certificate.assert_not_called()
         self.initialize_app.assert_not_called()
         self.firestore_client.assert_not_called()
@@ -208,7 +243,7 @@ class FirebaseTestBase(unittest.TestCase):
 
 class ProductionModeTests(FirebaseTestBase):
     def test_production_initialization_loads_the_service_account_and_records_the_configuration(self):
-        for env in ({}, {"ROUTE2UNIKL_FIREBASE_MODE": "production"}):
+        for env in (PRODUCTION_ENV,):
             with self.subTest(env=env):
                 self.reset_firebase()
                 self.assertIs(self.initialize(env), mock.sentinel.db)
@@ -218,10 +253,9 @@ class ProductionModeTests(FirebaseTestBase):
                 self.assertEqual(core_firebase.initialized_config(), PRODUCTION_CONFIG)
 
     def test_repeated_initialization_reuses_the_recorded_app_without_reloading_the_key(self):
-        self.initialize({})
+        self.initialize(PRODUCTION_ENV)
         snapshot = core_firebase.initialized_config()
-        self.assertIs(self.initialize({}), mock.sentinel.db)
-        self.assertIs(self.initialize({"ROUTE2UNIKL_FIREBASE_MODE": "production"}), mock.sentinel.db)
+        self.assertIs(self.initialize(PRODUCTION_ENV), mock.sentinel.db)
         self.certificate.assert_called_once_with(KEY_PATH)
         self.initialize_app.assert_called_once()
         self.assertIs(core_firebase.initialized_config(), snapshot)
@@ -230,15 +264,15 @@ class ProductionModeTests(FirebaseTestBase):
         for name in ("FIREBASE_AUTH_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST",
                      "ROUTE2UNIKL_EMULATOR_PROJECT_ID"):
             for value in ("127.0.0.1:9099", "", SENTINEL):
-                for mode in ({}, {"ROUTE2UNIKL_FIREBASE_MODE": "production"}):
+                for mode in (PRODUCTION_ENV,):
                     with self.subTest(name=name, value=value, mode=mode):
                         message = self.assert_refused({**mode, name: value})
                         self.assertIn(name, message)
 
     def test_an_app_not_created_by_this_module_is_refused(self):
         self.fake.initialize_app(self.service_account)  # created elsewhere
-        self.assert_refused({})
-        self.assert_config_error(core_firebase.check_runtime_configuration, {})
+        self.assert_refused(PRODUCTION_ENV)
+        self.assert_config_error(core_firebase.check_runtime_configuration, PRODUCTION_ENV)
         self.assertIsNone(core_firebase.initialized_config())
 
     def test_service_account_is_loaded_only_in_production_mode(self):
@@ -252,10 +286,69 @@ class ModeSelectionTests(FirebaseTestBase):
                      "test", "development", "false", SENTINEL):
             # Alone (a fallback to production would load the service account) and with the
             # emulator settings (a fallback to emulator mode would start the emulator app).
-            for env in ({}, VALID_EMULATOR_ENV):
+            for env in (PRODUCTION_ENV, VALID_EMULATOR_ENV):
                 with self.subTest(mode=mode, with_emulator_settings=bool(env)):
                     message = self.assert_refused({**env, "ROUTE2UNIKL_FIREBASE_MODE": mode})
                     self.assertTrue(message.startswith("ROUTE2UNIKL_FIREBASE_MODE must be"), message)
+
+    def test_a_missing_empty_or_blank_mode_is_refused_before_any_initialization(self):
+        # M3D-0A.2: no implicit production default. assert_refused also proves that the key's project was not
+        # read and that no Certificate, app or Firestore client was created.
+        missing = [
+            ("unset, nothing else", {}),
+            ("empty", {"ROUTE2UNIKL_FIREBASE_MODE": ""}),
+            ("space", {"ROUTE2UNIKL_FIREBASE_MODE": " "}),
+            ("tab and newline", {"ROUTE2UNIKL_FIREBASE_MODE": "\t\n"}),
+            ("unset, complete staging settings", staging_env(ROUTE2UNIKL_FIREBASE_MODE=None)),
+            ("unset, complete emulator settings", emulator_env(ROUTE2UNIKL_FIREBASE_MODE=None)),
+            ("empty, complete emulator settings", emulator_env(ROUTE2UNIKL_FIREBASE_MODE="")),
+        ]
+        for label, env in missing:
+            with self.subTest(label):
+                message = self.assert_refused(env)
+                self.assertIn("ROUTE2UNIKL_FIREBASE_MODE must be set explicitly", message)
+                self.assert_config_error(core_firebase.check_runtime_configuration, env)
+
+    def test_padded_or_miscased_mode_names_are_not_trimmed_into_a_valid_mode(self):
+        for value in ("production ", " production", "Production", "PRODUCTION", "production\n", "\tstaging",
+                      "emulator ", "Emulator"):
+            with self.subTest(value=value):
+                message = self.assert_refused({**VALID_STAGING_ENV, "ROUTE2UNIKL_FIREBASE_MODE": value})
+                self.assertIn("ROUTE2UNIKL_FIREBASE_MODE must be 'production', 'staging' or 'emulator'", message)
+
+    def test_explicit_modes_are_each_accepted(self):
+        for env, project in ((PRODUCTION_ENV, PRODUCTION_PROJECT), (VALID_STAGING_ENV, STAGING_TEST_PROJECT),
+                             (VALID_EMULATOR_ENV, PROJECT)):
+            with self.subTest(mode=mode_label(env)):
+                self.reset_firebase()
+                self.key_project.return_value = project
+                self.service_account.project_id = project
+                self.initialize(env)
+                self.assertEqual((core_firebase.initialized_config().mode, core_firebase.initialized_config().project_id),
+                                 (env["ROUTE2UNIKL_FIREBASE_MODE"], project))
+
+    def test_with_the_mode_missing_the_backend_starts_without_firebase_and_mounts_no_lifecycle_route(self):
+        from routes import account_self_service, admin_account_actions, registration
+        with firebase_env({}):
+            self.assertFalse(admin_account_actions.account_actions_enabled())
+            self.assertFalse(registration.registration_enabled())
+            self.assertFalse(account_self_service.self_service_enabled())
+        sys.modules.pop("main", None)
+        output = io.StringIO()
+        try:
+            with firebase_env({}), contextlib.redirect_stdout(output):
+                main = importlib.import_module("main")   # main.py's own initialize_firebase() runs and is refused
+            paths = sorted(main.app.openapi()["paths"])
+        finally:
+            sys.modules.pop("main", None)
+        self.assertIn("ROUTE2UNIKL_FIREBASE_MODE must be set explicitly", output.getvalue())
+        self.assertNotIn("Firebase successfully connected", output.getvalue())
+        self.key_project.assert_not_called()
+        self.certificate.assert_not_called()
+        self.initialize_app.assert_not_called()
+        self.assertIsNone(core_firebase.initialized_config())
+        self.assertFalse([p for p in paths if p.endswith(("/disable", "/enable", "/delete", "/register", "/access"))
+                          or "account-operations" in p])
 
     def test_emulator_mode_without_its_settings_never_falls_back_to_production(self):
         # No emulator host or project is set, so a fallback would load the service account.
@@ -340,7 +433,7 @@ class InitializationLifecycleTests(FirebaseTestBase):
             snapshot.auth_emulator_host = "127.0.0.1:9100"
 
     def test_a_failure_after_creating_the_app_removes_it_and_can_be_retried(self):
-        for env in ({}, VALID_EMULATOR_ENV):
+        for env in (PRODUCTION_ENV, VALID_EMULATOR_ENV):
             with self.subTest(mode=mode_label(env)):
                 self.reset_firebase()
                 self.firestore_client.side_effect = RuntimeError("Firestore client unavailable")
@@ -358,19 +451,19 @@ class InitializationLifecycleTests(FirebaseTestBase):
 
     def test_an_unreadable_key_or_unknown_project_records_nothing_and_can_be_retried(self):
         self.certificate.side_effect = FileNotFoundError("serviceAccountKey.json")
-        with firebase_env({}), self.assertRaises(FileNotFoundError):
+        with firebase_env(PRODUCTION_ENV), self.assertRaises(FileNotFoundError):
             core_firebase.initialize_firebase()
         self.initialize_app.assert_not_called()
         self.assertIsNone(core_firebase.initialized_config())
 
         self.certificate.side_effect = None
         self.service_account.project_id = None
-        self.assert_config_error(core_firebase.initialize_firebase, {})
+        self.assert_config_error(core_firebase.initialize_firebase, PRODUCTION_ENV)
         self.assertEqual(self.fake.apps, {}, "the app with an unknown project is removed")
         self.assertIsNone(core_firebase.initialized_config())
 
-        self.service_account.project_id = PRODUCTION_TEST_PROJECT
-        self.initialize({})
+        self.service_account.project_id = PRODUCTION_PROJECT
+        self.initialize(PRODUCTION_ENV)
         self.assertEqual(core_firebase.initialized_config(), PRODUCTION_CONFIG)
 
     def test_recreating_a_removed_app_requires_the_recorded_configuration(self):
@@ -389,41 +482,41 @@ class InitializationLifecycleTests(FirebaseTestBase):
         self.check(VALID_EMULATOR_ENV)
 
     def test_a_recreated_production_app_must_have_the_recorded_project(self):
-        self.initialize({})
+        self.initialize(PRODUCTION_ENV)
         snapshot = core_firebase.initialized_config()
         self.fake.apps.clear()
         self.service_account.project_id = "another-project"
-        self.assert_config_error(core_firebase.initialize_firebase, {})
+        self.assert_config_error(core_firebase.initialize_firebase, PRODUCTION_ENV)
         self.assertEqual(self.fake.apps, {})
         self.assertIs(core_firebase.initialized_config(), snapshot)
 
 
 class RuntimeConfigurationTests(FirebaseTestBase):
     def test_uninitialized_state_is_refused(self):
-        for env in ({}, VALID_EMULATOR_ENV):
+        for env in (PRODUCTION_ENV, VALID_EMULATOR_ENV):
             with self.subTest(mode=mode_label(env)):
                 self.assert_config_error(core_firebase.check_runtime_configuration, env)
 
     def test_the_recorded_configuration_passes(self):
-        for env in ({}, VALID_EMULATOR_ENV):
+        for env in (PRODUCTION_ENV, VALID_EMULATOR_ENV):
             with self.subTest(mode=mode_label(env)):
                 self.reset_firebase()
                 self.initialize(env)
                 self.check(env)
 
     def test_production_refuses_emulator_settings_introduced_after_initialization(self):
-        self.initialize({})
+        self.initialize(PRODUCTION_ENV)
         for name, value in (("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099"),
                             ("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080"),
                             ("ROUTE2UNIKL_EMULATOR_PROJECT_ID", PROJECT),
                             ("FIREBASE_AUTH_EMULATOR_HOST", SENTINEL)):
             for call in (core_firebase.check_runtime_configuration, core_firebase.initialize_firebase):
                 with self.subTest(name=name, value=value, call=call.__name__):
-                    self.assertIn(name, self.assert_config_error(call, {name: value}))
-        self.check({})
+                    self.assertIn(name, self.assert_config_error(call, {**PRODUCTION_ENV, name: value}))
+        self.check(PRODUCTION_ENV)
 
     def test_mode_changes_after_initialization_are_refused(self):
-        self.initialize({})
+        self.initialize(PRODUCTION_ENV)
         for env in (VALID_EMULATOR_ENV, {"ROUTE2UNIKL_FIREBASE_MODE": SENTINEL}):
             with self.subTest(initialized="production", env=env):
                 self.assert_config_error(core_firebase.check_runtime_configuration, env)
@@ -463,12 +556,12 @@ class RuntimeConfigurationTests(FirebaseTestBase):
         self.assert_config_error(core_firebase.check_runtime_configuration, VALID_EMULATOR_ENV)
 
         self.reset_firebase()
-        self.initialize({})
+        self.initialize(PRODUCTION_ENV)
         self.fake.get_app().credential = core_firebase.EmulatorCredential()
-        self.assert_config_error(core_firebase.check_runtime_configuration, {})
+        self.assert_config_error(core_firebase.check_runtime_configuration, PRODUCTION_ENV)
 
     def test_a_removed_or_replaced_app_is_refused(self):
-        for env in ({}, VALID_EMULATOR_ENV):
+        for env in (PRODUCTION_ENV, VALID_EMULATOR_ENV):
             with self.subTest(mode=mode_label(env)):
                 self.reset_firebase()
                 self.initialize(env)
@@ -501,7 +594,7 @@ class AuthenticationEndpointTests(FirebaseTestBase):
         self.assertEqual(response.json()["detail"]["code"], "AUTH_SERVICE_UNAVAILABLE")
 
     def test_the_recorded_configuration_authenticates_and_admin_claims_are_still_enforced(self):
-        for env in ({}, VALID_EMULATOR_ENV):
+        for env in (PRODUCTION_ENV, VALID_EMULATOR_ENV):
             with self.subTest(mode=mode_label(env)):
                 self.reset_firebase()
                 self.verify.reset_mock()
@@ -518,9 +611,12 @@ class AuthenticationEndpointTests(FirebaseTestBase):
 
     def test_a_configuration_mismatch_returns_503_on_every_protected_endpoint_without_verifying(self):
         scenarios = [
-            ("production, Auth emulator host injected", {}, {"FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"}),
-            ("production, Firestore emulator host injected", {}, {"FIRESTORE_EMULATOR_HOST": "127.0.0.1:8080"}),
-            ("production, switched to emulator mode", {}, VALID_EMULATOR_ENV),
+            ("production, Auth emulator host injected", PRODUCTION_ENV,
+             {**PRODUCTION_ENV, "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"}),
+            ("production, Firestore emulator host injected", PRODUCTION_ENV,
+             {**PRODUCTION_ENV, "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8080"}),
+            ("production, switched to emulator mode", PRODUCTION_ENV, VALID_EMULATOR_ENV),
+            ("production, mode removed", PRODUCTION_ENV, {}),
             ("emulator, Auth host changed", VALID_EMULATOR_ENV,
              emulator_env(FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9100")),
             ("emulator, Firestore host changed", VALID_EMULATOR_ENV,
@@ -543,7 +639,10 @@ class AuthenticationEndpointTests(FirebaseTestBase):
 
     def test_an_invalid_configuration_before_initialization_returns_503_without_loading_credentials(self):
         cases = {
-            "production mode with the Auth emulator host set": {"FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"},
+            "production mode with the Auth emulator host set": {**PRODUCTION_ENV, "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"},
+            "mode missing (M3D-0A.2)": {},
+            "mode empty (M3D-0A.2)": {"ROUTE2UNIKL_FIREBASE_MODE": ""},
+            "mode whitespace only (M3D-0A.2)": {"ROUTE2UNIKL_FIREBASE_MODE": "   "},
             "emulator mode with the production project": emulator_env(ROUTE2UNIKL_EMULATOR_PROJECT_ID="route2unikl"),
             "emulator mode with a non-loopback host": emulator_env(FIREBASE_AUTH_EMULATOR_HOST="0.0.0.0:9099"),
             "emulator mode without the Firestore emulator": emulator_env(FIRESTORE_EMULATOR_HOST=None),
@@ -560,7 +659,7 @@ class AuthenticationEndpointTests(FirebaseTestBase):
 
     def test_a_configuration_change_during_verification_rejects_the_verified_identity(self):
         changes = [
-            ("production, Auth emulator host injected", {}, {"FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"}),
+            ("production, Auth emulator host injected", PRODUCTION_ENV, {"FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099"}),
             ("emulator, Auth host changed", VALID_EMULATOR_ENV, {"FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9100"}),
             ("emulator, switched to production", VALID_EMULATOR_ENV, {"ROUTE2UNIKL_FIREBASE_MODE": "production"}),
         ]
@@ -585,10 +684,283 @@ class AuthenticationEndpointTests(FirebaseTestBase):
 
 class FakeServiceAccount(credentials.Base):
     """Stands in for the service-account key: a made-up project and anonymous credentials."""
-    project_id = PRODUCTION_TEST_PROJECT
+    project_id = STAGING_TEST_PROJECT
 
     def get_credential(self):
         return AnonymousCredentials()
+
+
+# =====================================================================================================
+# M3D-0A: explicit staging mode, strict project identity and credential-path isolation. Synthetic values
+# only: the key's project is always mocked (the real reader is blocked by tests/isolation.py), and the app
+# registry, Certificate and Firestore client are the fakes of FirebaseTestBase.
+# =====================================================================================================
+class StagingModeTests(FirebaseTestBase):
+    def setUp(self):
+        super().setUp()
+        self.service_account.project_id = STAGING_TEST_PROJECT
+        self.key_project.return_value = STAGING_TEST_PROJECT
+
+    def test_valid_staging_configuration_verifies_the_key_project_first_then_initializes(self):
+        order = []
+        self.key_project.side_effect = lambda path: (order.append("read key project"), STAGING_TEST_PROJECT)[1]
+        self.certificate.side_effect = lambda path: (order.append("Certificate"), self.service_account)[1]
+        self.assertIs(self.initialize(VALID_STAGING_ENV), mock.sentinel.db)
+        self.assertEqual(order, ["read key project", "Certificate"], "identity is checked before any credential")
+        resolved = Path(OUTSIDE_KEY_PATH).resolve()
+        self.key_project.assert_called_once_with(resolved)
+        self.certificate.assert_called_once_with(str(resolved))
+        self.initialize_app.assert_called_once_with(self.service_account)
+        self.assertEqual(core_firebase.initialized_config(), STAGING_CONFIG)
+        self.check(VALID_STAGING_ENV)
+
+    def test_staging_never_falls_back_to_the_production_key(self):
+        self.initialize(VALID_STAGING_ENV)
+        self.assertNotIn(KEY_PATH, [str(c.args[0]) for c in self.certificate.call_args_list])
+        self.assertNotIn(Path(KEY_PATH), [c.args[0] for c in self.key_project.call_args_list])
+
+    def test_a_missing_or_malformed_staging_project_is_refused_before_initialization(self):
+        for value in (None, "", "Route2UniKL-Staging", "staging project", "x", "abc12", "a" * 31, "-route2unikl",
+                      "route2unikl-", "1route2unikl", "route2unikl_staging", " route2unikl-staging"):
+            with self.subTest(value=value):
+                message = self.assert_refused(staging_env(ROUTE2UNIKL_STAGING_PROJECT_ID=value))
+                self.assertIn("ROUTE2UNIKL_STAGING_PROJECT_ID", message)
+
+    def test_staging_refuses_the_production_project(self):
+        message = self.assert_refused(staging_env(ROUTE2UNIKL_STAGING_PROJECT_ID=PRODUCTION_PROJECT))
+        self.assertIn("must not be the production project", message)
+
+    def test_staging_refuses_demo_projects(self):
+        for value in ("demo-route2unikl", "demo-staging", "demo-route2unikl-staging"):
+            with self.subTest(value=value):
+                message = self.assert_refused(staging_env(ROUTE2UNIKL_STAGING_PROJECT_ID=value))
+                self.assertIn("demo-", message)
+
+    def test_staging_refuses_every_emulator_setting_and_application_default_credentials(self):
+        for name, value in (("FIREBASE_AUTH_EMULATOR_HOST", "127.0.0.1:9099"),
+                            ("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080"),
+                            ("ROUTE2UNIKL_EMULATOR_PROJECT_ID", PROJECT),
+                            ("FIREBASE_AUTH_EMULATOR_HOST", SENTINEL),
+                            ("GOOGLE_APPLICATION_CREDENTIALS", SENTINEL),
+                            ("GOOGLE_APPLICATION_CREDENTIALS", "")):
+            with self.subTest(name=name, value=value):
+                self.assertIn(name, self.assert_refused(staging_env(**{name: value})))
+
+    def test_staging_refuses_a_conflicting_google_project_and_accepts_a_matching_one(self):
+        for name in ("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT"):
+            for value in (PRODUCTION_PROJECT, "demo-route2unikl", "", SENTINEL):
+                with self.subTest(name=name, value=value):
+                    self.assertIn(name, self.assert_refused(staging_env(**{name: value})))
+        self.initialize(staging_env(GOOGLE_CLOUD_PROJECT=STAGING_TEST_PROJECT))
+        self.assertEqual(core_firebase.initialized_config(), STAGING_CONFIG)
+
+    def test_staging_changes_after_initialization_are_refused(self):
+        self.initialize(VALID_STAGING_ENV)
+        cases = {
+            "staging project changed": staging_env(ROUTE2UNIKL_STAGING_PROJECT_ID="route2unikl-other"),
+            "switched to production": PRODUCTION_ENV,
+            "switched to emulator": VALID_EMULATOR_ENV,
+            "key path removed": staging_env(ROUTE2UNIKL_SERVICE_ACCOUNT_PATH=None),
+            "emulator host injected": staging_env(FIREBASE_AUTH_EMULATOR_HOST="127.0.0.1:9099"),
+        }
+        for label, env in cases.items():
+            for call in (core_firebase.check_runtime_configuration, core_firebase.initialize_firebase):
+                with self.subTest(label, call=call.__name__):
+                    self.assert_config_error(call, env)
+        self.check(VALID_STAGING_ENV)
+
+
+class ProjectIdentityTests(FirebaseTestBase):
+    def assert_identity_refused(self, env, key_project):
+        """Refused after reading the key's project, BEFORE Certificate or initialize_app is called."""
+        self.reset_firebase()
+        self.key_project.return_value = key_project
+        message = self.assert_config_error(core_firebase.initialize_firebase, env)
+        self.key_project.assert_called_once()
+        self.certificate.assert_not_called()
+        self.initialize_app.assert_not_called()
+        self.firestore_client.assert_not_called()
+        self.assertIsNone(core_firebase.initialized_config())
+        self.assertNotIn(key_project, message, "the key's project is not echoed")
+        return message
+
+    def test_production_accepts_exactly_the_production_project(self):
+        self.initialize(PRODUCTION_ENV)
+        self.key_project.assert_called_once_with(Path(KEY_PATH))
+        self.assertEqual(core_firebase.initialized_config().project_id, "route2unikl")
+        self.assertEqual(PRODUCTION_PROJECT, "route2unikl")
+
+    def test_production_refuses_a_key_for_any_other_project(self):
+        for key_project in ("route2unikl-staging", STAGING_TEST_PROJECT, "demo-route2unikl", SENTINEL):
+            with self.subTest(key_project=key_project):
+                message = self.assert_identity_refused(PRODUCTION_ENV, key_project)
+                self.assertIn("different Firebase project", message)
+
+    def test_staging_refuses_a_key_for_another_project_including_production(self):
+        for key_project in (PRODUCTION_PROJECT, "route2unikl-other", "demo-route2unikl", SENTINEL):
+            with self.subTest(key_project=key_project):
+                self.assert_identity_refused(VALID_STAGING_ENV, key_project)
+
+    def test_an_unreadable_or_invalid_key_is_refused_before_initialization(self):
+        self.key_project.side_effect = core_firebase.FirebaseConfigError("The service-account key file was not found.")
+        for env in (PRODUCTION_ENV, VALID_STAGING_ENV):
+            with self.subTest(mode=mode_label(env)):
+                self.reset_firebase()
+                self.assert_config_error(core_firebase.initialize_firebase, env)
+                self.certificate.assert_not_called()
+                self.initialize_app.assert_not_called()
+                self.assertIsNone(core_firebase.initialized_config())
+
+    def test_the_running_app_must_still_have_the_expected_project(self):
+        # Defence in depth: even if the key's project matched, an app reporting another project is refused.
+        self.service_account.project_id = "route2unikl-other"
+        self.assert_config_error(core_firebase.initialize_firebase, PRODUCTION_ENV)
+        self.assertEqual(self.fake.apps, {}, "the app is removed")
+        self.assertIsNone(core_firebase.initialized_config())
+
+    def test_production_refuses_the_staging_only_settings(self):
+        for name, value in (("ROUTE2UNIKL_STAGING_PROJECT_ID", "route2unikl-staging"),
+                            ("ROUTE2UNIKL_SERVICE_ACCOUNT_PATH", OUTSIDE_KEY_PATH),
+                            ("ROUTE2UNIKL_SERVICE_ACCOUNT_PATH", SENTINEL)):
+            for mode in (PRODUCTION_ENV,):
+                with self.subTest(name=name, mode=mode):
+                    self.assertIn(name, self.assert_refused({**mode, name: value}))
+
+    def test_production_refuses_a_conflicting_google_project(self):
+        for name in ("GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT"):
+            for value in ("route2unikl-staging", "demo-route2unikl", SENTINEL):
+                with self.subTest(name=name, value=value):
+                    self.assertIn(name, self.assert_refused({**PRODUCTION_ENV, name: value}))
+        self.initialize({**PRODUCTION_ENV, "GOOGLE_CLOUD_PROJECT": PRODUCTION_PROJECT})
+
+    def test_emulator_mode_refuses_the_staging_only_settings(self):
+        for name in ("ROUTE2UNIKL_STAGING_PROJECT_ID", "ROUTE2UNIKL_SERVICE_ACCOUNT_PATH"):
+            with self.subTest(name=name):
+                self.assertIn(name, self.assert_refused(emulator_env(**{name: OUTSIDE_KEY_PATH})))
+
+    def test_unknown_mode_names_are_refused_and_staging_is_listed(self):
+        for mode in ("Staging", "STAGING", "stage", "staging ", "prod-staging", "staging,production"):
+            with self.subTest(mode=mode):
+                message = self.assert_refused({**VALID_STAGING_ENV, "ROUTE2UNIKL_FIREBASE_MODE": mode})
+                self.assertIn("'staging'", message)
+
+
+class CredentialPathTests(FirebaseTestBase):
+    def setUp(self):
+        super().setUp()
+        self.key_project.return_value = STAGING_TEST_PROJECT
+        self.service_account.project_id = STAGING_TEST_PROJECT
+
+    def test_a_staging_key_inside_the_repository_is_refused(self):
+        repository = core_firebase.REPOSITORY_DIR
+        for value in (KEY_PATH,                                            # the production key itself
+                      str(repository / "staging-key.json"),
+                      str(repository / "backend" / "keys" / "staging.json"),
+                      str(repository / "frontend" / ".." / "backend" / "x.json"),
+                      # starts outside (the temp folder), climbs to the drive root, then descends into the repository
+                      str(Path(tempfile.gettempdir()).joinpath(*[".."] * len(Path(tempfile.gettempdir()).resolve().parts[1:]))
+                          / repository.relative_to(repository.anchor) / "k.json"),
+                      str(repository)):
+            with self.subTest(value=value):
+                message = self.assert_refused(staging_env(ROUTE2UNIKL_SERVICE_ACCOUNT_PATH=value))
+                self.assertIn("outside the Route2UniKL repository", message)
+                self.assertNotIn(value, message, "the path is not echoed")
+
+    def test_a_missing_empty_or_relative_staging_key_path_is_refused(self):
+        for value in (None, "", "   ", "serviceAccountKey.json", "keys/staging.json", "..\\staging.json"):
+            with self.subTest(value=value):
+                self.assertIn("ROUTE2UNIKL_SERVICE_ACCOUNT_PATH",
+                              self.assert_refused(staging_env(ROUTE2UNIKL_SERVICE_ACCOUNT_PATH=value)))
+
+    def test_an_absolute_path_outside_the_repository_is_accepted_without_reading_it(self):
+        self.assertEqual(core_firebase.staging_service_account_path.__name__, "staging_service_account_path")
+        with firebase_env(VALID_STAGING_ENV):
+            path = core_firebase.staging_service_account_path()
+        self.assertEqual(path, Path(OUTSIDE_KEY_PATH).resolve())
+        self.assertFalse(path.exists(), "a synthetic location: no file is created or read")
+        self.key_project.assert_not_called()
+
+
+class ServiceAccountReaderTests(unittest.TestCase):
+    """The real key-project reader, exercised ONLY on synthetic files in a temporary folder outside the
+    repository (it is blocked everywhere else in the test process by tests/isolation.py)."""
+
+    def setUp(self):
+        self.reader = isolation._real["read_service_account_project_id"]
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+
+    def write(self, content):
+        path = Path(self.folder.name) / "synthetic-key.json"
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def test_the_real_reader_is_blocked_in_tests(self):
+        with self.assertRaises(isolation.IsolationError):
+            core_firebase.read_service_account_project_id(Path(KEY_PATH))
+
+    def test_reads_only_the_project_of_a_service_account_key(self):
+        path = self.write(json.dumps({"type": "service_account", "project_id": "route2unikl-staging",
+                                      "private_key": SENTINEL, "client_email": SENTINEL}))
+        self.assertEqual(self.reader(path), "route2unikl-staging")
+
+    def test_invalid_keys_are_refused_without_echoing_their_contents(self):
+        cases = {
+            "not JSON": SENTINEL,
+            "not an object": json.dumps([SENTINEL]),
+            "not a service-account key": json.dumps({"type": "authorized_user", "project_id": "route2unikl",
+                                                     "refresh_token": SENTINEL}),
+            "missing project": json.dumps({"type": "service_account", "private_key": SENTINEL}),
+            "invalid project": json.dumps({"type": "service_account", "project_id": SENTINEL + " x",
+                                           "private_key": SENTINEL}),
+        }
+        for label, content in cases.items():
+            with self.subTest(label):
+                path = self.write(content)
+                with self.assertRaises(core_firebase.FirebaseConfigError) as ctx:
+                    self.reader(path)
+                self.assertNotIn(SENTINEL, str(ctx.exception))
+                self.assertNotIn(str(path), str(ctx.exception))
+        with self.assertRaises(core_firebase.FirebaseConfigError) as ctx:
+            self.reader(Path(self.folder.name) / "missing.json")
+        self.assertIn("not found", str(ctx.exception))
+
+
+class LifecycleGateTests(unittest.TestCase):
+    """Account-lifecycle features stay emulator-only: staging and production enable nothing."""
+
+    def test_the_lifecycle_gates_are_closed_outside_emulator_mode(self):
+        from routes import account_self_service, admin_account_actions, registration
+        for env in ({}, {"ROUTE2UNIKL_FIREBASE_MODE": "production"}, VALID_STAGING_ENV):
+            with self.subTest(mode=mode_label(env)), firebase_env(env):
+                self.assertFalse(admin_account_actions.account_actions_enabled())
+                self.assertFalse(registration.registration_enabled())
+                self.assertFalse(account_self_service.self_service_enabled())
+        with firebase_env(VALID_EMULATOR_ENV):
+            self.assertTrue(admin_account_actions.account_actions_enabled())
+
+    def test_the_strict_student_data_check_is_not_enabled_in_staging(self):
+        from core import student_access
+        with mock.patch("core.student_access.core_firebase.initialized_config", return_value=STAGING_CONFIG):
+            self.assertFalse(student_access._emulator_mode())
+
+    def test_main_mounts_no_lifecycle_route_in_staging_or_production(self):
+        def lifecycle_paths(env):
+            sys.modules.pop("main", None)
+            try:
+                with firebase_env(env), mock.patch("core.firebase.initialize_firebase", return_value=None), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    main = importlib.import_module("main")
+                return sorted(p for p in main.app.openapi()["paths"]
+                              if p.endswith(("/access", "/disable", "/enable", "/delete", "/register"))
+                              or "account-operations" in p)
+            finally:
+                sys.modules.pop("main", None)
+
+        for env in ({}, {"ROUTE2UNIKL_FIREBASE_MODE": "production"}, VALID_STAGING_ENV):
+            with self.subTest(mode=mode_label(env)):
+                self.assertEqual(lifecycle_paths(env), [])
+        self.assertTrue(lifecycle_paths(VALID_EMULATOR_ENV), "control: emulator mode still mounts them")
 
 
 def make_jwt(header, payload, signature=""):
@@ -597,10 +969,12 @@ def make_jwt(header, payload, signature=""):
     return f"{encode(header)}.{encode(payload)}.{signature}"
 
 
-class ProductionVerifierTests(unittest.TestCase):
-    """The real Admin SDK verifier, reached through production-mode initialization, rejects
-    forged and invalid tokens. A real app is created with FakeServiceAccount (no key file);
-    any HTTP request fails the test, so nothing reaches Google."""
+class NonEmulatorVerifierTests(unittest.TestCase):
+    """The real Admin SDK verifier, reached through non-emulator initialization, rejects forged and invalid
+    tokens. Since M3D-0A production must be exactly route2unikl, and the test-isolation guards (correctly) refuse
+    even a fake app for that project, so this runs in STAGING mode with a made-up project: the same
+    service-account code path and the same real verifier. A real app is created with FakeServiceAccount (no key
+    file; the key's project is mocked); any HTTP request fails the test, so nothing reaches Google."""
 
     def setUp(self):
         if firebase_admin._apps:
@@ -608,7 +982,9 @@ class ProductionVerifierTests(unittest.TestCase):
         stack = contextlib.ExitStack()
         self.addCleanup(stack.close)
         stack.enter_context(mock.patch.multiple(core_firebase, _initialized_config=None, _initialized_app=None))
-        stack.enter_context(firebase_env({}))
+        stack.enter_context(firebase_env(staging_env()))
+        stack.enter_context(mock.patch("core.firebase.read_service_account_project_id",
+                                       return_value=STAGING_TEST_PROJECT))
         stack.enter_context(mock.patch("core.firebase.credentials.Certificate", return_value=FakeServiceAccount()))
         stack.enter_context(mock.patch("core.firebase.firestore.client", return_value=mock.sentinel.db))
         stack.enter_context(mock.patch.object(requests.Session, "send",
@@ -620,9 +996,9 @@ class ProductionVerifierTests(unittest.TestCase):
         self.client = TestClient(app)
 
     def test_forged_and_invalid_tokens_are_rejected_without_any_network_request(self):
-        self.assertEqual(core_firebase.initialized_config(), PRODUCTION_CONFIG)
+        self.assertEqual(core_firebase.initialized_config(), STAGING_CONFIG)
         now = int(time.time())
-        claims = {"iss": f"https://securetoken.google.com/{PRODUCTION_TEST_PROJECT}", "aud": PRODUCTION_TEST_PROJECT,
+        claims = {"iss": f"https://securetoken.google.com/{STAGING_TEST_PROJECT}", "aud": STAGING_TEST_PROJECT,
                   "sub": "admin-uid", "iat": now, "exp": now + 3600, "auth_time": now, "admin": True}
         other_project = {**claims, "aud": "another-project", "iss": "https://securetoken.google.com/another-project"}
         tokens = {

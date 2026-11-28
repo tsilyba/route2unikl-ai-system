@@ -46,12 +46,38 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 |---|---|---|
 | Frontend dev server / lint / build | `frontend/` | `npm run dev` · `npm run lint` · `npm run build` |
 | Frontend unit tests (Node test runner; no browser, Firebase or network) | `frontend/` | `node --test "src/**/*.test.js"` |
-| Backend server (frontend expects port 8000) | `backend/` (venv active) | `uvicorn main:app --reload --port 8000` |
+| Backend server, day-to-day (local emulators; frontend expects port 8000) | `backend/` (venv active) | Set `ROUTE2UNIKL_FIREBASE_MODE=emulator` and the emulator variables, then `python -m uvicorn main:app --host 127.0.0.1 --port 8000` (see "Backend Firebase mode" below) |
 | Backend tests (mocked: no network, AI or ChromaDB) | `backend/` | `python -m unittest discover -s tests -t . -v` |
 | Firestore rules tests (local emulator, `demo-route2unikl`) | `firestore-tests/` | `npm test` |
 
 Rules tests need the Firebase CLI and Java. Keep `@firebase/rules-unit-testing` on 5.x while using Node 22.
 Calling the assessment endpoint on a running backend consumes live AI quota.
+
+### Backend Firebase mode (required since M3D-0A.2)
+
+`ROUTE2UNIKL_FIREBASE_MODE` must be set explicitly; there is **no default**. A missing, blank or invalid value
+(including different capitalisation or surrounding spaces) fails closed: the backend starts but does not
+initialise Firebase, nothing connects, and every authenticated endpoint returns 503.
+
+| Mode | Use | Requirements |
+|---|---|---|
+| `emulator` | **Day-to-day development and testing** (local Firebase emulators) | `ROUTE2UNIKL_EMULATOR_PROJECT_ID=demo-route2unikl`; `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`; `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`; `GOOGLE_APPLICATION_CREDENTIALS` unset; `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` unset or `demo-route2unikl`. Bind to `127.0.0.1`, never `0.0.0.0` |
+| `staging` | A future, separate real Firebase project with fictional accounts. **Not available yet** (no staging project exists; M3D-1) | `ROUTE2UNIKL_STAGING_PROJECT_ID` (a valid project ID, never `route2unikl`, never `demo-…`) and `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` (absolute, outside this repository); no emulator settings; no `GOOGLE_APPLICATION_CREDENTIALS`. Enables no account-lifecycle feature |
+| `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | `backend/serviceAccountKey.json`, whose `project_id` must be `route2unikl` (checked before initialisation); no emulator or staging settings |
+
+Day-to-day backend start (emulator mode):
+
+```powershell
+# From backend/, in a NEW PowerShell window (values set with $env: persist for the whole session)
+$env:ROUTE2UNIKL_FIREBASE_MODE = 'emulator'
+$env:ROUTE2UNIKL_EMULATOR_PROJECT_ID = 'demo-route2unikl'
+$env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+The production start command is in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) section 8 N and needs the owner's
+approval each time. The local, untracked `HANDOFF.md` (section 6.2a) repeats it with handoff details.
 
 ## Security rules (non-negotiable)
 
@@ -76,6 +102,7 @@ Calling the assessment endpoint on a running backend consumes live AI quota.
 - Seeders and data scripts: `npm run seed`, `scripts/seedPrograms.js`, `scripts/uploadPrograms.js`,
   `backend/seed_chroma.py`, `scripts/build_master_json.py`.
 - Live AI provider calls (the backend assessment endpoint and any future OCR endpoint).
+- Starting the backend with `ROUTE2UNIKL_FIREBASE_MODE=production` or `staging` (it connects to real Firebase).
 - Admin SDK writes to production, setting custom claims, creating or deleting accounts.
 - Signing in as, or impersonating, any account with privileged credentials or custom tokens.
 - Destructive Git commands: `reset --hard`, `clean`, force-push, amending published commits.

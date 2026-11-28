@@ -17,7 +17,9 @@ process:
   1. firebase_admin.credentials.Certificate      -> raises: no service-account key can be loaded; so do the
                                                     direct loaders google.oauth2.service_account.Credentials.
                                                     from_service_account_file / _info and google.auth.
-                                                    load_credentials_from_file / _dict (audit A2)
+                                                    load_credentials_from_file / _dict (audit A2), and
+                                                    core.firebase.read_service_account_project_id, which
+                                                    reads a key's project before initialization (M3D-0A)
   2. firebase_admin.credentials.ApplicationDefault and google.auth.default
                                                  -> raise: no Application Default Credentials
   3. firebase_admin.initialize_app               -> refuses the production project (route2unikl), an app
@@ -89,6 +91,12 @@ def _blocked_credentials_loader(*args, **kwargs):
     _block("service-account credential", "google.auth credentials loader")
 
 
+# core.firebase reads a key file's project_id before initialization (M3D-0A). In tests it must be mocked; an
+# unmocked call never opens the file.
+def _blocked_key_project_reader(*args, **kwargs):
+    _block("service-account credential", "core.firebase key project reader")
+
+
 def _guarded_initialize_app(credential=None, options=None, name="[DEFAULT]"):
     if credential is None:
         _block("Firebase app", "no explicit credential")
@@ -155,8 +163,11 @@ def install(mode: str = UNIT) -> None:
         raise ValueError("mode must be 'unit' or 'emulator'")
     _check_environment(mode)
     if _state["mode"] is None:
+        from core import firebase as core_firebase  # local import: after the guards module itself loads
         _real.update(initialize_app=firebase_admin.initialize_app, connect=socket.socket.connect,
-                     connect_ex=socket.socket.connect_ex, getaddrinfo=socket.getaddrinfo)
+                     connect_ex=socket.socket.connect_ex, getaddrinfo=socket.getaddrinfo,
+                     read_service_account_project_id=core_firebase.read_service_account_project_id)
+        core_firebase.read_service_account_project_id = _blocked_key_project_reader
         fb_credentials.Certificate = BlockedCertificate
         fb_credentials.ApplicationDefault = BlockedApplicationDefault
         google.auth.default = _blocked_google_auth_default
@@ -193,7 +204,9 @@ def require_guards(mode: str = UNIT) -> None:
 
 def guards_in_place() -> bool:
     """True only if every guard is still the installed one (checked before a test exercises it)."""
+    from core import firebase as core_firebase
     return (_state["mode"] is not None
+            and core_firebase.read_service_account_project_id is _blocked_key_project_reader
             and fb_credentials.Certificate is BlockedCertificate
             and fb_credentials.ApplicationDefault is BlockedApplicationDefault
             and google.auth.default is _blocked_google_auth_default
