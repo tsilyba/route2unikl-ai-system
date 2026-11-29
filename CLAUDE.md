@@ -44,7 +44,8 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 
 | Task | Directory | Command |
 |---|---|---|
-| Frontend dev server / lint / build | `frontend/` | `npm run dev` · `npm run lint` · `npm run build` |
+| Frontend dev server, day-to-day (local emulators; the backend's CORS allows only port 5173) | `frontend/` | Set `VITE_ROUTE2UNIKL_ENV=emulator` (and `VITE_USE_FIREBASE_EMULATORS=true`), then `node .\node_modules\vite\bin\vite.js --host=127.0.0.1 --port=5173 --strictPort` (see "Frontend Firebase environment" below) |
+| Frontend lint / build | `frontend/` | `npm run lint` · `npm run build` (a build needs `VITE_ROUTE2UNIKL_ENV` set in the terminal; without it the bundle shows only an error page) |
 | Frontend unit tests (Node test runner; no browser, Firebase or network) | `frontend/` | `node --test "src/**/*.test.js"` |
 | Backend server, day-to-day (local emulators; frontend expects port 8000) | `backend/` (venv active) | Set `ROUTE2UNIKL_FIREBASE_MODE=emulator` and the emulator variables, then `python -m uvicorn main:app --host 127.0.0.1 --port 8000` (see "Backend Firebase mode" below) |
 | Backend tests (mocked: no network, AI or ChromaDB) | `backend/` | `python -m unittest discover -s tests -t . -v` |
@@ -79,6 +80,42 @@ $env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
 The production start command is in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) section 8 N and needs the owner's
 approval each time. The local, untracked `HANDOFF.md` (section 6.2a) repeats it with handoff details.
 
+### Frontend Firebase environment (required since M3D-0B.1)
+
+`VITE_ROUTE2UNIKL_ENV` must be set explicitly; there is **no default**. It is validated before Firebase is initialised.
+A missing, empty or invalid value (exact match only: no trimming, no case-folding) fails closed: the browser shows a
+"Route2UniKL cannot start" page, Firebase is not initialised, and nothing falls back to another project. A Firebase
+SDK failure after validation shows the same page with a generic message.
+
+| Mode | Use | Requirements |
+|---|---|---|
+| `emulator` | **Day-to-day development** (local emulators, `demo-route2unikl`) | Vite dev server only, never a build. `VITE_USE_FIREBASE_EMULATORS` unset or exactly `true`; no staging variables. The production values in `frontend/.env` are ignored |
+| `staging` | A future, separate real Firebase project. **Not available yet** (no staging project exists; M3D-1) | `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` (never `route2unikl`, never `demo-…`) and all six `VITE_STAGING_FIREBASE_*` values of that project, never filled from `VITE_FIREBASE_*`; `VITE_USE_FIREBASE_EMULATORS` unset. Enables no account-lifecycle feature |
+| `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | The six `VITE_FIREBASE_*` values from `frontend/.env`, with the project exactly `route2unikl`; `VITE_USE_FIREBASE_EMULATORS` and every staging variable unset |
+
+Day-to-day frontend start (emulator mode):
+
+```powershell
+# From frontend/, in a NEW PowerShell window
+$env:VITE_ROUTE2UNIKL_ENV = 'emulator'
+$env:VITE_USE_FIREBASE_EMULATORS = 'true'
+node .\node_modules\vite\bin\vite.js --host=127.0.0.1 --port=5173 --strictPort
+```
+
+Then open `http://127.0.0.1:5173`; the Firebase SDK's "Running in emulator mode" banner must appear.
+
+- `$env:` values belong to that PowerShell window and the processes started from it after they were set. Vite reads
+  them only when it starts: after changing one, stop the dev server and start it again. A server that is already
+  running, or that was started in another window, keeps its old values.
+- `--strictPort` stops Vite from silently moving to another port; the backend's CORS allows only port 5173.
+- Set the selector in the terminal. **Never set `VITE_ROUTE2UNIKL_ENV` in `frontend/.env`**: that file is loaded in
+  every mode, so the value would become a silent default.
+- A build without the selector succeeds but produces a bundle that shows only the error page (finding L-B, open; it
+  must be addressed before any hosting or deployment).
+
+The production frontend start command is in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) section 8 O and needs
+the owner's approval each time. Staging has no start command until a staging project exists.
+
 ## Security rules (non-negotiable)
 
 - Never authorize by email address or by the Firestore `role` field (it stores the student type `spm_leaver` / `form_4_5`).
@@ -91,7 +128,7 @@ approval each time. The local, untracked `HANDOFF.md` (section 6.2a) repeats it 
 - Never place provider credentials or other secrets in `VITE_*` variables. The Vite dev server delivers
   every `VITE_*` variable in `frontend/.env` to the browser (even unused ones), and builds inline the ones
   the code reads. Provider keys belong only in `backend/.env`.
-- The Firebase web configuration (`VITE_FIREBASE_*`) is intentionally public. It identifies the Firebase
+- The Firebase web configuration (`VITE_FIREBASE_*`, and the future `VITE_STAGING_FIREBASE_*`) is intentionally public. It identifies the Firebase
   project and is not a provider secret; access is controlled by Firebase Auth, `firestore.rules` and
   API-key restrictions.
 - Any `firestore.rules` change follows the change procedure in [docs/FIRESTORE_BASELINE.md](docs/FIRESTORE_BASELINE.md).
@@ -103,6 +140,7 @@ approval each time. The local, untracked `HANDOFF.md` (section 6.2a) repeats it 
   `backend/seed_chroma.py`, `scripts/build_master_json.py`.
 - Live AI provider calls (the backend assessment endpoint and any future OCR endpoint).
 - Starting the backend with `ROUTE2UNIKL_FIREBASE_MODE=production` or `staging` (it connects to real Firebase).
+- Starting the frontend with `VITE_ROUTE2UNIKL_ENV=production` or `staging` (the browser connects to real Firebase).
 - Admin SDK writes to production, setting custom claims, creating or deleting accounts.
 - Signing in as, or impersonating, any account with privileged credentials or custom tokens.
 - Destructive Git commands: `reset --hard`, `clean`, force-push, amending published commits.

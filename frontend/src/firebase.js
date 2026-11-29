@@ -1,39 +1,43 @@
 // frontend/src/firebase.js
-import { initializeApp } from "firebase/app";
+import { deleteApp, initializeApp } from "firebase/app";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
-import {
-  AUTH_EMULATOR_URL,
-  FIRESTORE_EMULATOR_HOST,
-  FIRESTORE_EMULATOR_PORT,
-  firebaseSetup,
-} from "./utils/firebaseEmulator";
+import { firebaseModuleExports, initializeFirebaseClients } from "./utils/firebaseEnvironment";
 
-// Production: the web app's Firebase configuration from .env (unchanged).
-// Local development: the Firebase emulators, only in the dev server with VITE_USE_FIREBASE_EMULATORS=true
-// (see utils/firebaseEmulator.js). Each variable is read by name so a build inlines only these.
-const { useEmulators, config } = firebaseSetup({
-  DEV: import.meta.env.DEV,
-  VITE_USE_FIREBASE_EMULATORS: import.meta.env.VITE_USE_FIREBASE_EMULATORS,
-  VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
-  VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  VITE_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-  VITE_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID,
-});
+// The Firebase environment is explicit (M3D-0B.1): VITE_ROUTE2UNIKL_ENV must be 'emulator',
+// 'staging' or 'production', and is validated before Firebase is initialised (see
+// utils/firebaseEnvironment.js). An invalid configuration initialises nothing, and an SDK failure
+// afterwards counts as not initialised: auth and db are null, firebaseConfigError explains why
+// (in fixed words, never the SDK's), and main.jsx shows that message instead of the app.
+// Each variable is read by name so a build inlines only these, never the whole import.meta.env.
+const firebase = initializeFirebaseClients(
+  {
+    DEV: import.meta.env.DEV,
+    VITE_ROUTE2UNIKL_ENV: import.meta.env.VITE_ROUTE2UNIKL_ENV,
+    VITE_USE_FIREBASE_EMULATORS: import.meta.env.VITE_USE_FIREBASE_EMULATORS,
+    VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
+    VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    VITE_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    VITE_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID,
+    VITE_ROUTE2UNIKL_STAGING_PROJECT_ID: import.meta.env.VITE_ROUTE2UNIKL_STAGING_PROJECT_ID,
+    VITE_STAGING_FIREBASE_API_KEY: import.meta.env.VITE_STAGING_FIREBASE_API_KEY,
+    VITE_STAGING_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_STAGING_FIREBASE_AUTH_DOMAIN,
+    VITE_STAGING_FIREBASE_PROJECT_ID: import.meta.env.VITE_STAGING_FIREBASE_PROJECT_ID,
+    VITE_STAGING_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_STAGING_FIREBASE_STORAGE_BUCKET,
+    VITE_STAGING_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_STAGING_FIREBASE_MESSAGING_SENDER_ID,
+    VITE_STAGING_FIREBASE_APP_ID: import.meta.env.VITE_STAGING_FIREBASE_APP_ID,
+  },
+  { initializeApp, deleteApp, getAuth, getFirestore, connectAuthEmulator, connectFirestoreEmulator },
+);
 
-// Initialize Firebase
-const app = initializeApp(config);
-const auth = getAuth(app);
-const db = getFirestore(app);
+const { auth, db, useEmulators, firebaseEnvironment, firebaseConfigError, firebaseErrorKind } =
+  firebaseModuleExports(firebase);
 
-// Connect to the emulators before anything uses the clients. The Firebase SDK then shows its
-// "Running in emulator mode" banner, a visible sign that production is not in use.
-if (useEmulators) {
-  connectAuthEmulator(auth, AUTH_EMULATOR_URL);
-  connectFirestoreEmulator(db, FIRESTORE_EMULATOR_HOST, FIRESTORE_EMULATOR_PORT);
+if (firebaseConfigError) {
+  console.error(`Firebase was not initialised: ${firebaseConfigError}`);
 }
 
 //export
-export { auth, db, useEmulators };
+export { auth, db, useEmulators, firebaseEnvironment, firebaseConfigError, firebaseErrorKind };

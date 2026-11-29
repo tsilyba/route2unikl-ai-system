@@ -5,7 +5,7 @@
 | Baseline date | 22 November 2026 (MYT) |
 | Branch | `feature/admin-module` |
 | Baseline commit | `2287868` (M1.5B), in sync with `origin/feature/admin-module` when this baseline was written |
-| Last updated | 27 November 2026 (MYT): **M3D-0A Backend Firebase environment isolation: IMPLEMENTED AND TESTED — UNCOMMITTED; `ROUTE2UNIKL_FIREBASE_MODE` now required (no default); M3D-0B NOT STARTED** ([section 8 N](#n-m3d-0a--backend-firebase-environment-isolation-implemented-and-tested-uncommitted)). Before that: **M3C Account Lifecycle Security Hardening: COMMITTED AND PUSHED as `55c9d06` (27 Nov 2026), local emulators only, not deployed; owner browser walkthrough completed with partial coverage; final security audit PASS WITH LIMITATIONS (27 Nov 2026)** ([section 8 M](#m-m3c--account-lifecycle-security-hardening-emulator-only)): Disable/Enable locks renewed with an ownership check before every step, a 35-minute takeover grace and a stale-operation record check before every Firebase Authentication write (audit finding M1 mitigated, not eliminated); the backend's student-data endpoints enforce the experimental guard's decision in emulator mode (missing, malformed, disabled and deletion records refused; sessions before `sessionsValidAfter` refused: JL1, KL1, DL3); student self-service deletion through a protected, emulator-only backend endpoint that reuses the M3B-3 deletion, with a recent sign-in required, replacing the unsafe browser deletion (S4, FL6, DL5); the owner's profile delete removed from the experimental rules (S5/W1 under the guard); DL14 texts corrected; production behaviour of the backend unchanged; the production app no longer offers self-delete. M3B-3 (`0c3d3b0`) Admin Delete Student Account, **local emulators only, not deployed; owner browser walkthrough on 26 Nov 2026 partially verified the D1–D14 plan (5 verified, 8 partially verified, 1 not verified; D4, D5 and D13 incomplete)**: permanent deletion of `active` or `disabled` student accounts (Firebase Authentication account, `users`, `results` and `ai_assessments` documents), with a typed-email confirmation in the browser and a uid confirmation checked by the server; access closed first, data deleted in one atomic Firestore batch, Auth deleted only after the data removal is confirmed, minimal tombstone and audit record kept; every failure recorded and resumable, including an Auth account already gone ("Incomplete deletions"); administrators protected at three points; deletion locks renewed with a takeover grace period; the backend's student-data endpoints refuse accounts in deletion (JL1, emulator mode only); the L1 403-message defect fixed; saving S3's results in the app during the walkthrough opened the AI-assessment page, so the AI generation workflow was triggered (external AI provider request not verified; browser test plan corrected); post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable only as a local-emulator development milestone, **not production-ready** ([section 8 L](#l-m3b-3--admin-delete-student-account-emulator-only)). M3B-2 (`e5e41a6`) Admin Disable & Enable accounts, **local emulators only, not deployed**: protected endpoints mounted only in emulator mode, coordinated with the account-access record, operation locks, audit records, resumable incomplete operations, and Manage Users controls; owner browser walkthrough on 26 Nov 2026: 13/13 conversational checkpoints passed (owner-reported); these do not map one-to-one to the 13 planned tests, of which 3 were verified, 7 partially verified, 1 not verified and 2 covered by automated tests only; Firestore rules rejection, audit-record contents and old refresh-token behaviour after Enable were not manually verified; post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable as a local-emulator development milestone, **not production-ready** (Medium findings M1–M3 open) ([section 8 K](#k-m3b-2--admin-disable--enable-accounts-emulator-only)). M3B-1B-P1-B2B/C (`7936909`) local account integration, **local emulators only, not deployed**: the backend mounts the registration route only when it starts in Firebase emulator mode, and the React dev server uses the emulators and backend registration only with `VITE_USE_FIREBASE_EMULATORS=true`; production behaviour unchanged; owner browser walkthrough in emulator mode completed on 26 Nov 2026 (11 of 11 steps passed, with recorded limitations), after a password-length defect found in step M5 was fixed in the frontend; registration passwords containing hidden control characters (Unicode `Cc`) are now refused on both registration paths and the backend (JL9 change; owner browser retest pending) ([section 8 J](#j-m3b-1b-p1-b2bc--local-account-integration-emulator-only)). M3B-1B-P1-B2A (`29fcdd3`) trusted backend registration, **local emulator testing only**, **not deployed** ([section 8 I](#i-m3b-1b-p1-b2a--trusted-backend-registration-emulator-only)). M3B-1B-P1-B1 (`6e3675f`) backend account-access service for `account_access/{uid}` records, backend-only, **not deployed** ([section 8 H](#h-m3b-1b-p1-b1--backend-account-access-service)). M3B-1B-P1-A (`7ec0ecb`) Firebase Authentication emulator foundation for local development and tests; the backend records its Firebase configuration at initialization, refuses emulator settings in production mode, and re-checks the configuration before and after every token verification (503 on any mismatch) ([section 8 G](#g-m3b-1b-p1-a--firebase-authentication-emulator-foundation)). M3B-1B-P0 experimental Firestore account-access guard (`d646700`), an emulator proof of concept in test-only files, **not deployed**, production rules unchanged ([section 8 F](#f-m3b-1b-p0--experimental-firestore-account-access-guard)). 23 November 2026 (MYT): Admin sign-out hardening (`69bcc07`); Admin fail-closed security & testing register added ([section 8](#8-admin-module--fail-closed-security--testing-register)); M3A Manage Users (read-only) committed (`4905ac0`), M3B deferred; M2 Admin Dashboard & Sidebar implemented; browser-side Gemini OCR disabled for security; M1.5C **deferred**; frontend provider-secret review; shared grade validation for both grade-entry pages (see [section 5](#ocr-status-m15c-deferred)) |
+| Last updated | 29 November 2026 (MYT): **M3D-0B.1 Frontend Firebase environment isolation: IMPLEMENTED AND BROWSER-TESTED — UNCOMMITTED**; `VITE_ROUTE2UNIKL_ENV` now required (no default) and validated before Firebase is initialised; staging configuration isolated from production; configuration errors and Firebase SDK failures fail closed to an error page, with no retry or fallback to another project; 225 frontend tests passed; owner browser checks B1–B3 and B5–B11 passed (owner-reported); security audit PASS WITH LIMITATIONS, L-A resolved; **M3D-0B.2 NOT STARTED**; no staging project exists ([section 8 O](#o-m3d-0b1--frontend-firebase-environment-isolation-implemented-and-browser-tested-uncommitted)). **M3D-0A Backend Firebase environment isolation: COMMITTED AND PUSHED as `44991cb` (29 Nov 2026)**; `ROUTE2UNIKL_FIREBASE_MODE` required (no default) ([section 8 N](#n-m3d-0a--backend-firebase-environment-isolation-committed-and-pushed)). Before that: **M3C Account Lifecycle Security Hardening: COMMITTED AND PUSHED as `55c9d06` (27 Nov 2026), local emulators only, not deployed; owner browser walkthrough completed with partial coverage; final security audit PASS WITH LIMITATIONS (27 Nov 2026)** ([section 8 M](#m-m3c--account-lifecycle-security-hardening-emulator-only)): Disable/Enable locks renewed with an ownership check before every step, a 35-minute takeover grace and a stale-operation record check before every Firebase Authentication write (audit finding M1 mitigated, not eliminated); the backend's student-data endpoints enforce the experimental guard's decision in emulator mode (missing, malformed, disabled and deletion records refused; sessions before `sessionsValidAfter` refused: JL1, KL1, DL3); student self-service deletion through a protected, emulator-only backend endpoint that reuses the M3B-3 deletion, with a recent sign-in required, replacing the unsafe browser deletion (S4, FL6, DL5); the owner's profile delete removed from the experimental rules (S5/W1 under the guard); DL14 texts corrected; production behaviour of the backend unchanged; the production app no longer offers self-delete. M3B-3 (`0c3d3b0`) Admin Delete Student Account, **local emulators only, not deployed; owner browser walkthrough on 26 Nov 2026 partially verified the D1–D14 plan (5 verified, 8 partially verified, 1 not verified; D4, D5 and D13 incomplete)**: permanent deletion of `active` or `disabled` student accounts (Firebase Authentication account, `users`, `results` and `ai_assessments` documents), with a typed-email confirmation in the browser and a uid confirmation checked by the server; access closed first, data deleted in one atomic Firestore batch, Auth deleted only after the data removal is confirmed, minimal tombstone and audit record kept; every failure recorded and resumable, including an Auth account already gone ("Incomplete deletions"); administrators protected at three points; deletion locks renewed with a takeover grace period; the backend's student-data endpoints refuse accounts in deletion (JL1, emulator mode only); the L1 403-message defect fixed; saving S3's results in the app during the walkthrough opened the AI-assessment page, so the AI generation workflow was triggered (external AI provider request not verified; browser test plan corrected); post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable only as a local-emulator development milestone, **not production-ready** ([section 8 L](#l-m3b-3--admin-delete-student-account-emulator-only)). M3B-2 (`e5e41a6`) Admin Disable & Enable accounts, **local emulators only, not deployed**: protected endpoints mounted only in emulator mode, coordinated with the account-access record, operation locks, audit records, resumable incomplete operations, and Manage Users controls; owner browser walkthrough on 26 Nov 2026: 13/13 conversational checkpoints passed (owner-reported); these do not map one-to-one to the 13 planned tests, of which 3 were verified, 7 partially verified, 1 not verified and 2 covered by automated tests only; Firestore rules rejection, audit-record contents and old refresh-token behaviour after Enable were not manually verified; post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable as a local-emulator development milestone, **not production-ready** (Medium findings M1–M3 open) ([section 8 K](#k-m3b-2--admin-disable--enable-accounts-emulator-only)). M3B-1B-P1-B2B/C (`7936909`) local account integration, **local emulators only, not deployed**: the backend mounts the registration route only when it starts in Firebase emulator mode, and the React dev server uses the emulators and backend registration only with `VITE_USE_FIREBASE_EMULATORS=true`; production behaviour unchanged; owner browser walkthrough in emulator mode completed on 26 Nov 2026 (11 of 11 steps passed, with recorded limitations), after a password-length defect found in step M5 was fixed in the frontend; registration passwords containing hidden control characters (Unicode `Cc`) are now refused on both registration paths and the backend (JL9 change; owner browser retest pending) ([section 8 J](#j-m3b-1b-p1-b2bc--local-account-integration-emulator-only)). M3B-1B-P1-B2A (`29fcdd3`) trusted backend registration, **local emulator testing only**, **not deployed** ([section 8 I](#i-m3b-1b-p1-b2a--trusted-backend-registration-emulator-only)). M3B-1B-P1-B1 (`6e3675f`) backend account-access service for `account_access/{uid}` records, backend-only, **not deployed** ([section 8 H](#h-m3b-1b-p1-b1--backend-account-access-service)). M3B-1B-P1-A (`7ec0ecb`) Firebase Authentication emulator foundation for local development and tests; the backend records its Firebase configuration at initialization, refuses emulator settings in production mode, and re-checks the configuration before and after every token verification (503 on any mismatch) ([section 8 G](#g-m3b-1b-p1-a--firebase-authentication-emulator-foundation)). M3B-1B-P0 experimental Firestore account-access guard (`d646700`), an emulator proof of concept in test-only files, **not deployed**, production rules unchanged ([section 8 F](#f-m3b-1b-p0--experimental-firestore-account-access-guard)). 23 November 2026 (MYT): Admin sign-out hardening (`69bcc07`); Admin fail-closed security & testing register added ([section 8](#8-admin-module--fail-closed-security--testing-register)); M3A Manage Users (read-only) committed (`4905ac0`), M3B deferred; M2 Admin Dashboard & Sidebar implemented; browser-side Gemini OCR disabled for security; M1.5C **deferred**; frontend provider-secret review; shared grade validation for both grade-entry pages (see [section 5](#ocr-status-m15c-deferred)) |
 | Production Firebase project | `route2unikl` |
 | Related documents | [CLAUDE.md](../CLAUDE.md) · [FIRESTORE_BASELINE.md](FIRESTORE_BASELINE.md) |
 
@@ -60,6 +60,7 @@ Every status claim in this document uses one of these labels.
 | Frontend `authFetch` and auth error panel (since M3B-3, 401/403 errors keep the backend's machine-readable code and fixed message: L1 fix, section 8 L) | `frontend/src/utils/apiClient.js`, `frontend/src/utils/apiErrors.js`, `frontend/src/components/ApiAuthErrorPanel.jsx` | Repo-verified; Frontend unit tests (`apiErrors`) |
 | Firestore Security Rules | [`firestore.rules`](../firestore.rules) | Emulator tests; deployed to production (owner-reported) |
 | Firebase emulator mode for local development and tests (Authentication and Firestore emulators, `demo-` project, loopback only; production mode refuses emulator settings); configuration recorded at initialization and re-checked before and after every token verification. Frontend (P1-B2B/C): the React dev server uses the emulators only with `VITE_USE_FIREBASE_EMULATORS=true`, never in a production build, and then with no production configuration value | `backend/core/firebase.py`, `backend/core/auth.py`, `firebase.json`, `frontend/src/firebase.js`, `frontend/src/utils/firebaseEmulator.js` | Repo-verified; Unit tests; Frontend unit tests; Emulator integration tests (sections 8 G and J) |
+| Frontend Firebase environment (M3D-0B.1, **uncommitted**): `VITE_ROUTE2UNIKL_ENV` required (`emulator`, `staging`, `production`; no default), validated before Firebase is initialised; staging configuration isolated from production; an invalid configuration or a Firebase SDK failure shows only a "cannot start" page, with no retry or fallback | `frontend/src/utils/firebaseEnvironment.js`, `frontend/src/firebase.js`, `frontend/src/main.jsx`, `frontend/src/components/FirebaseConfigurationError.js` | Repo-verified; Frontend unit tests; Browser checks (owner-reported, section 8 O) |
 | Account-access service (backend-only; its only caller is the emulator-only registration below): validates, reads and inspects `account_access/{uid}` records and creates one only if none exists, with the state taken from Firebase Authentication | `backend/services/account_access_service.py` | Repo-verified; Unit tests; Emulator integration tests (section 8 H) |
 | Trusted backend registration (**local emulator testing only**; `main.py` mounts the router only when the backend starts in emulator mode, and the route answers 404 outside emulator mode; the React registration page uses it only in emulator mode, and production registration still runs in the browser): creates the Auth account with the Admin SDK, then the `users/{uid}` profile, then the active access record | `backend/services/registration_service.py`, `backend/routes/registration.py`, `backend/main.py` | Repo-verified; Unit tests; Emulator integration tests (sections 8 I and J) |
 | Admin Disable & Enable student accounts (M3B-2; **local emulator testing only**: routes mounted only in emulator mode, 404 otherwise): `GET /api/admin/users/{uid}/access`, `POST .../disable`, `POST .../enable` (`require_admin`; never the caller's own account or an administrator); the access record is restricted before Auth on Disable and activated last on Enable; sessions revoked and `sessionsValidAfter` set on Enable; operation locks and audit records in backend-only collections; incomplete operations recorded and resumable; Account access panel with confirmation dialogs on User Details | `backend/services/account_action_service.py`, `backend/routes/admin_account_actions.py`, `backend/services/account_access_service.py`, `frontend/src/pages/admin/AdminUserDetail.jsx`, `frontend/src/components/admin/ConfirmDialog.jsx`, `frontend/src/utils/adminAccountActions.js` | Repo-verified; Unit tests; Frontend unit tests; Emulator integration tests (section 8 K); Manual (emulator mode, owner-reported, 26 Nov 2026: 13/13 conversational checkpoints; the planned tests only partly covered, see section 8 K); post-implementation security audit PASS WITH LIMITATIONS (local-emulator milestone; not production-ready) |
@@ -68,6 +69,7 @@ Every status claim in this document uses one of these labels.
 
 Apart from the shared grade-validation helper, the Admin navigation, verification, Manage Users and
 sign-out helpers, and the emulator-configuration, registration-client and access-check helpers (P1-B2B/C),
+the Firebase environment helper and the configuration error page (M3D-0B.1, section 8 O),
 no automated tests exist for the frontend UI, recommendation scoring, RAG retrieval quality,
 AI output quality or OCR accuracy.
 
@@ -92,6 +94,8 @@ AI output quality or OCR accuracy.
 | M3B-2 — Admin Disable & Enable accounts (emulator only) | `e5e41a6` | 26 Nov 2026 | 14 | Disable and Enable routes mounted only in emulator mode; coordinated with the access record; operation locks, audit records, resumable incomplete operations; Account access panel; 42 backend unit and 10 emulator integration tests, 22 frontend unit tests (section 8 K). |
 | M3B-3 — Admin Delete Student Account (emulator only) | `0c3d3b0` | 26 Nov 2026 | 20 | Permanent, recoverable deletion of student accounts and their `users`, `results` and `ai_assessments` documents; tombstone and audit; recovery list; student-data endpoints refuse accounts in deletion (emulator mode); L1 fixed; 38 backend unit, 14 emulator integration and 19 frontend unit tests; owner browser walkthrough partially verified the plan (D4, D5 and D13 incomplete); post-implementation audit PASS WITH LIMITATIONS; local-emulator development milestone only, not production-ready (section 8 L). |
 | M3C — Account Lifecycle Security Hardening (emulator only) | `55c9d06` | 26 Nov 2026 | — | Disable/Enable lock hardening (renewal and ownership check before every step, takeover grace, stale-operation record check; M1 mitigated); strict student-data enforcement in emulator mode (JL1, KL1, DL3); emulator-only student self-deletion through the backend (S4, FL6, DL5); owner's profile delete removed from the experimental rules (S5/W1); DL14 texts; 41 backend unit, 11 emulator integration, 12 frontend unit and 4 rules tests; owner browser walkthrough with partial coverage; final audit PASS WITH LIMITATIONS (section 8 M). |
+| M3D-0A — Backend Firebase environment isolation | `44991cb` | 29 Nov 2026 | 6 | `ROUTE2UNIKL_FIREBASE_MODE` required (`emulator`, `staging`, `production`; no default); production pinned to `route2unikl`; staging needs a separate project and a key outside the repository; the key's project checked before initialisation (section 8 N). Committed and pushed |
+| M3D-0B.1 — Frontend Firebase environment isolation | — (uncommitted) | 29 Nov 2026 | 8 + docs | `VITE_ROUTE2UNIKL_ENV` required; validation before Firebase initialisation; staging configuration isolated from production; SDK failures fail closed (section 8 O). Implemented and browser-tested; not committed |
 
 Recorded test results (not re-run for this documentation baseline):
 
@@ -201,7 +205,8 @@ Recorded test results (not re-run for this documentation baseline):
   audit PASS WITH LIMITATIONS, no Critical or High findings; A1 and A2 corrected afterwards: backend tests — 303 tests,
   `OK`; emulator integration tests — 81 tests, `OK` (twice), plus `test_auth_emulator.py` executed directly — 14 `OK`
   (section 8 M).
-- **M3D-0A (backend Firebase environment isolation; uncommitted when recorded):** M3D-0A automated results (27 Nov 2026; mocks and synthetic values only; test-isolation guards active; no Firebase connection, no credentials read): backend unit tests 335 passed; configuration tests (`test_firebase_config.py`) 61 passed; isolation tests (`test_isolation.py`) 21 passed; emulator integration tests 81 passed; direct emulator authentication tests (`test_auth_emulator.py` run directly) 14 passed. L1 (implicit production default) resolved in M3D-0A.2 (section 8 N).
+- **M3D-0A (backend Firebase environment isolation; committed and pushed as `44991cb`, 29 Nov 2026):** M3D-0A automated results (27 Nov 2026; mocks and synthetic values only; test-isolation guards active; no Firebase connection, no credentials read): backend unit tests 335 passed; configuration tests (`test_firebase_config.py`) 61 passed; isolation tests (`test_isolation.py`) 21 passed; emulator integration tests 81 passed; direct emulator authentication tests (`test_auth_emulator.py` run directly) 14 passed. L1 (implicit production default) resolved in M3D-0A.2 (section 8 N).
+- **M3D-0B.1 (frontend Firebase environment isolation; uncommitted):** frontend unit tests 225/225 (synthetic values, mocked Firebase SDK); lint of the changed files passed (project-wide E6 unchanged); mutation testing 18 of 18, then 21 of 21 after the L-A correction; production builds passed before and again after the L-A correction (B14, 29 Nov 2026: with `VITE_ROUTE2UNIKL_ENV=production` and without the selector; temporary directories outside the repository; bundles not launched; no Firebase service contacted); owner browser checks B1–B3 and B5–B11 passed in emulator mode (owner-reported); owner network observation in emulator mode, limited to one inspected browser reload: the Firebase Authentication request went to `127.0.0.1:9099`, Firestore requests to the local emulator at `127.0.0.1:8080`, and no requests to `firestore.googleapis.com`, `identitytoolkit.googleapis.com` or `securetoken.googleapis.com` were observed (section 8 O).
 
 ## 3. Repository status at baseline
 
@@ -223,7 +228,7 @@ This is a snapshot taken on 22 Nov 2026 (MYT) **before** the documentation files
 | Component | Status |
 |---|---|
 | Firestore Security Rules | **Deployed** to `route2unikl` on 22 Nov 2026 (MYT), owner-reported. See [FIRESTORE_BASELINE.md](FIRESTORE_BASELINE.md). |
-| Frontend (React) | **Not deployed.** Runs on the local Vite dev server. No hosting configuration exists in the repository. |
+| Frontend (React) | **Not deployed.** Runs on the local Vite dev server. No hosting configuration exists in the repository. Since M3D-0B.1 (uncommitted) the dev server and builds need `VITE_ROUTE2UNIKL_ENV` (section 8 O); a build without it produces an unusable bundle (L-B, must be addressed before any hosting). |
 | Backend (FastAPI) | **Not deployed.** API base URL is hard-coded to `http://localhost:8000` in `frontend/src/utils/apiClient.js`; CORS allows only `localhost:5173` and `127.0.0.1:5173`. |
 | ChromaDB | Local persistent store in `backend/chroma_db/`. |
 | Firestore indexes | Not managed in the repository (no `firestore.indexes.json`). |
@@ -247,6 +252,7 @@ Production smoke tests were run from the local React dev server connected to pro
 | S9 | `scripts/uploadPrograms.js` hard-codes an absolute local path to an Admin SDK key file outside the repository and a placeholder `databaseURL`. The key itself is not committed; the path and filename are in Git history. | `scripts/uploadPrograms.js` | Low | Clean up in M4 |
 | S10 | The existing AI assessment also calls the Gemini API from the backend (Gemma models and a `gemini-2.5-flash` fallback via `GEMINI_API_KEY`). The Gemini API terms cited by the owner restrict use in applications likely to be accessed by under-18s, so this feature needs the same provider-terms review; the OpenAI and Ollama terms also need review. | `backend/services/rag_orchestrator.py` | High (compliance) | Separate review before any public deployment |
 | S11 | `frontend/.env` contains an unused `VITE_OLLAMA_URL`. No frontend code reads it, now or in Git history, but the Vite dev server serves its value to the browser (name-only inspection; the value was not inspected). | `frontend/.env` (local) | Low | Local configuration cleanup (owner action) |
+| S12 | Third-party script: `frontend/index.html` loads `https://docs.opencv.org/4.10.0/opencv.js` without an integrity check. It was added with the old OCR feature (`326aad5`) and appears unused (no `cv` references in `frontend/src`). It runs with full access to the page and its Firebase sign-in state. Recorded as P-1 in the M3D-0B.1 audit (section 8 O). | `frontend/index.html` | Medium | Separate security review; resolve before any staging deployment |
 
 ### OCR status (M1.5C deferred)
 
@@ -348,7 +354,7 @@ Programme data exists in three places, read by different parts of the system:
 | 2 | M3A — Manage Users (read-only) | **Implemented.** `require_admin` list and details endpoints using the Admin SDK; Manage Users and User Details pages. | Listing limits and missing-profile detection: see section 5. |
 | — | **M3B — Account actions** | Disable, enable and delete accounts. | **M3B-2 Disable & Enable** (section 8 K) and **M3B-3 Delete** (section 8 L, `0c3d3b0`; browser walkthrough partially verified; audit PASS WITH LIMITATIONS): implemented for the local emulators only; not usable in production until the production blockers in sections 8 J, K, L and M are met. |
 | — | **M3C — Account Lifecycle Security Hardening** | Disable/Enable lock hardening, strict student-data enforcement, backend student self-delete, experimental rules without the owner's delete, DL14 texts. | Implemented for the local emulators only (section 8 M); committed and pushed as `55c9d06`; owner browser walkthrough with partial coverage; final audit PASS WITH LIMITATIONS. |
-| — | **M3D — Real Firebase staging** (proposed) | The account lifecycle against a separate staging project with test accounts only, never `route2unikl`. | In progress: **M3D-0A** (backend Firebase environment isolation) IMPLEMENTED AND TESTED — UNCOMMITTED (section 8 N); **M3D-0B NOT STARTED**. Needs owner approval for each step (project creation, staging rules, staging admin claim, `auth_time` canary). |
+| — | **M3D — Real Firebase staging** (proposed) | The account lifecycle against a separate staging project with test accounts only, never `route2unikl`. | In progress: **M3D-0A** (backend Firebase environment isolation) COMMITTED AND PUSHED as `44991cb` (section 8 N); **M3D-0B.1** (frontend Firebase environment isolation) IMPLEMENTED AND BROWSER-TESTED — UNCOMMITTED (section 8 O); **M3D-0B.2 NOT STARTED**; no staging project exists. Needs owner approval for each step (project creation, staging rules, staging admin claim, `auth_time` canary). |
 | 3 | M4 — Manage Programmes | Admin CRUD for programmes. | Decide the programme single source of truth and sync strategy first; guard the seeders. |
 | 4 | M5 — Manage Programme Criteria | Eligibility fields (`min_spm_credits`, `min_math_grade`, `min_bm_grade`, `min_bi_grade`, `requires_science`). | Consumed by `recommendation_service.py`. |
 | 5 | M6 — Manage Preparatory Resources | The 118 `preparatory_guideline` entries inside programme records. | Same data-consistency strategy as M4. |
@@ -359,9 +365,9 @@ additional browser access to Firestore.
 
 ## 7. Recommended next milestone
 
-**After M3C verification: M3D — Real Firebase staging** (proposed; separate approval). M3C (section 8 M) is
-implemented for the local emulators and awaits the owner's browser verification and commit authorization. The text
-below is the earlier recommendation, kept for history.
+**M3D — Real Firebase staging** (in progress; every step needs separate approval). M3C (section 8 M) and M3D-0A
+(section 8 N) are committed and pushed; M3D-0B.1 (section 8 O) is implemented and browser-tested but not committed;
+M3D-0B.2 has not started; no staging project exists. The text below is the earlier recommendation, kept for history.
 
 **M3B — Account actions (disable, enable, delete).** M3A (read-only Manage Users) is implemented.
 M3B starts only after a separate security and deletion-design approval: protected `require_admin`
@@ -460,14 +466,15 @@ Shared helper: `frontend/src/utils/signOutFlow.js` (`endSession`, `signOutThenRe
 |---|---|---|
 | Backend unit tests | `test_auth.py` (26), `test_admin_users.py` (37), `test_firebase_config.py` (61), `test_account_access_service.py` (23), `test_registration.py` (34), `test_account_actions.py` (42), `test_account_deletion.py` (38), `test_account_lifecycle_hardening.py` (53), `test_isolation.py` (21) | 335 tests, `OK` |
 | Backend emulator integration tests (M3B-1B-P1-A, P1-B1, P1-B2A, P1-B2B/C, M3B-2, M3B-3) | `backend/integration_tests/`: `test_auth_emulator.py` (14), `test_account_access_service.py` (9), `test_registration_emulator.py` (13), `test_local_account_flow.py` (9), `test_account_actions_emulator.py` (10), `test_account_deletion_emulator.py` (14) and `test_account_lifecycle_emulator.py` (12) against the Authentication and Firestore emulators (`demo-route2unikl`), separate command (section G) | 81 tests, `OK` |
-| Frontend unit tests | `gradeEntry` (18), `adminNavigation` (12), `adminVerification` (13), `adminUsers` (24), `signOutFlow` (18), `firebaseEmulator` (8), `registrationApi` (22), `accountAccess` (6), `adminAccountActions` (38), `apiErrors` (5), `selfDeletion` (9) | 173/173 passed |
+| Frontend unit tests | `gradeEntry` (18), `adminNavigation` (12), `adminVerification` (13), `adminUsers` (24), `signOutFlow` (18), `firebaseEmulator` (3; 8 before M3D-0B.1), `firebaseEnvironment` (53, M3D-0B.1), `FirebaseConfigurationError` (4, M3D-0B.1), `registrationApi` (22), `accountAccess` (6), `adminAccountActions` (38), `apiErrors` (5), `selfDeletion` (9) | 225/225 passed (M3D-0B.1, uncommitted; 173/173 before) |
 | Firestore emulator tests (production rules) | `firestore-tests/rules.test.mjs` against `firestore.rules`, run by `npm test` (12 suites, defined in `shared-rules-suite.mjs`) | 44/44 passed |
 | Firestore emulator tests (experimental, M3B-1B-P0) | `firestore-tests/account-access.experimental.suite.mjs` against the test-only `account-access.experimental.rules`: the same 44 tests plus 56 guard tests (section F) and 4 M3C tests (section M; two of the 44 assert the denial of the owner's profile delete) | 104/104 passed |
 | Mutation testing (experimental, M3B-1B-P0) | The experimental suite re-run against deliberately weakened copies of the experimental rules (section F) | 19 of 20 weakenings detected; the undetected one removes a redundant check |
 | Mutation testing (configuration, M3B-1B-P1-A) | `test_firebase_config.py` re-run against deliberately weakened copies of `backend/core/firebase.py` and `backend/core/auth.py` (section G) | 17 of 17 weakenings detected |
 | Mutation testing (account deletion, M3B-3) | The account-action and deletion unit tests against weakened in-memory copies of the services, routes and student-data check; the helper tests against weakened scratch copies of the frontend helpers (section L) | Backend 32 of 32, frontend 13 of 13 detected |
 | Mutation testing (M3C) | The backend unit suite against 22 weakened in-memory copies (locks, stale checks, self-service, student-data decision, recent sign-in, `auth_time`); frontend helper tests against 9 weakened scratch copies; the experimental suite against 2 weakened copies of the experimental rules (section M) | Backend 22 of 22, frontend 9 of 9, rules 2 of 2 detected |
-| Frontend build and lint | Production build; lint of the changed files with zero warnings allowed | Passed (pre-existing project-wide lint issues: see E6) |
+| Mutation testing (M3D-0B.1) | The frontend environment, emulator and error-page tests against weakened scratch copies of `frontend/src` (selector, staging isolation, production pin, SDK-failure handling, exports, error page, aliased SDK import) (section O) | 18 of 18 detected; after the L-A correction 21 of 21 |
+| Frontend build and lint | Production build; lint of the changed files with zero warnings allowed | Passed (pre-existing project-wide lint issues: see E6). M3D-0B.1: changed-file lint passed; production builds passed before and again after the L-A correction (B14: with and without the selector; section O) |
 | Manual (owner-reported) | M3A Manage Users browser verification | 10/10 |
 | Manual (owner-reported) | Admin sign-out hardening browser regression checks | 5/5 |
 | Manual (owner-reported) | M3B-1B-P1-B2B/C local walkthrough in emulator mode, steps M1–M11 (section J) | 11/11 passed, with limitations (M7, M10, M11; section J); one defect found in M5 and fixed |
@@ -844,7 +851,7 @@ experimental guard (section F) loaded into the Firestore emulator.
 | Component | Production | Local emulator mode |
 |---|---|---|
 | Backend `main.py` | No registration route | Mounts `POST /api/account/register` when the backend starts in Firebase emulator mode (`registration_enabled()` in `backend/routes/registration.py`) |
-| React Firebase clients (`frontend/src/firebase.js`, `frontend/src/utils/firebaseEmulator.js`) | Configuration from `frontend/.env` | Only in the Vite dev server (`DEV`) with `VITE_USE_FIREBASE_EMULATORS` exactly `true`: the demo project `demo-route2unikl` with placeholder values, the Authentication emulator on `127.0.0.1:9099` and the Firestore emulator on `127.0.0.1:8080`, connected before first use. The Firebase SDK shows its "Running in emulator mode" banner. |
+| React Firebase clients (`frontend/src/firebase.js`, `frontend/src/utils/firebaseEmulator.js`) | Configuration from `frontend/.env` | Only in the Vite dev server (`DEV`) with `VITE_USE_FIREBASE_EMULATORS` exactly `true` (as recorded for P1-B2B/C; **superseded by M3D-0B.1, section O**: `VITE_ROUTE2UNIKL_ENV=emulator` is now required, and the flag, if set, must be exactly `true`): the demo project `demo-route2unikl` with placeholder values, the Authentication emulator on `127.0.0.1:9099` and the Firestore emulator on `127.0.0.1:8080`, connected before first use. The Firebase SDK shows its "Running in emulator mode" banner. |
 | Registration page (`Register.jsx`, `frontend/src/utils/registrationApi.js`) | Browser sign-up, then `users/{uid}` written from the browser | The same form and both student types; one POST to the backend; the backend's code is turned into a message that never repeats the input; on success, the login page |
 | Login page (`Login.jsx`, `frontend/src/utils/accountAccess.js`) | Sign-in and claim check | After the claim check, for students only: one read of the student's own `users/{uid}`. If Firestore refuses it (`permission-denied`), the student is signed out and sees "Your account can't access student data at the moment. Please contact the Route2UniKL administrator." Any other failure does not block the login (the rules, not this check, enforce access). Login never writes. |
 
@@ -857,9 +864,9 @@ against the Authentication emulator.
 
 | # | Protection | Implementation | Evidence |
 |---|---|---|---|
-| J1 | The browser uses the emulators only in the dev server with the exact flag | `shouldUseEmulators`: `DEV === true` and the flag is the string `true`. A production build has `DEV` false, so the flag is ignored. | Frontend unit (`firebaseEmulator.test.js`: production builds, unset and near-miss flag values, missing environment) |
+| J1 | The browser uses the emulators only in the dev server with the exact flag | (Superseded by M3D-0B.1, section O: `shouldUseEmulators` was removed; emulator mode now needs `VITE_ROUTE2UNIKL_ENV=emulator` and `DEV === true`.) As recorded: `shouldUseEmulators`: `DEV === true` and the flag is the string `true`. A production build has `DEV` false, so the flag is ignored. | Frontend unit (`firebaseEmulator.test.js`: production builds, unset and near-miss flag values, missing environment) |
 | J2 | No production configuration in emulator mode | The emulator configuration is built from constants (demo project, placeholder key and app ID); production values passed in are ignored. Hosts are loopback and match `firebase.json`. | Frontend unit |
-| J3 | Environment variables are read individually | `firebase.js` passes each variable by name, so a build inlines only those. | Bundle scan of the production build (24 Nov 2026; counts only, `.env` not read): the only `VITE_` names are the six `VITE_FIREBASE_*` names and `VITE_USE_FIREBASE_EMULATORS`, each twice (object key and property read); no inlined environment object (no quoted `VITE_` keys, no `BASE_URL`). The emulator code path and the demo constants are present in the bundle but unreachable (`DEV` is false). `dist/` was deleted afterwards. |
+| J3 | Environment variables are read individually | `firebase.js` passes each variable by name, so a build inlines only those. | Bundle scan of the production build (24 Nov 2026; counts only, `.env` not read): the only `VITE_` names are the six `VITE_FIREBASE_*` names and `VITE_USE_FIREBASE_EMULATORS`, each twice (object key and property read); no inlined environment object (no quoted `VITE_` keys, no `BASE_URL`). The emulator code path and the demo constants are present in the bundle but unreachable (`DEV` is false). `dist/` was deleted afterwards. M3D-0B.1 adds `VITE_ROUTE2UNIKL_ENV`, `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` and six `VITE_STAGING_FIREBASE_*` names, read the same way (section O). |
 | J4 | Backend registration from the browser in emulator mode only, without echoing input | `registerThroughBackend` first checks the password (6–128 characters counted in code points like the backend, and since JL9 no control characters; never trimmed) and sends no request if it fails; otherwise it sends exactly `name`, `email`, `password` and `role` as JSON, without cookies, and never rejects; 201 is the only success; 409 `EMAIL_IN_USE`, 422 (field names only), 503 `REGISTRATION_INCOMPLETE` or `REGISTRATION_UNAVAILABLE`, 404, 413, network failure and anything else have fixed messages. | Frontend unit (`registrationApi.test.js`: no message contains the name, email or password; a `__proto__` field name is not looked up; password boundaries, see "Defect found in browser verification") |
 | J5 | Login never creates or changes an access record | The browser check only reads `users/{uid}`; the backend's `get_current_user` does not use the service. | Emulator integration (`test_local_account_flow.py` test 7: sign-in and a backend call leave a `disabled` record, including its update time, unchanged; test 6: no record is created for an account without one); Code inspection |
 | J6 | Blocked accounts are refused, including with previously issued tokens | Disabled (record first, then Auth): Firestore 403 and backend 403 with the earlier token; sign-in `USER_DISABLED`. Deleted (record `deleting`, data removed, Auth deleted, record `deleted`): read 403, re-creating the profile 403, backend 401; sign-in `EMAIL_NOT_FOUND`. Missing record: profile create and read 403. Incomplete registration: account disabled, no record. | Emulator integration (tests 3–7, with the experimental rules loaded) |
@@ -901,8 +908,16 @@ runs on 24 Nov 2026, except the browser steps). Use four terminals:
 
    If start-up prints a Firebase configuration error, check that `GOOGLE_APPLICATION_CREDENTIALS` is not set
    and that `GOOGLE_CLOUD_PROJECT` and `GCLOUD_PROJECT` are unset or `demo-route2unikl` (section G).
-4. Frontend, from `frontend/`: `$env:VITE_USE_FIREBASE_EMULATORS = 'true'; npm run dev`, then open
-   `http://localhost:5173`. `frontend/.env` does not need to change.
+4. Frontend, from `frontend/` (since M3D-0B.1, section O; the earlier command without `VITE_ROUTE2UNIKL_ENV` now shows
+   the configuration error page), in a new PowerShell window:
+
+   ```powershell
+   $env:VITE_ROUTE2UNIKL_ENV = 'emulator'
+   $env:VITE_USE_FIREBASE_EMULATORS = 'true'
+   node .\node_modules\vite\bin\vite.js --host=127.0.0.1 --port=5173 --strictPort
+   ```
+
+   Then open `http://127.0.0.1:5173`. `frontend/.env` does not need to change.
 
 Helper commands for the browser plan (PowerShell, emulator only; `Bearer owner` is the emulators' administrative
 access and works only on the emulators):
@@ -2010,7 +2025,7 @@ open `/ai-assessment`.
 | C8 | Administrator account opens its own Profile (if reachable) and tries to delete | Refused: "Not available for administrators" |
 | C9 | A disabled-record student (Disable interrupted, as in K) tries to delete | Refused: "Your account can't be deleted here"; nothing changes |
 | C10 | Optional: incomplete self-deletion. It cannot be induced from the browser; it is covered by automated tests (unit, and integration `test_09`). Skip unless the owner wants a guided failure injection | If performed: listed under "Incomplete deletions"; the administrator resumes it; completed |
-| C11 | Production build or dev server without `VITE_USE_FIREBASE_EMULATORS=true` (inspect only; do not sign in to production) | Profile shows the "not available yet" message; no delete button |
+| C11 | Production build or dev server without `VITE_USE_FIREBASE_EMULATORS=true` (inspect only; do not sign in to production). Since M3D-0B.1 (section O), production needs `VITE_ROUTE2UNIKL_ENV=production` and the owner's approval; without a selector only the configuration error page appears | Profile shows the "not available yet" message; no delete button |
 
 **Limitations**
 
@@ -2107,9 +2122,10 @@ incomplete operations (L7, ML6); the access-record backfill (FL5) and production
 assumption (ML4); retention (DL6) and administrator-claim control (DL1); S1, S7, S8, S10, S11; the owner's decision D9
 on the production Profile restriction.
 
-### N. M3D-0A — Backend Firebase Environment Isolation (Implemented and Tested; Uncommitted)
+### N. M3D-0A — Backend Firebase Environment Isolation (Committed and Pushed)
 
-> **Status (27 Nov 2026): IMPLEMENTED AND TESTED — UNCOMMITTED; not authorized for commit. M3D-0B: NOT STARTED.**
+> **Status (29 Nov 2026): COMMITTED AND PUSHED as `44991cb` (parent `55c9d06`); staging preparation only.**
+> Implemented and tested on 27 Nov 2026. Frontend isolation followed in M3D-0B.1 (section O).
 > No staging project exists. Production `firestore.rules`, `firebase.json`, the frontend and the account-lifecycle
 > routes are unchanged. The production key's project compatibility is UNVERIFIED (L6).
 
@@ -2174,9 +2190,135 @@ then fixed (M3D-0A.2).
 | L5 | Open (Info) | Production refuses a conflicting `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT`; `GOOGLE_APPLICATION_CREDENTIALS` is still allowed (and ignored) in production and refused in staging |
 | L6 | **Open: UNVERIFIED** | Whether `backend/serviceAccountKey.json` belongs to `route2unikl`. Not checked (that would require reading the key). If it does not, a production start refuses to initialise Firebase (fails closed, 503). Only an owner-authorized production start can settle it |
 
-**Files (uncommitted):** `backend/core/firebase.py`, `backend/tests/isolation.py`, `backend/tests/test_firebase_config.py`,
+**Files (committed in `44991cb`, 6 files):** `backend/core/firebase.py`, `backend/tests/isolation.py`, `backend/tests/test_firebase_config.py`,
 `backend/tests/test_isolation.py`; documentation (M3D-0A.3): `CLAUDE.md`, `docs/PROJECT_STATUS.md` (and the untracked
 `HANDOFF.md`).
+
+### O. M3D-0B.1 — Frontend Firebase Environment Isolation (Implemented and Browser-Tested; Uncommitted)
+
+> **Status (29 Nov 2026): IMPLEMENTED AND BROWSER-TESTED — UNCOMMITTED; not authorized for commit. M3D-0B.2: NOT STARTED.**
+> No staging project exists. The backend, `firestore.rules`, `firebase.json`, registration, login, Profile and the
+> account-lifecycle code are unchanged. Security audit (read-only, 29 Nov 2026): PASS WITH LIMITATIONS; L-A corrected
+> afterwards.
+
+**Purpose.** Prevent the React app from initialising Firebase with the wrong project: an explicit environment, validated
+before Firebase is initialised, with the staging configuration kept apart from the production configuration.
+
+**Environments** (`frontend/src/utils/firebaseEnvironment.js`; `VITE_ROUTE2UNIKL_ENV` is **required**):
+
+| Environment | Use | Firebase configuration | Refused |
+|---|---|---|---|
+| `emulator` | Day-to-day development (Vite dev server only) | The fixed demo configuration (`demo-route2unikl`, placeholder key and app ID), the Authentication emulator on `127.0.0.1:9099` and the Firestore emulator on `127.0.0.1:8080`, unchanged since P1-B2B/C. Values in `frontend/.env` are ignored | A build (`DEV` not `true`); `VITE_USE_FIREBASE_EMULATORS` other than exactly `true`; any staging variable |
+| `staging` | A future, separate real project (**not available yet**) | Only `VITE_STAGING_FIREBASE_API_KEY`, `_AUTH_DOMAIN`, `_PROJECT_ID`, `_STORAGE_BUCKET`, `_MESSAGING_SENDER_ID` and `_APP_ID` (all required), checked against the intended project `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` | `route2unikl` or a `demo-` project (intended or effective); an effective project different from the intended one; another project's auth domain or bucket; an app ID of another project number; any value equal to a production `VITE_FIREBASE_*` value; `VITE_USE_FIREBASE_EMULATORS` (any value) |
+| `production` | The real project `route2unikl` (**owner-authorized start only**) | The six `VITE_FIREBASE_*` values from `frontend/.env`; the project ID exactly `route2unikl` | `VITE_USE_FIREBASE_EMULATORS` (any value); any staging variable; a missing or blank value |
+
+- **Fail closed:** a missing, empty or invalid selector (exact match only: no trimming or case-folding) and every
+  refusal above stop before the Firebase SDK is called. `auth` and `db` are `null`, and `main.jsx` renders only the
+  "Route2UniKL cannot start" page (`frontend/src/components/FirebaseConfigurationError.js`) instead of the app, so no
+  route, signed-in or not, is rendered. Messages name variables, never values.
+- **Vite `.env` inheritance:** Vite loads `.env` in every mode and lets `.env.[mode]` override it key by key, so a
+  staging build would inherit any production `VITE_FIREBASE_*` value that `.env.staging` does not override. Staging
+  therefore never reads `VITE_FIREBASE_*`: a missing staging value is an error, never a production fallback, and a
+  `.env.staging` that uses the production names is refused.
+- **Firebase SDK failures (L-A, corrected):** if `initializeApp`, `getAuth`, `getFirestore` or an emulator connector
+  throws or returns no client, or the app reports another project, Firebase counts as not initialised: a fixed, generic
+  message (the SDK's own text is never shown, logged or attached), no `auth` or `db`, a best-effort `deleteApp` of the
+  partly created app, and the error page instead of the app. There is exactly one `initializeApp` call, with the
+  validated configuration: no retry and no fallback to another project.
+- **Single creation point:** only `frontend/src/firebase.js` imports the SDK's app and client factories; a source-scan
+  test (aliases, namespace, default and dynamic imports, re-exports, `require`) enforces it.
+- **Unchanged behaviour:** `useEmulators` is true only in emulator mode, so staging and production use the existing
+  production code paths (browser registration, no login access probe, Profile "not available yet"). No account-lifecycle
+  feature is enabled in staging by the frontend or the backend (the backend gates remain emulator-only). The API base
+  URL is still `http://localhost:8000` (M3D-0B.2 scope).
+
+**Startup.** Day-to-day (emulator; from `frontend/`):
+
+```powershell
+# From frontend/, in a NEW PowerShell window
+$env:VITE_ROUTE2UNIKL_ENV = 'emulator'
+$env:VITE_USE_FIREBASE_EMULATORS = 'true'
+node .\node_modules\vite\bin\vite.js --host=127.0.0.1 --port=5173 --strictPort
+```
+
+Open `http://127.0.0.1:5173`; the "Running in emulator mode" banner must appear. `$env:` values apply only to that
+PowerShell window and to processes started from it after they were set. A running Vite server keeps the values it
+started with, so stop and restart it after changing any of them. `--strictPort` keeps Vite on port 5173, the only port
+the backend's CORS allows. Never set `VITE_ROUTE2UNIKL_ENV` in `frontend/.env`: it is loaded in every mode and would
+become a silent default.
+
+Production (**owner-authorized only**, never the default development command):
+
+```powershell
+# OWNER-AUTHORIZED ONLY: the browser connects to the production Firebase project route2unikl.
+# From frontend/, in a NEW PowerShell window. Clears the emulator flag and any staging setting, which production refuses.
+Remove-Item Env:VITE_USE_FIREBASE_EMULATORS, Env:VITE_ROUTE2UNIKL_STAGING_PROJECT_ID, Env:VITE_STAGING_FIREBASE_* -ErrorAction SilentlyContinue
+$env:VITE_ROUTE2UNIKL_ENV = 'production'
+node .\node_modules\vite\bin\vite.js --host=127.0.0.1 --port=5173 --strictPort
+```
+
+No emulator banner appears in production. This start has not been run since M3D-0B.1, and whether `frontend/.env`
+passes the production checks is unverified (its values were not read). Staging has no start command until a staging
+project exists (M3D-1). A build (`npm run build`) needs `VITE_ROUTE2UNIKL_ENV` set in the terminal; without it the build
+succeeds but the bundle shows only the error page (L-B).
+
+**Automated evidence** (29 Nov 2026; synthetic values and a mocked Firebase SDK only; no Firebase connection; `.env`
+values not read):
+
+| Check | Result |
+|---|---|
+| Frontend unit tests (`node --test "src/**/*.test.js"`) | 225/225 passed: `firebaseEnvironment` 53, `firebaseEmulator` 3, `FirebaseConfigurationError` 4 (rendered with `react-dom/server`); the other suites unchanged |
+| Mutation testing (scratch copies of `frontend/src`) | 18 of 18 weakenings detected for the initial implementation; after the L-A correction, 21 of 21 (16 new: SDK-failure handling, exports, error page, aliased SDK import) |
+| Lint of the changed files | Passed. Project-wide lint unchanged (21 errors, 2 warnings in untouched files, E6) |
+| Production build (`vite build` into temporary directories outside the repository, deleted afterwards) | Initial implementation: 2 builds passed. **After the L-A correction (B14, 29 Nov 2026): 2 builds passed again**, with the full unit suite (225/225) and the changed-file lint re-run alongside: with `VITE_ROUTE2UNIKL_ENV=production` (inlined as `production`) and without the selector (inlined as `undefined`, so the bundle shows only the configuration error page at runtime; L-B). Inspection of both bundles (variable names and counts only; no configuration value printed): the Firebase environment validation and the SDK-failure handling (generic message, error page, `deleteApp`) are present; the emulator flag and every staging variable are undefined; no secret-like material was found (no private keys, service-account fields, provider tokens or provider-key variable names; one Google-API-key-shaped string, consistent with the public Firebase web API key only). Neither bundle was launched, and no Firebase service was contacted |
+
+**Browser evidence** (owner-reported, 29 Nov 2026, emulator mode):
+
+| # | Check | Result |
+|---|---|---|
+| B1 | Dev server without `VITE_ROUTE2UNIKL_ENV` | PASS: the Firebase configuration error page is shown |
+| B2 | Dev server on port 5174 with the emulator selector | PASS: loads with the emulator banner |
+| B3 | Dev server on port 5173, restarted with the explicit selector | PASS: loads with the emulator banner |
+| B5 | Emulator frontend after the SDK error-handling correction (L-A) | PASS: loads |
+| B6 | Existing student S3 signs in | PASS |
+| B7 | A fictional student registers | PASS |
+| B8 | The new student's Dashboard | PASS |
+| B9 | Student Profile shows the Delete Account option | PASS |
+| B10 | Administrator signs in and opens the Dashboard | PASS |
+| B11 | Manage Users lists the new student as Active | PASS |
+
+**Network observation** (owner-reported, 29 Nov 2026, emulator mode, browser developer tools during one inspected page
+reload): the Firebase Authentication request's remote address was `127.0.0.1:9099`; Firestore requests went to the
+local emulator at `127.0.0.1:8080`; no requests to `firestore.googleapis.com`, `identitytoolkit.googleapis.com` or
+`securetoken.googleapis.com` were observed. This evidence applies only to that inspected browser session and those
+requests; it does not show that every execution path is isolated.
+
+No B4 result was recorded. **Not verified in this milestone:** network isolation beyond the one inspected session (for
+example the requests of the error page, B1, and of other pages and flows); student deletion, Admin Disable/Enable and
+account recovery (not retested); production and staging frontend starts; a built bundle in the browser.
+
+**Findings** (security audit, 29 Nov 2026: PASS WITH LIMITATIONS; no Critical, High or Medium finding in M3D-0B.1 itself):
+
+| # | Status | Finding |
+|---|---|---|
+| L-A | **Resolved** | A Firebase SDK error after validation left a blank page. It is now caught: generic error page, no client, no retry or fallback (above) |
+| L-B | Open (Low) | A build without the selector succeeds but produces an unusable bundle (the check runs only in the browser). **Must be addressed before any hosting or deployment** (build-time validation) |
+| L-C | Open (Low) | Production validation is incomplete: only the project ID is pinned to `route2unikl`; the API key, auth domain, bucket and app ID are not tied to it, so a foreign value under the production names would be accepted |
+| L-D | Open (Low) | Staging compatibility is unverified (no staging project): the required storage bucket, the web app ID format, the sender/app-ID match and the refusal of custom auth domains could reject a real staging configuration (it would fail closed). Re-check in M3D-1 |
+| L-E | Open (minor; partly resolved) | Resolved with L-A: aliased-import source scan, SDK-failure tests, export tests, rendered error page. Remaining: the leak check skips values shorter than 6 characters; Vite's real `.env` merge is simulated, not exercised; `firebase.js` and `main.jsx` are checked through their source only; no browser-level render test |
+| P-1 | Open (Medium, pre-existing; outside M3D-0B.1; S12) | `frontend/index.html` loads `https://docs.opencv.org/4.10.0/opencv.js` without an integrity check. It came with the old OCR feature (`326aad5`) and appears unused. A third-party script runs with full access to the page and its Firebase sign-in state. Needs a separate security review and resolution **before any staging deployment** |
+| I-1 | Info | "Emulator only in the dev server" relies on Vite's `DEV`, which follows `NODE_ENV`: `NODE_ENV=development vite build` can produce an emulator-mode build (loopback and demo only) |
+| I-2 | Info | Frontend and backend modes are not cross-checked; the backend's token project checks reject mismatches. `API_BASE_URL` is hard-coded (M3D-0B.2) |
+| I-3 | Info | The backend's CORS allows only port 5173, so backend calls fail from another port (B2 ran on 5174); `--strictPort` prevents a silent port change |
+| I-4 | Info | Production web-configuration values are inlined into emulator and staging bundles (pre-existing; public by design; used for the mixed-value check) |
+| I-5 | Info | The post-initialisation project check is defensive; with the real SDK a conflicting app throws instead, which L-A now handles |
+| I-6 | Info | `.env.local` is loaded in every mode: staging variables placed there would block emulator and production starts (fail closed) |
+
+**Files (uncommitted):** modified `frontend/src/firebase.js`, `frontend/src/main.jsx`, `frontend/src/utils/firebaseEmulator.js`,
+`frontend/src/utils/firebaseEmulator.test.js`; new `frontend/src/utils/firebaseEnvironment.js`,
+`frontend/src/utils/firebaseEnvironment.test.js`, `frontend/src/components/FirebaseConfigurationError.js`,
+`frontend/src/components/FirebaseConfigurationError.test.js`; documentation: `CLAUDE.md`, `docs/PROJECT_STATUS.md` (and the
+untracked `HANDOFF.md`).
 
 ### Future Admin Module report
 
