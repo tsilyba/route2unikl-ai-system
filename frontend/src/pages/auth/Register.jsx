@@ -1,11 +1,31 @@
 //frontend/src/pages/auth/Register.jsx
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
-import { auth, db, useEmulators } from '../../firebase';
+import { auth, db, capabilities } from '../../firebase';
 import { API_BASE_URL } from '../../utils/apiClient';
-import { passwordValidationMessage, registerThroughBackend } from '../../utils/registrationApi';
+import { passwordValidationMessage, registerThroughBackend, registerWithPlan } from '../../utils/registrationApi';
+import {
+  REGISTRATION_PLANS,
+  REGISTRATION_UNAVAILABLE_MESSAGE,
+  registrationPlan,
+} from '../../utils/environmentCapabilities';
+
+// One registration path per environment (M3D-0B.2 Step 2a): 'backend' (local emulators: the trusted
+// backend creates the account, the student profile and the account-access record), 'browser' (production,
+// unchanged until backend registration is approved there) or 'unavailable' (staging, or Firebase not
+// available). There is no fallback from one path to another.
+const REGISTRATION_PLAN = registrationPlan(capabilities);
+const REGISTRATION_UNAVAILABLE = REGISTRATION_PLAN === REGISTRATION_PLANS.unavailable;
+
+// The only places a registration can reach Firebase or the backend; registerWithPlan calls them only for
+// the matching plan.
+const REGISTRATION_DEPENDENCIES = Object.freeze({
+  registerThroughBackend: (form) => registerThroughBackend(API_BASE_URL, form),
+  createBrowserAccount: async (email, password) => (await createUserWithEmailAndPassword(auth, email, password)).user,
+  writeBrowserProfile: (uid, profile) => setDoc(doc(db, 'users', uid), profile),
+});
 
 const Register = () => {
   //state variables!
@@ -19,9 +39,15 @@ const Register = () => {
   const navigate = useNavigate();
 
   const handleRegister = async (e) => {
-    e.preventDefault(); 
-    setError(''); 
+    e.preventDefault();
+    setError('');
 
+    // Fail closed before anything else: no validation, no Firebase call and no request when registration
+    // is not available in this environment (the submit button is disabled too).
+    if (REGISTRATION_UNAVAILABLE) {
+      setError(REGISTRATION_UNAVAILABLE_MESSAGE);
+      return;
+    }
 
 // basic validation to check if password and confirm password match
     if (password !== confirmPassword) {
@@ -37,38 +63,17 @@ const Register = () => {
       return;
     }
 
-    // Local emulator mode only (M3B-1B-P1-B2B/C): the trusted backend creates the account, the
-    // student profile and the account-access record. Production keeps the browser flow below
-    // until backend registration is approved for production.
-    if (useEmulators) {
-      const result = await registerThroughBackend(API_BASE_URL, { name, email, password, role });
-      if (!result.ok) {
-        setError(result.message);
-        return;
+    // Exactly the path of this environment's plan (see REGISTRATION_PLAN above).
+    const result = await registerWithPlan(REGISTRATION_PLAN, { name, email, password, role }, REGISTRATION_DEPENDENCIES);
+    if (!result.ok) {
+      if (result.error) {
+        console.error("Error during registration:", result.error);
       }
-      alert(result.message);
-      navigate('/login');
+      setError(result.message);
       return;
     }
-
-    try {
-      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      const user = userCredential.user;
-
-      await setDoc(doc(db, 'users', user.uid), {
-        name: name,
-        email: user.email,
-        role: role,
-        createdAt: new Date()
-      });
-
-      alert("Registration Successful! Please login.");
-      navigate('/login');
-      
-    } catch (err) {
-      console.error("Error during registration:", err);
-      setError(err.message); 
-    }
+    alert(result.message);
+    navigate('/login');
   };
 
   return (
@@ -76,6 +81,10 @@ const Register = () => {
       <div className="p-8 bg-white rounded-xl shadow-lg w-full max-w-md border border-gray-100">
         <h2 className="text-3xl font-bold mb-6 text-center text-blue-600">Join Route2MIIT</h2>
         
+        {REGISTRATION_UNAVAILABLE && (
+          <div role="status" className="mb-4 p-3 bg-gray-100 text-gray-700 rounded-md text-sm">{REGISTRATION_UNAVAILABLE_MESSAGE}</div>
+        )}
+
         {error && <div className="mb-4 p-3 bg-red-100 text-red-700 rounded-md text-sm">{error}</div>}
 
         <form onSubmit={handleRegister} className="space-y-5">
@@ -141,9 +150,10 @@ const Register = () => {
             </select>
           </div>
 
-          <button 
-            type="submit" 
-            className="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition duration-300"
+          <button
+            type="submit"
+            disabled={REGISTRATION_UNAVAILABLE}
+            className="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Create Account
           </button>

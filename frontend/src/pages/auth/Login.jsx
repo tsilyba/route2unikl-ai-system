@@ -3,9 +3,10 @@ import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { auth, db, useEmulators } from '../../firebase';
+import { auth, db, capabilities } from '../../firebase';
 import { hasAdminClaim, ADMIN_HOME, STUDENT_HOME } from '../../utils/adminClaims';
 import { ACCOUNT_ACCESS_DENIED_MESSAGE, probeAccountAccess } from '../../utils/accountAccess';
+import { shouldProbeAccountAccess } from '../../utils/environmentCapabilities';
 
 // Reads the `admin` claim from a freshly issued ID token, retrying once so a
 // momentary network blip does not fail the login. Throws if both attempts fail.
@@ -85,11 +86,12 @@ const Login = () => {
       return;
     }
 
-    // Local emulator mode only (M3B-1B-P1-B2B/C): with the experimental account-access guard, a
-    // student whose access record is missing or blocked cannot read their own profile. Say so now and
-    // sign out, rather than let the student pages fail one by one. Login only reads; it never creates
-    // or changes an access record. Production is unchanged until the guard is deployed.
-    if (useEmulators && !isAdmin) {
+    // Where the login access probe is a capability (local emulators only; M3B-1B-P1-B2B/C, M3D-0B.2 Step 2a):
+    // with the experimental account-access guard, a student whose access record is missing or blocked
+    // cannot read their own profile. Say so now and sign out, rather than let the student pages fail one by
+    // one. Never for administrators. Login only reads; it never creates or changes an access record.
+    // Production and staging are unchanged until the guard is deployed there.
+    if (shouldProbeAccountAccess(capabilities, isAdmin)) {
       const access = await probeAccountAccess(() => getDoc(doc(db, 'users', user.uid)));
       if (access === 'denied') {
         await signOut(auth).catch(() => {});

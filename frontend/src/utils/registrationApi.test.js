@@ -15,8 +15,15 @@ import {
   isPasswordLengthValid,
   passwordValidationMessage,
   registerThroughBackend,
+  registerWithPlan,
   registrationResult,
 } from './registrationApi.js';
+import {
+  REGISTRATION_PLANS,
+  REGISTRATION_UNAVAILABLE_MESSAGE,
+  capabilitiesFor,
+  registrationPlan,
+} from './environmentCapabilities.js';
 
 const FORM = Object.freeze({
   name: 'Ali Bin Abu <script>',
@@ -254,5 +261,170 @@ describe('registrationResult', () => {
 
   test('no message repeats the input', () => {
     for (const message of Object.values(REGISTRATION_MESSAGES)) assertNoInputEchoed(message);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// registerWithPlan (M3D-0B.2 Step 2a). Every dependency is a recording mock: no Firebase, no backend,
+// no network. The calls array is the proof of which path ran, and of what never ran.
+// ---------------------------------------------------------------------------------------------
+const NEW_USER = Object.freeze({ uid: 'uid-synthetic-0001', email: 'normalised-address@example.test' });
+
+const recordingDeps = ({ backendResult, backendThrows, createError, writeError } = {}) => {
+  const calls = [];
+  const deps = {
+    registerThroughBackend: async (form) => {
+      calls.push(['registerThroughBackend', form]);
+      if (backendThrows) throw backendThrows;
+      return backendResult ?? { ok: true, message: REGISTRATION_MESSAGES.success };
+    },
+    createBrowserAccount: async (email, password) => {
+      calls.push(['createBrowserAccount', email, password]);
+      if (createError !== undefined) throw createError;
+      return NEW_USER;
+    },
+    writeBrowserProfile: async (uid, profile) => {
+      calls.push(['writeBrowserProfile', uid, profile]);
+      if (writeError !== undefined) throw writeError;
+    },
+  };
+  return { calls, deps };
+};
+
+const UNAVAILABLE = Object.freeze({ ok: false, message: REGISTRATION_UNAVAILABLE_MESSAGE });
+
+describe('registerWithPlan: unavailable and unknown plans', () => {
+  test('call no dependency at all and return the unavailable message', async () => {
+    const plans = [REGISTRATION_PLANS.unavailable, undefined, null, '', 'Backend', 'BROWSER', ' browser', 'backend ',
+      'emulator', 'staging', 'production', 'constructor', '__proto__', 'toString', 1, true, {}, ['backend']];
+    for (const plan of plans) {
+      const { calls, deps } = recordingDeps();
+      assert.deepEqual(await registerWithPlan(plan, FORM, deps), UNAVAILABLE, String(plan));
+      assert.deepEqual(calls, [], `no dependency may run for plan ${String(plan)}`);
+    }
+  });
+
+  test('staging (and an unavailable Firebase) cannot reach backend registration, account creation or the profile write', async () => {
+    for (const environment of ['staging', null, undefined, 'Production']) {
+      const plan = registrationPlan(capabilitiesFor(environment));
+      assert.equal(plan, REGISTRATION_PLANS.unavailable);
+      const { calls, deps } = recordingDeps();
+      assert.deepEqual(await registerWithPlan(plan, FORM, deps), UNAVAILABLE);
+      assert.deepEqual(calls, []);
+    }
+  });
+
+  test('a plan whose dependencies are missing calls nothing', async () => {
+    const { calls, deps } = recordingDeps();
+    assert.deepEqual(await registerWithPlan(REGISTRATION_PLANS.backend, FORM, {}), UNAVAILABLE);
+    assert.deepEqual(await registerWithPlan(REGISTRATION_PLANS.browser, FORM, { createBrowserAccount: deps.createBrowserAccount }), UNAVAILABLE);
+    assert.deepEqual(await registerWithPlan(REGISTRATION_PLANS.browser, FORM, { writeBrowserProfile: deps.writeBrowserProfile }), UNAVAILABLE);
+    assert.deepEqual(await registerWithPlan(REGISTRATION_PLANS.browser, FORM), UNAVAILABLE);
+    assert.deepEqual(calls, []);
+  });
+
+  test('the unavailable message repeats no input and names no project', () => {
+    assertNoInputEchoed(REGISTRATION_UNAVAILABLE_MESSAGE);
+    for (const word of ['route2unikl', 'demo-', 'staging', 'emulator', 'production', 'VITE_']) {
+      assert.ok(!REGISTRATION_UNAVAILABLE_MESSAGE.includes(word), word);
+    }
+  });
+});
+
+describe('registerWithPlan: emulator (backend plan)', () => {
+  test('emulator capabilities select the backend plan', () => {
+    assert.equal(registrationPlan(capabilitiesFor('emulator')), REGISTRATION_PLANS.backend);
+  });
+
+  test('only the backend registration runs, with exactly the four form fields, and its answer is returned unchanged', async () => {
+    for (const backendResult of [
+      { ok: true, message: REGISTRATION_MESSAGES.success },
+      { ok: false, message: REGISTRATION_MESSAGES.emailInUse },
+      { ok: false, message: REGISTRATION_MESSAGES.network },
+    ]) {
+      const { calls, deps } = recordingDeps({ backendResult });
+      assert.equal(await registerWithPlan(REGISTRATION_PLANS.backend, FORM, deps), backendResult);
+      assert.deepEqual(calls, [['registerThroughBackend', { name: FORM.name, email: FORM.email, password: FORM.password, role: FORM.role }]]);
+    }
+  });
+
+  test('the existing backend client still makes exactly one POST to the registration route', async () => {
+    const { calls: fetchCalls, fetchImpl } = fakeFetch(201, { uid: 'u1' });
+    const { calls, deps } = recordingDeps();
+    const result = await registerWithPlan(REGISTRATION_PLANS.backend, FORM, {
+      ...deps,
+      registerThroughBackend: (form) => registerThroughBackend('http://127.0.0.1:8000', form, fetchImpl),
+    });
+    assert.deepEqual(result, { ok: true, message: REGISTRATION_MESSAGES.success });
+    assert.equal(fetchCalls.length, 1);
+    assert.equal(fetchCalls[0].url, `http://127.0.0.1:8000${REGISTRATION_PATH}`);
+    assert.deepEqual(calls, [], 'no browser account or profile write on the backend plan');
+  });
+
+  test('a throwing backend dependency resolves to the generic failure and never reaches the browser path', async () => {
+    const { calls, deps } = recordingDeps({ backendThrows: new Error(`boom ${FORM.password}`) });
+    const result = await registerWithPlan(REGISTRATION_PLANS.backend, FORM, deps);
+    assert.deepEqual(result, { ok: false, message: REGISTRATION_MESSAGES.failed });
+    assert.deepEqual(calls.map(([name]) => name), ['registerThroughBackend']);
+  });
+});
+
+describe('registerWithPlan: production (browser plan, unchanged; mocks only, never real Firebase)', () => {
+  test('production capabilities select the browser plan', () => {
+    assert.equal(registrationPlan(capabilitiesFor('production')), REGISTRATION_PLANS.browser);
+  });
+
+  test('creates the account, then writes users/{uid} with the same fields as before, and never calls the backend', async () => {
+    const { calls, deps } = recordingDeps();
+    const before = Date.now();
+    const result = await registerWithPlan(REGISTRATION_PLANS.browser, FORM, deps);
+    assert.deepEqual(result, { ok: true, message: REGISTRATION_MESSAGES.success });
+    assert.equal(REGISTRATION_MESSAGES.success, 'Registration Successful! Please login.');
+    assert.deepEqual(calls.map(([name]) => name), ['createBrowserAccount', 'writeBrowserProfile']);
+    assert.deepEqual(calls[0], ['createBrowserAccount', FORM.email, FORM.password]);
+    const [, uid, profile] = calls[1];
+    assert.equal(uid, NEW_USER.uid);
+    assert.deepEqual(Object.keys(profile), ['name', 'email', 'role', 'createdAt']);
+    assert.equal(profile.name, FORM.name);
+    assert.equal(profile.email, NEW_USER.email, 'the email comes from the created account, as before');
+    assert.equal(profile.role, FORM.role);
+    assert.ok(profile.createdAt instanceof Date);
+    assert.ok(profile.createdAt.getTime() >= before && profile.createdAt.getTime() <= Date.now());
+    assert.ok(!('password' in profile));
+  });
+
+  test('an account-creation failure writes no profile and keeps the error message, as before', async () => {
+    const error = new Error('Firebase: Error (auth/email-already-in-use).');
+    const { calls, deps } = recordingDeps({ createError: error });
+    const result = await registerWithPlan(REGISTRATION_PLANS.browser, FORM, deps);
+    assert.deepEqual(result, { ok: false, message: error.message, error });
+    assert.deepEqual(calls.map(([name]) => name), ['createBrowserAccount']);
+  });
+
+  test('a profile-write failure (partial registration) keeps the error message, as before', async () => {
+    const error = new Error('Missing or insufficient permissions.');
+    const { calls, deps } = recordingDeps({ writeError: error });
+    const result = await registerWithPlan(REGISTRATION_PLANS.browser, FORM, deps);
+    assert.deepEqual(result, { ok: false, message: error.message, error });
+    assert.deepEqual(calls.map(([name]) => name), ['createBrowserAccount', 'writeBrowserProfile']);
+  });
+
+  test('an unexpected failure without a usable message, or one repeating the password, gets the generic message', async () => {
+    for (const thrown of ['a string', null, 42, new Error(''), new Error(`bad password ${FORM.password}`), { message: 'not an Error' }]) {
+      const { deps } = recordingDeps({ createError: thrown });
+      const result = await registerWithPlan(REGISTRATION_PLANS.browser, FORM, deps);
+      assert.equal(result.ok, false);
+      assert.equal(result.message, REGISTRATION_MESSAGES.failed, String(thrown));
+      assertNoInputEchoed(result.message);
+    }
+  });
+
+  test('an invalid password is refused before any account is created', async () => {
+    for (const [password, message] of [['12345', PASSWORD_MESSAGES.length], ['pass\tword', PASSWORD_MESSAGES.control], [undefined, PASSWORD_MESSAGES.length]]) {
+      const { calls, deps } = recordingDeps();
+      const result = await registerWithPlan(REGISTRATION_PLANS.browser, { ...FORM, password }, deps);
+      assert.deepEqual(result, { ok: false, message });
+      assert.deepEqual(calls, []);
+    }
   });
 });

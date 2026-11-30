@@ -1,10 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { auth, db, useEmulators } from '../../firebase';
+import { useState, useEffect } from 'react';
+import { auth, db, capabilities } from '../../firebase';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
 import { EmailAuthProvider, reauthenticateWithCredential, signOut } from 'firebase/auth';
 import { authFetch } from '../../utils/apiClient';
 import { SELF_DELETE_TEXT, describeReauthError, requestOwnAccountDeletion } from '../../utils/selfDeletion';
+import { canRequestSelfDeletion } from '../../utils/environmentCapabilities';
+
+// Student self-deletion is offered and attempted only where it is a capability (local emulators only;
+// M3D-0B.2 Step 2a). Everywhere else the page explains that it is not available yet.
+const SELF_DELETION_AVAILABLE = canRequestSelfDeletion(capabilities);
 
 const Profile = () => {
   const [userData, setUserData] = useState({
@@ -61,6 +66,11 @@ const Profile = () => {
   // (POST /api/account/delete, local emulators only), and the browser signs out only after the server
   // reports the deletion complete. A failure never leaves a partial browser-side deletion.
   const handleDeleteAccount = async (e) => {
+    // First: where self-deletion is not a capability, stop before re-authentication or any request.
+    if (!canRequestSelfDeletion(capabilities)) {
+      e?.preventDefault?.();
+      return;
+    }
     e.preventDefault();
     if (!user || deleting || !password) return;
     setDeleting(true);
@@ -167,7 +177,7 @@ const Profile = () => {
 
               {/* Danger Zone */}
               <div className="mt-12 pt-8 border-t border-red-50">
-                {!useEmulators ? (
+                {!SELF_DELETION_AVAILABLE ? (
                   <p className="text-sm text-gray-500">{SELF_DELETE_TEXT.productionUnavailable}</p>
                 ) : !showDelete ? (
                   <button

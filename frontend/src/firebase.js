@@ -3,6 +3,7 @@ import { deleteApp, initializeApp } from "firebase/app";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { firebaseModuleExports, initializeFirebaseClients } from "./utils/firebaseEnvironment";
+import { capabilitiesFor } from "./utils/environmentCapabilities";
 
 // The Firebase environment is explicit (M3D-0B.1): VITE_ROUTE2UNIKL_ENV must be 'emulator',
 // 'staging' or 'production', and is validated before Firebase is initialised (see
@@ -32,12 +33,15 @@ const firebase = initializeFirebaseClients(
   { initializeApp, deleteApp, getAuth, getFirestore, connectAuthEmulator, connectFirestoreEmulator },
 );
 
-const { auth, db, useEmulators, firebaseEnvironment, firebaseConfigError, firebaseErrorKind } =
-  firebaseModuleExports(firebase);
+// The emulator connection was decided above (useEmulators stays internal to firebaseEnvironment.js).
+// Account-management behaviour comes from explicit capabilities of the validated environment
+// (M3D-0B.2 Step 2a; utils/environmentCapabilities.js): null when Firebase is not available, so none.
+const { auth, db, firebaseEnvironment, firebaseConfigError, firebaseErrorKind } = firebaseModuleExports(firebase);
+const capabilities = capabilitiesFor(firebaseEnvironment);
 
 if (firebaseConfigError) {
   console.error(`Firebase was not initialised: ${firebaseConfigError}`);
 }
 
 //export
-export { auth, db, useEmulators, firebaseEnvironment, firebaseConfigError, firebaseErrorKind };
+export { auth, db, capabilities, firebaseEnvironment, firebaseConfigError, firebaseErrorKind };

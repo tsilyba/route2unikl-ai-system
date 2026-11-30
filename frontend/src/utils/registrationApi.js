@@ -4,6 +4,11 @@
 // emulators. The backend creates the account, the student profile and the account-access record. The
 // password travels only in this request body; it is never stored or logged here, and no message below
 // repeats anything the student typed. The password rule below is shared by both registration paths.
+//
+// registerWithPlan (M3D-0B.2 Step 2a) runs exactly the registration path chosen by registrationPlan()
+// (environmentCapabilities.js): 'backend' (emulator), 'browser' (production, unchanged) or nothing at all.
+
+import { REGISTRATION_PLANS, REGISTRATION_UNAVAILABLE_MESSAGE } from './environmentCapabilities.js';
 
 export const REGISTRATION_PATH = '/api/account/register';
 
@@ -100,4 +105,63 @@ export const registerThroughBackend = async (baseUrl, { name, email, password, r
     body = null;
   }
   return registrationResult(response.status, body);
+};
+
+// A browser-registration failure's own message (as before M3D-0B.2), unless it is missing or would repeat the
+// password, in which case the generic failure message is used instead.
+const browserFailureMessage = (error, password) => {
+  const message = error instanceof Error && typeof error.message === 'string' ? error.message : '';
+  if (!message || (typeof password === 'string' && password !== '' && message.includes(password))) {
+    return REGISTRATION_MESSAGES.failed;
+  }
+  return message;
+};
+
+/**
+ * Run the registration path of `plan` and resolve to { ok, message[, error] }; never rejects.
+ *
+ * deps (injected so tests use mocks, never Firebase):
+ *   registerThroughBackend({ name, email, password, role }) -> { ok, message }      plan 'backend'
+ *   createBrowserAccount(email, password) -> the new Firebase user ({ uid, email })  plan 'browser'
+ *   writeBrowserProfile(uid, profile)                                                plan 'browser'
+ *
+ * Any other plan ('unavailable', unknown or malformed), or a plan whose dependencies are missing, calls
+ * nothing and returns the unavailable message. The browser path is the pre-M3D-0B.2 production flow: create
+ * the account, then write users/{uid} with { name, email: user.email, role, createdAt }.
+ */
+export const registerWithPlan = async (plan, { name, email, password, role } = {}, deps = {}) => {
+  const unavailable = { ok: false, message: REGISTRATION_UNAVAILABLE_MESSAGE };
+
+  if (plan === REGISTRATION_PLANS.backend) {
+    if (typeof deps.registerThroughBackend !== 'function') return unavailable;
+    try {
+      return await deps.registerThroughBackend({ name, email, password, role });
+    } catch {
+      return { ok: false, message: REGISTRATION_MESSAGES.failed };
+    }
+  }
+
+  if (plan === REGISTRATION_PLANS.browser) {
+    if (typeof deps.createBrowserAccount !== 'function' || typeof deps.writeBrowserProfile !== 'function') {
+      return unavailable;
+    }
+    const passwordProblem = passwordValidationMessage(password);
+    if (passwordProblem) {
+      return { ok: false, message: passwordProblem };
+    }
+    try {
+      const user = await deps.createBrowserAccount(email, password);
+      await deps.writeBrowserProfile(user.uid, {
+        name: name,
+        email: user.email,
+        role: role,
+        createdAt: new Date(),
+      });
+      return { ok: true, message: REGISTRATION_MESSAGES.success };
+    } catch (error) {
+      return { ok: false, message: browserFailureMessage(error, password), error };
+    }
+  }
+
+  return unavailable;
 };
