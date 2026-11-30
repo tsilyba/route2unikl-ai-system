@@ -9,6 +9,7 @@ from routes.registration import registration_enabled, router as registration_rou
 from routes.admin_account_actions import (account_actions_enabled, operations_router as account_operations_router,
                                           router as account_actions_router)
 from routes.account_self_service import router as self_service_router, self_service_enabled
+from routes.programs import router as programs_router
 
 app = FastAPI(
     title="Route2UniKL API",
@@ -31,6 +32,10 @@ app.include_router(auth_check_router, prefix="/api", tags=["Auth"])
 
 # Mount read-only Admin "Manage Users" endpoints (require_admin; M3A)
 app.include_router(admin_users_router, prefix="/api/admin/users", tags=["Admin Users"])
+
+# Mount the public, read-only programme endpoints (M4-1): Firestore `programs` through the shared
+# repository (services/program_repository.py). No write routes; no fallback to the static JSON.
+app.include_router(programs_router, prefix="/api/programs", tags=["Programmes"])
 
 # Trusted student registration (M3B-1B-P1-B2A): mounted ONLY when the backend starts in Firebase
 # emulator mode, for local development and tests. In production mode the route does not exist
