@@ -82,11 +82,18 @@ def load_programs_from_json(file_path: Path) -> list:
         return data
 
 
+CSV_IMPORT_DISABLED = (
+    "The CSV programme import is disabled (M4-2A, finding F3): it generated title-based IDs that match no "
+    "Firestore program_id. ChromaDB must be indexed only from programmes with their existing program_id."
+)
+
+
 def load_programs_from_csv(file_path: Path, existing_ids: set, existing_titles: set) -> list:
     """
-    Loads supplementary programmes from CSV for any programmes
-    not already defined in the JSON file.
+    DISABLED (M4-2A, F3). Formerly loaded supplementary programmes from CSV for any programmes not already
+    defined in the JSON file, inventing IDs from their titles. The code below is kept for reference only.
     """
+    raise RuntimeError(CSV_IMPORT_DISABLED)
     if not file_path.exists():
         return []
 
@@ -136,7 +143,12 @@ def seed_chroma(include_csv: bool = False):
     2. Loads all 35 programmes from unikl_foundation_testplan.json (Single Source of Truth).
     3. Removes any outdated IDs and upserts all documents, embeddings, and metadata into ChromaDB.
     4. Runs a test search to verify the collection.
+
+    include_csv=True is refused (M4-2A, F3) before ChromaDB is opened.
     """
+    if include_csv:
+        raise RuntimeError(CSV_IMPORT_DISABLED)
+
     print("=" * 60)
     print("🚀 Initializing ChromaDB Seeder for Route2UniKL...")
     print(f"📁 Database Path: {CHROMA_DATA_PATH}")

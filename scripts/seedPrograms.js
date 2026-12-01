@@ -1,3 +1,12 @@
+// DISABLED (M4-2A, finding F1). This legacy seeder deleted every Firestore programme whose ID was not in the
+// static JSON and merge-overwrote the rest, using the production service-account key. Firestore is now the
+// programmes' source of truth, so it could destroy Admin-created or archived programmes. It exits below before
+// loading any module or key. Use the emulator-only, create-only importer instead (dry run by default):
+//   backend/scripts/import_programs_emulator.py
+// The original code is kept after the guard for reference only. Do not remove the guard.
+console.error('scripts/seedPrograms.js is disabled (M4-2A, F1). Use backend/scripts/import_programs_emulator.py.');
+process.exit(1);
+
 const admin = require('firebase-admin');
 const fs = require('fs');
 const path = require('path');

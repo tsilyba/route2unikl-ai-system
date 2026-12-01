@@ -1,3 +1,11 @@
+// DISABLED (M4-2A, finding F2). This legacy CSV uploader created programme documents with auto-generated IDs
+// (collection().add()), producing duplicates on every run and IDs that match no program_id. It exits below
+// before loading any module or key. Use the emulator-only, create-only importer instead (dry run by default):
+//   backend/scripts/import_programs_emulator.py
+// The original code is kept after the guard for reference only. Do not remove the guard.
+console.error('scripts/uploadPrograms.js is disabled (M4-2A, F2). Use backend/scripts/import_programs_emulator.py.');
+process.exit(1);
+
 const admin = require('firebase-admin');
 const fs = require('fs');
 const csv = require('csv-parser');
