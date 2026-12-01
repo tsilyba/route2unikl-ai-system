@@ -453,6 +453,186 @@ class MathematicsTests(FirestoreBackedTestCase):
                          (rs.INSUFFICIENT_INFORMATION, (rs.MISSING_MATEMATIK,)))
 
 
+# --------------------------------------------------------------------- M4-3D1: subject matching and duplicates
+SCIENCE_TECH = "unikl_midi_foundation_science_tech"  # 5 credits, Mathematics C, a science credit, BM and BI pass
+# Five distinct subjects, exactly four credits (Sejarah D is a pass, not a credit).
+FOUR_CREDITS = [{"subject": "Bahasa Melayu", "grade": "A"}, {"subject": "Bahasa Inggeris", "grade": "A"},
+                {"subject": "Matematik", "grade": "A"}, {"subject": "Fizik", "grade": "A"},
+                {"subject": "Sejarah", "grade": "D"}]
+UNRELATED_SUBJECTS = ("KESUSASTERAAN MELAYU", "KESUSASTERAAN MELAYU KOMUNIKATIF", "PENGAJIAN MALAYSIA",
+                      "BAHASA MELAYU KOMUNIKASI", "LITERATURE IN ENGLISH", "ENGLISH FOR SCIENCE AND TECHNOLOGY",
+                      "KESUSASTERAAN INGGERIS", "SEJARAH ISLAM", "MATEMATIK MODEN", "SAINS TAMBAHAN",
+                      "ADDITIONAL SCIENCE", "BAHASA MELAYU 1103")
+
+
+def with_grade(grades, subject, grade):
+    return [dict(g, grade=grade) if g["subject"] == subject else g for g in grades]
+
+
+def statuses(evaluations):
+    return {pid: e.status for pid, e in evaluations.items()}
+
+
+def results_tuple(evaluations):
+    return {pid: (e.status, e.missing, as_tuple(e.recommendation)) for pid, e in evaluations.items()}
+
+
+class SubjectMatchingAndDuplicateTests(FirestoreBackedTestCase):
+    """Findings E1 (substring subject matching) and E2 (duplicate subjects counted as extra credits)."""
+
+    # ----------------------------------------------------------------------------------------- E1: exact names
+    def test_kesusasteraan_melayu_never_satisfies_bahasa_melayu(self):
+        bm_g = with_grade(STRONG["grades"], "Bahasa Melayu", "G")
+        self.assertEqual(set(statuses(evaluate(grades=bm_g)).values()), {rs.NOT_ELIGIBLE})
+        for extra in ("Kesusasteraan Melayu", "KESUSASTERAAN MELAYU KOMUNIKATIF", "Pengajian Malaysia",
+                      "Bahasa Melayu Komunikasi"):
+            for grades in (bm_g + [{"subject": extra, "grade": "A+"}], [{"subject": extra, "grade": "A+"}] + bm_g):
+                with self.subTest(extra=extra, first=grades[0]["subject"]):
+                    for pid, e in evaluate(grades=grades).items():
+                        self.assertEqual(e.status, rs.NOT_ELIGIBLE, pid)
+                        self.assertIn("Bahasa Melayu must be grade E or higher (current: G).",
+                                      e.recommendation["fit_reasons"])
+        self.assertEqual(rs.calculate_program_recommendations(
+            STRONG["interests"], bm_g + [{"subject": "Kesusasteraan Melayu", "grade": "A"}], 90.0), [])
+
+    def test_literature_or_english_for_science_never_satisfies_bahasa_inggeris(self):
+        bi_g = with_grade(STRONG["grades"], "Bahasa Inggeris", "G")
+        for extra in ("Literature in English", "English for Science and Technology", "Kesusasteraan Inggeris"):
+            with self.subTest(extra=extra):
+                for pid, e in evaluate(grades=bi_g + [{"subject": extra, "grade": "A"}]).items():
+                    self.assertEqual(e.status, rs.NOT_ELIGIBLE, pid)
+                    self.assertIn("Bahasa Inggeris must be grade E or higher (current: G).",
+                                  e.recommendation["fit_reasons"])
+
+    def test_an_unrelated_subject_never_fills_a_missing_compulsory_subject(self):
+        no_bm = [g for g in STRONG["grades"] if g["subject"] != "Bahasa Melayu"]
+        for pid, e in evaluate(grades=no_bm + [{"subject": "Kesusasteraan Melayu", "grade": "A"}]).items():
+            self.assertNotEqual(e.status, rs.ELIGIBLE, pid)
+            self.assertIn(rs.MISSING_BAHASA_MELAYU, e.missing)
+        no_math = [g for g in STRONG["grades"] if g["subject"] != "Matematik"]
+        e = evaluate(grades=no_math + [{"subject": "Matematik Moden", "grade": "A"}])[SCIENCE_TECH]
+        self.assertEqual((e.status, e.missing), (rs.INSUFFICIENT_INFORMATION, (rs.MISSING_MATEMATIK,)))
+
+    def test_legitimate_aliases_keep_working(self):
+        for canonical, aliases in rs.SUBJECT_ALIASES.items():
+            for alias in aliases:
+                for variant in (alias, alias.lower(), f"  {alias.title()}  ", alias.replace(" ", "   ")):
+                    with self.subTest(variant=variant):
+                        self.assertEqual(rs.normalize_subject_name(variant), canonical)
+        for name in ("BM", "Bahasa Melayu", "Bahasa Malaysia", "BI", "Bahasa Inggeris", "English", "Mathematics",
+                     "Matematik", "Additional Mathematics", "Matematik Tambahan", "Sejarah", "History"):
+            self.assertIn(rs.normalize_subject_name(name), rs.SUBJECT_ALIASES)
+        renamed = {"Bahasa Melayu": "BM", "Bahasa Inggeris": "English", "Matematik": "Mathematics",
+                   "Matematik Tambahan": "Additional Mathematics", "Sejarah": "History"}
+        aliased = [dict(g, subject=renamed.get(g["subject"], g["subject"])) for g in STRONG["grades"]]
+        upper = [dict(g, subject=g["subject"].upper()) for g in STRONG["grades"]]  # the frontend's fixed rows
+        expected = results_tuple(evaluate(**STRONG))
+        self.assertEqual(results_tuple(evaluate(STRONG["interests"], aliased, STRONG["assessment_score"])), expected)
+        self.assertEqual(results_tuple(evaluate(STRONG["interests"], upper, STRONG["assessment_score"])), expected)
+
+    def test_unrelated_subjects_are_kept_as_their_own_subjects(self):
+        for name in UNRELATED_SUBJECTS:
+            with self.subTest(name=name):
+                self.assertEqual(rs.normalize_subject_name(name), name)
+                self.assertNotIn(name, rs.SUBJECT_ALIASES)
+        self.assertTrue(rs.is_science_or_technical_subject(rs.normalize_subject_name("Sains Tambahan")))
+
+    # ------------------------------------------------------------------------------------ E2: one grade per subject
+    def test_four_credits_plus_a_duplicate_never_become_five(self):
+        before = evaluate(grades=FOUR_CREDITS)[SCIENCE_TECH]
+        self.assertEqual(before.status, rs.NOT_ELIGIBLE)
+        self.assertIn("Requires minimum 5 credits (currently 4 credits).", before.recommendation["fit_reasons"])
+        five_credit = {pid for pid, r in active_documents().items() if r["min_spm_credits"] == 5}
+        for duplicate in ({"subject": "Mathematics", "grade": "A"}, {"subject": "Fizik", "grade": "A"},
+                          {"subject": "  bahasa   melayu ", "grade": "a"}, {"subject": "BM", "grade": "A+"},
+                          {"subject": "BI", "grade": "A"}):
+            with self.subTest(duplicate=duplicate["subject"]):
+                evaluations = evaluate(grades=FOUR_CREDITS + [duplicate])
+                e = evaluations[SCIENCE_TECH]
+                self.assertEqual(e.status, rs.NOT_ELIGIBLE)
+                self.assertIn("Requires minimum 5 credits (currently 4 credits).", e.recommendation["fit_reasons"])
+                self.assertFalse(any(evaluations[pid].status == rs.ELIGIBLE for pid in five_credit))
+
+    def test_two_valid_records_of_the_same_subject_count_once(self):
+        duplicated = STRONG["grades"] + [{"subject": "Mathematics", "grade": "A"}, {"subject": "FIZIK", "grade": "A"},
+                                         {"subject": "History", "grade": "B"}]
+        self.assertEqual(len(rs.resolve_results(duplicated)), len(STRONG["grades"]))
+        self.assertEqual(results_tuple(evaluate(STRONG["interests"], duplicated, STRONG["assessment_score"])),
+                         results_tuple(evaluate(**STRONG)))
+
+    def test_conflicting_grades_resolve_to_the_lowest_and_never_create_eligibility(self):
+        others = [g for g in STRONG["grades"] if g["subject"] != "Matematik"]
+        for first, second in (("A", "G"), ("G", "A"), ("A+", "D"), ("C", "E"), ("B", "B+")):
+            lowest = max(first, second, key=rs.GRADE_ORDER.index)
+            conflicting = others + [{"subject": "Matematik", "grade": first}, {"subject": "MATHEMATICS", "grade": second}]
+            single = others + [{"subject": "Matematik", "grade": lowest}]
+            with self.subTest(grades=(first, second)):
+                self.assertEqual(rs.resolve_results(conflicting)["MATEMATIK"], lowest)
+                self.assertEqual(results_tuple(evaluate(STRONG["interests"], conflicting, 90.0)),
+                                 results_tuple(evaluate(STRONG["interests"], single, 90.0)))
+        e = evaluate(grades=others + [{"subject": "Matematik", "grade": "A"}, {"subject": "Matematik", "grade": "G"}])
+        self.assertEqual(e[SCIENCE_TECH].status, rs.NOT_ELIGIBLE)
+        self.assertIn("Matematik must be grade C or higher (current: G).", e[SCIENCE_TECH].recommendation["fit_reasons"])
+        bm_conflict = STRONG["grades"] + [{"subject": "BM", "grade": "G"}]
+        self.assertEqual(set(statuses(evaluate(grades=bm_conflict)).values()), {rs.NOT_ELIGIBLE})
+
+    def test_unknown_or_malformed_grades_never_produce_eligibility(self):
+        records = active_documents()
+        needs_mathematics = {pid for pid, r in records.items()
+                             if r["min_math_grade"] != "NONE" and not rs.accepts_additional_mathematics(r)}
+        for bad in ("TH", "", " ", "F", "A++", "X", None, 5, ["A"], {"grade": "A"}):
+            for order in ("after", "before"):
+                entry = {"subject": "Matematik", "grade": bad}
+                grades = STRONG["grades"] + [entry] if order == "after" else [entry] + STRONG["grades"]
+                with self.subTest(bad=repr(bad), order=order):
+                    self.assertNotIn("MATEMATIK", rs.resolve_results(grades))
+                    evaluations = evaluate(grades=grades)
+                    for pid in needs_mathematics:
+                        self.assertEqual((evaluations[pid].status, rs.MISSING_MATEMATIK in evaluations[pid].missing),
+                                         (rs.INSUFFICIENT_INFORMATION, True), pid)
+        missing_key = STRONG["grades"] + [{"subject": "Matematik"}]
+        self.assertEqual(evaluate(grades=missing_key)[SCIENCE_TECH].status, rs.INSUFFICIENT_INFORMATION)
+        bm_bad = with_grade(STRONG["grades"], "Bahasa Melayu", "TH")
+        for pid, e in evaluate(grades=bm_bad).items():
+            self.assertNotEqual(e.status, rs.ELIGIBLE, pid)
+            self.assertIn(rs.MISSING_BAHASA_MELAYU, e.missing)
+
+    def test_malformed_entries_never_add_credits(self):
+        for extra in ({"subject": "Pendidikan Moral", "grade": "TH"}, {"subject": "", "grade": "A"},
+                      {"subject": "   ", "grade": "A"}, {"subject": None, "grade": "A"}, {"subject": 5, "grade": "A"},
+                      {"grade": "A"}, "A", None, ["Matematik", "A"]):
+            with self.subTest(extra=repr(extra)):
+                e = evaluate(grades=FOUR_CREDITS + [extra])[SCIENCE_TECH]
+                self.assertEqual(e.status, rs.NOT_ELIGIBLE)
+                self.assertIn("Requires minimum 5 credits (currently 4 credits).", e.recommendation["fit_reasons"])
+
+    def test_only_malformed_or_conflict_excluded_results_are_results_required(self):
+        for grades in ([{"subject": "Matematik", "grade": "A"}, {"subject": "Matematik", "grade": "TH"}],
+                       [{"subject": "", "grade": "A"}, {"subject": "BM", "grade": None}]):
+            with self.assertRaises(rs.ResultsRequired):
+                rs.calculate_program_recommendations(STRONG["interests"], grades, 90.0)
+
+    # -------------------------------------------------------------------------- strict eligibility and Top 3 intact
+    def test_top_three_and_strict_filtering_are_unchanged_by_duplicates_and_adversarial_input(self):
+        expected = rs.calculate_program_recommendations(**TOP_INPUTS)
+        duplicated = dict(TOP_INPUTS, grades=TOP_INPUTS["grades"] + [dict(g) for g in TOP_INPUTS["grades"]])
+        self.assertEqual(rs.calculate_program_recommendations(**duplicated), expected)
+        adversarial = [
+            with_grade(STRONG["grades"], "Bahasa Melayu", "G") + [{"subject": "Kesusasteraan Melayu", "grade": "A"}],
+            FOUR_CREDITS + [{"subject": "Mathematics", "grade": "A"}],
+            STRONG["grades"] + [{"subject": "Matematik", "grade": "TH"}],
+            STRONG["grades"] + [{"subject": "BM", "grade": "G"}],
+        ]
+        for grades in adversarial:
+            evaluations = evaluate(STRONG["interests"], grades, 90.0)
+            recommended = rs.calculate_program_recommendations(STRONG["interests"], grades, 90.0)
+            self.assertLessEqual(len(recommended), rs.MAX_RECOMMENDATIONS)
+            for rec in recommended:
+                self.assertTrue(rec["is_eligible"])
+                self.assertEqual(evaluations[rec["program_id"]].status, rs.ELIGIBLE)
+            self.assertEqual([rec["program_id"] for rec in recommended], expected_top(evaluations))
+
+
 # ---------------------------------------------------------------------------------------------------- the route
 class StudentStore:
     """users / results / ai_assessments for the route's own reads (strict fake: no write methods)."""
@@ -531,6 +711,14 @@ class RecommendEndpointTests(FirestoreBackedTestCase):
                           missing=["BAHASA_MELAYU"])
         self.assert_state(self.post(dict(self.payload, grades=[{"subject": "Matematik", "grade": "TH"}])),
                           "RESULTS_REQUIRED")
+
+    def test_false_eligibility_inputs_are_not_recommended_through_the_endpoint(self):
+        """M4-3D1: E1 (unrelated subject) and E2 (conflicting duplicate) through the real route."""
+        bm_g = with_grade(STRONG["grades"], "Bahasa Melayu", "G")
+        self.assert_state(self.post(dict(self.payload, grades=bm_g + [{"subject": "Kesusasteraan Melayu",
+                                                                         "grade": "A"}])), "NO_ELIGIBLE_PROGRAMMES")
+        self.assert_state(self.post(dict(self.payload, grades=STRONG["grades"] + [{"subject": "BM", "grade": "G"}])),
+                          "NO_ELIGIBLE_PROGRAMMES")
 
     def test_stored_results_are_used_and_a_missing_results_document_is_results_required(self):
         self.store.collections["users"].docs[STUDENT_UID] = {"chosenInterests": STRONG["interests"]}

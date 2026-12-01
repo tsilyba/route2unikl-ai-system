@@ -275,7 +275,7 @@ Each step is a separate milestone with its own approval, tests and verification.
    **Read-only emulator verification (done, 1 Dec 2026, run once, owner-approved):** 35 documents read; 34 UPDATE
    (M101 title change identified), 1 ARCHIVE, 1 CREATE T101 blocked, 0 conflicts; output identical to the in-memory
    plan; `programs` fingerprints (IDs, times, content hashes) identical before and after, so **no data changed**.
-   Details: [PROJECT_STATUS.md section 8 T](PROJECT_STATUS.md#t-m4-3--firestore-recommendations-strict-eligibility-and-2027-catalogue-preparation-implemented-and-verified-uncommitted).
+   Details: [PROJECT_STATUS.md section 8 T](PROJECT_STATUS.md#t-m4-3--firestore-recommendations-strict-eligibility-and-2027-catalogue-preparation-committed-locally-as-4d35bd1-not-pushed).
    **Later, separately approved: execution** (atomic transaction with `update_time` preconditions,
    `create()` for T101, read-only post-check), with its own tests.
 4. **Owner-approved emulator run**: dry run reviewed, then `--apply` on `demo-route2unikl` only; read-only

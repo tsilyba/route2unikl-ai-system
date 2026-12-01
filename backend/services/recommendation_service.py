@@ -10,6 +10,12 @@
 # missing. Only programmes whose every requirement is met are recommended; programmes that cannot be checked are
 # never presented as eligible. The eligible programmes are ranked with the unchanged match-score algorithm and at
 # most MAX_RECOMMENDATIONS are returned. Recommendations are guidance only and never guarantee admission.
+#
+# Subject matching and de-duplication (M4-3D1, findings E1 and E2): subject names are matched EXACTLY against a
+# controlled alias table (never by substring), so an unrelated subject such as Kesusasteraan Melayu can never be
+# read as Bahasa Melayu. Each subject counts once: duplicate entries resolve to their LOWEST recognised grade, and
+# a subject with any unrecognised grade is treated as not entered (fail closed), so duplicates and malformed
+# entries can never add credits or create eligibility.
 import logging
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
@@ -32,6 +38,21 @@ GRADE_SCALE = {
 CREDIT_GRADES = {"A+", "A", "A-", "B+", "B", "C+", "C"}
 PASS_GRADES = {"A+", "A", "A-", "B+", "B", "C+", "C", "D", "E"}
 GRADE_B_OR_BETTER = {"A+", "A", "A-", "B+", "B"}
+# Best to worst. A subject entered more than once is resolved to its worst (last) recognised grade.
+GRADE_ORDER = ("A+", "A", "A-", "B+", "B", "C+", "C", "D", "E", "G")
+
+# M4-3D1 (E1): the ONLY names recognised for the subjects the eligibility rules look up by name, matched exactly
+# after upper-casing and collapsing whitespace. Every other name is kept as its own subject (for example
+# KESUSASTERAAN MELAYU, PENGAJIAN MALAYSIA, LITERATURE IN ENGLISH), so it can never stand in for these.
+SUBJECT_ALIASES = {
+    "BAHASA MELAYU": ("BAHASA MELAYU", "BAHASA MALAYSIA", "BM"),
+    "BAHASA INGGERIS": ("BAHASA INGGERIS", "ENGLISH", "ENGLISH LANGUAGE", "BI"),
+    "MATEMATIK": ("MATEMATIK", "MATHEMATICS", "MATHS", "MATH"),
+    "MATEMATIK TAMBAHAN": ("MATEMATIK TAMBAHAN", "ADDITIONAL MATHEMATICS", "ADDITIONAL MATHS", "ADD MATH",
+                           "ADD MATHS", "ADD. MATH", "ADD. MATHS", "ADDMATH", "ADDMATHS"),
+    "SEJARAH": ("SEJARAH", "HISTORY"),
+}
+_SUBJECT_LOOKUP = {alias: canonical for canonical, aliases in SUBJECT_ALIASES.items() for alias in aliases}
 
 SCIENCE_TECH_SUBJECTS = {
     "FIZIK", "PHYSICS", "KIMIA", "CHEMISTRY", "BIOLOGI", "BIOLOGY",
@@ -77,7 +98,7 @@ class ProgramCatalogueEmpty(Exception):
 
 
 class ResultsRequired(Exception):
-    """No usable SPM result (a subject with a recognised grade) was given. Nothing can be checked."""
+    """No usable SPM result (a subject whose every entry has a recognised grade) was given. Nothing can be checked."""
 
 
 class ResultsIncomplete(Exception):
@@ -111,38 +132,36 @@ def load_active_programs() -> List[Dict[str, Any]]:
 
 
 def normalize_subject_name(name: str) -> str:
-    """Normalizes subject names for consistent matching. Additional Mathematics is never merged into Mathematics."""
-    n = name.upper().strip()
-    if "INGGERIS" in n or "ENGLISH" in n:
-        return "BAHASA INGGERIS"
-    if "MELAYU" in n or "MALAYSIA" in n:
-        return "BAHASA MELAYU"
-    if ("TAMBAHAN" in n and "MATEMATIK" in n) or "ADDITIONAL MATH" in n \
-            or "ADD MATH" in n or "ADDMATH" in n or "ADD. MATH" in n:
-        return "MATEMATIK TAMBAHAN"
-    if "MATEMATIK" in n or "MATH" in n:
-        return "MATEMATIK"
-    if "SEJARAH" in n or "HISTORY" in n:
-        return "SEJARAH"
-    return n
+    """The canonical subject for an entered name: an exact SUBJECT_ALIASES match, otherwise the name itself
+    (upper-cased, whitespace collapsed). Never a substring match; Additional Mathematics is never Mathematics."""
+    n = " ".join(name.upper().split())
+    return _SUBJECT_LOOKUP.get(n, n)
 
 
-def usable_results(grades: Any) -> List[Tuple[str, str]]:
-    """(normalised subject, grade) for every entry with a subject and a recognised SPM grade; others are ignored."""
-    usable = []
+def resolve_results(grades: Any) -> Dict[str, str]:
+    """One resolved grade per canonical subject, in first-entry order (M4-3D1, E2).
+
+    Entries without a non-empty string subject cannot be attributed and are ignored. A subject entered more than
+    once resolves to its LOWEST recognised grade. A subject with ANY entry whose grade is not a recognised SPM grade
+    is left out entirely (treated as not entered): its correctness cannot be established, so it never counts."""
     if not isinstance(grades, list):
-        return usable
+        return {}
+    seen: Dict[str, List[Optional[str]]] = {}
     for item in grades:
         if not isinstance(item, dict):
             continue
         subject, grade = item.get("subject"), item.get("grade")
-        if not isinstance(subject, str) or not isinstance(grade, str):
+        if not isinstance(subject, str) or not subject.strip():
             continue
-        sub = normalize_subject_name(subject)
-        grd = grade.upper().strip()
-        if sub and grd in GRADE_SCALE:
-            usable.append((sub, grd))
-    return usable
+        grd = grade.upper().strip() if isinstance(grade, str) else None
+        seen.setdefault(normalize_subject_name(subject), []).append(grd if grd in GRADE_SCALE else None)
+    return {sub: max(entered, key=GRADE_ORDER.index)
+            for sub, entered in seen.items() if None not in entered}
+
+
+def usable_results(grades: Any) -> List[Tuple[str, str]]:
+    """(canonical subject, resolved grade) for every subject that counts; see resolve_results."""
+    return list(resolve_results(grades).items())
 
 
 def is_science_or_technical_subject(subject: str) -> bool:
@@ -161,16 +180,10 @@ def evaluate_academic_match(grades: List[Dict[str, str]], program: Dict[str, Any
     INSUFFICIENT_INFORMATION when none failed but a needed result is missing (`missing` lists it).
     Missing results never count as eligible.
     """
-    entries = usable_results(grades)
-    grade_map = {}
-    credits_count = 0
-    total_points = 0
-    for sub, grd in entries:
-        grade_map[sub] = grd
-        if grd in CREDIT_GRADES:
-            credits_count += 1
-        total_points += GRADE_SCALE[grd]
-    graded_count = len(entries)
+    grade_map = resolve_results(grades)  # one grade per subject: duplicates never add credits (E2)
+    credits_count = sum(1 for grd in grade_map.values() if grd in CREDIT_GRADES)
+    total_points = sum(GRADE_SCALE[grd] for grd in grade_map.values())
+    graded_count = len(grade_map)
 
     unmet_requirements = []
     missing = []
