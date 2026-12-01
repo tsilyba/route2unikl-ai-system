@@ -1,0 +1,1335 @@
+{
+ "_description": "M4-3 golden baseline: recommendation results of the pre-M4-3, JSON-based recommendation_service (commit 6bc6c8d) for four student scenarios. results[program_id] = [match_percentage, is_eligible, match_label, academic, interest, assessment]. Test data only; never read by application code.",
+ "scenarios": {
+  "strong_science_computing": {
+   "inputs": {
+    "interests": [
+     "Computing & Digital Technology"
+    ],
+    "grades": [
+     {
+      "subject": "Bahasa Melayu",
+      "grade": "A"
+     },
+     {
+      "subject": "Bahasa Inggeris",
+      "grade": "A"
+     },
+     {
+      "subject": "Matematik",
+      "grade": "A"
+     },
+     {
+      "subject": "Matematik Tambahan",
+      "grade": "A-"
+     },
+     {
+      "subject": "Fizik",
+      "grade": "A"
+     },
+     {
+      "subject": "Kimia",
+      "grade": "B+"
+     },
+     {
+      "subject": "Biologi",
+      "grade": "B"
+     },
+     {
+      "subject": "Sejarah",
+      "grade": "B"
+     }
+    ],
+    "assessment_score": 90.0
+   },
+   "results": {
+    "unikl_miit_foundation_computer": [
+     97,
+     true,
+     "Strong Match",
+     99,
+     98,
+     95
+    ],
+    "unikl_miit_diploma_it": [
+     97,
+     true,
+     "Strong Match",
+     99,
+     98,
+     95
+    ],
+    "unikl_miit_diploma_networking": [
+     97,
+     true,
+     "Strong Match",
+     99,
+     98,
+     95
+    ],
+    "unikl_midi_foundation_science_tech": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_rcmp_foundation_medical_mbbs": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_rcmp_foundation_medical_pharmacy": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_micet_foundation_science": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_msi_foundation_science_arts": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_miit_foundation_korean_engineering": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_bmi_diploma_electrical_electronics": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_mfi_diploma_welding": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_mfi_diploma_automotive_maintenance": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_miat_diploma_avionics_maintenance": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_miat_diploma_aeroplane_maintenance": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_mimet_diploma_marine_engineering": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_mimet_diploma_marine_electrical": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_mimet_diploma_naval_architecture": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_msi_diploma_mechanical_design": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_msi_diploma_industrial_automation": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_midi_diploma_railway_system": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_micet_diploma_chemical_food": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_micet_diploma_chemical_engineering": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_mimet_diploma_maritime_management": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_rcmp_diploma_pharmacy": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_rcmp_diploma_physiotherapy": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_rcmp_diploma_nursing": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_rcmp_diploma_medical_imaging": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_mestech_diploma_medical_lab_tech": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_mestech_diploma_medical_health_sciences": [
+     88,
+     true,
+     "Strong Match",
+     99,
+     75,
+     90
+    ],
+    "unikl_midi_foundation_creative_art_design": [
+     82,
+     true,
+     "Good Match",
+     99,
+     58,
+     90
+    ],
+    "unikl_bis_foundation_business": [
+     82,
+     true,
+     "Good Match",
+     99,
+     58,
+     90
+    ],
+    "unikl_bmi_foundation_arts": [
+     82,
+     true,
+     "Good Match",
+     99,
+     58,
+     90
+    ],
+    "unikl_miit_diploma_multimedia": [
+     82,
+     true,
+     "Good Match",
+     99,
+     58,
+     90
+    ],
+    "unikl_miit_diploma_animation": [
+     82,
+     true,
+     "Good Match",
+     99,
+     58,
+     90
+    ],
+    "unikl_mitec_diploma_industrial_logistics": [
+     82,
+     true,
+     "Good Match",
+     99,
+     58,
+     90
+    ]
+   },
+   "keys": [
+    "program_id",
+    "title",
+    "level",
+    "campuses",
+    "major_category",
+    "pathway_category",
+    "specialisation",
+    "short_description",
+    "knowledge_context",
+    "link",
+    "min_requirements_text",
+    "match_percentage",
+    "match_label",
+    "badge_color",
+    "is_eligible",
+    "fit_reasons",
+    "score_breakdown",
+    "preparatory_guideline",
+    "alternative_pathway_ids"
+   ],
+   "eligible_count": 35
+  },
+  "weak_health": {
+   "inputs": {
+    "interests": [
+     "Health & Medical Sciences"
+    ],
+    "grades": [
+     {
+      "subject": "Bahasa Melayu",
+      "grade": "C"
+     },
+     {
+      "subject": "Bahasa Inggeris",
+      "grade": "D"
+     },
+     {
+      "subject": "Matematik",
+      "grade": "E"
+     },
+     {
+      "subject": "Sejarah",
+      "grade": "D"
+     },
+     {
+      "subject": "Sains",
+      "grade": "E"
+     }
+    ],
+    "assessment_score": 40.0
+   },
+   "results": {
+    "unikl_rcmp_foundation_medical_mbbs": [
+     64,
+     false,
+     "Alternative Pathway",
+     45,
+     98,
+     45
+    ],
+    "unikl_rcmp_foundation_medical_pharmacy": [
+     64,
+     false,
+     "Alternative Pathway",
+     45,
+     98,
+     45
+    ],
+    "unikl_rcmp_diploma_pharmacy": [
+     64,
+     false,
+     "Alternative Pathway",
+     45,
+     98,
+     45
+    ],
+    "unikl_rcmp_diploma_physiotherapy": [
+     64,
+     false,
+     "Alternative Pathway",
+     45,
+     98,
+     45
+    ],
+    "unikl_rcmp_diploma_nursing": [
+     64,
+     false,
+     "Alternative Pathway",
+     45,
+     98,
+     45
+    ],
+    "unikl_rcmp_diploma_medical_imaging": [
+     64,
+     false,
+     "Alternative Pathway",
+     45,
+     98,
+     45
+    ],
+    "unikl_mestech_diploma_medical_lab_tech": [
+     64,
+     false,
+     "Alternative Pathway",
+     45,
+     98,
+     45
+    ],
+    "unikl_mestech_diploma_medical_health_sciences": [
+     64,
+     false,
+     "Alternative Pathway",
+     45,
+     98,
+     45
+    ],
+    "unikl_midi_foundation_science_tech": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_miit_foundation_computer": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_micet_foundation_science": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_msi_foundation_science_arts": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_miit_foundation_korean_engineering": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_miit_diploma_it": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_miit_diploma_networking": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_bmi_diploma_electrical_electronics": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_mfi_diploma_welding": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_mfi_diploma_automotive_maintenance": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_miat_diploma_avionics_maintenance": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_miat_diploma_aeroplane_maintenance": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_mimet_diploma_marine_engineering": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_mimet_diploma_marine_electrical": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_mimet_diploma_naval_architecture": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_msi_diploma_mechanical_design": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_msi_diploma_industrial_automation": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_midi_diploma_railway_system": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_micet_diploma_chemical_food": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_micet_diploma_chemical_engineering": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_mimet_diploma_maritime_management": [
+     54,
+     false,
+     "Alternative Pathway",
+     45,
+     75,
+     40
+    ],
+    "unikl_midi_foundation_creative_art_design": [
+     50,
+     false,
+     "Alternative Pathway",
+     45,
+     58,
+     40
+    ],
+    "unikl_bis_foundation_business": [
+     50,
+     false,
+     "Alternative Pathway",
+     45,
+     58,
+     40
+    ],
+    "unikl_bmi_foundation_arts": [
+     50,
+     false,
+     "Alternative Pathway",
+     45,
+     58,
+     40
+    ],
+    "unikl_miit_diploma_multimedia": [
+     50,
+     false,
+     "Alternative Pathway",
+     45,
+     58,
+     40
+    ],
+    "unikl_miit_diploma_animation": [
+     50,
+     false,
+     "Alternative Pathway",
+     45,
+     58,
+     40
+    ],
+    "unikl_mitec_diploma_industrial_logistics": [
+     50,
+     false,
+     "Alternative Pathway",
+     45,
+     58,
+     40
+    ]
+   },
+   "keys": [
+    "program_id",
+    "title",
+    "level",
+    "campuses",
+    "major_category",
+    "pathway_category",
+    "specialisation",
+    "short_description",
+    "knowledge_context",
+    "link",
+    "min_requirements_text",
+    "match_percentage",
+    "match_label",
+    "badge_color",
+    "is_eligible",
+    "fit_reasons",
+    "score_breakdown",
+    "preparatory_guideline",
+    "alternative_pathway_ids"
+   ],
+   "eligible_count": 0
+  },
+  "no_input_defaults": {
+   "inputs": {
+    "interests": [],
+    "grades": [],
+    "assessment_score": null
+   },
+   "results": {
+    "unikl_midi_foundation_science_tech": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_midi_foundation_creative_art_design": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_miit_foundation_computer": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_bis_foundation_business": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_rcmp_foundation_medical_mbbs": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_rcmp_foundation_medical_pharmacy": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_micet_foundation_science": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_msi_foundation_science_arts": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_bmi_foundation_arts": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_miit_foundation_korean_engineering": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_miit_diploma_it": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_miit_diploma_multimedia": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_miit_diploma_animation": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_miit_diploma_networking": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_bmi_diploma_electrical_electronics": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mfi_diploma_welding": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mfi_diploma_automotive_maintenance": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_miat_diploma_avionics_maintenance": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_miat_diploma_aeroplane_maintenance": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mimet_diploma_marine_engineering": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mimet_diploma_marine_electrical": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mimet_diploma_naval_architecture": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_msi_diploma_mechanical_design": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_msi_diploma_industrial_automation": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_midi_diploma_railway_system": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_micet_diploma_chemical_food": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_micet_diploma_chemical_engineering": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mimet_diploma_maritime_management": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mitec_diploma_industrial_logistics": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_rcmp_diploma_pharmacy": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_rcmp_diploma_physiotherapy": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_rcmp_diploma_nursing": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_rcmp_diploma_medical_imaging": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mestech_diploma_medical_lab_tech": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ],
+    "unikl_mestech_diploma_medical_health_sciences": [
+     76,
+     true,
+     "Good Match",
+     75,
+     70,
+     85
+    ]
+   },
+   "keys": [
+    "program_id",
+    "title",
+    "level",
+    "campuses",
+    "major_category",
+    "pathway_category",
+    "specialisation",
+    "short_description",
+    "knowledge_context",
+    "link",
+    "min_requirements_text",
+    "match_percentage",
+    "match_label",
+    "badge_color",
+    "is_eligible",
+    "fit_reasons",
+    "score_breakdown",
+    "preparatory_guideline",
+    "alternative_pathway_ids"
+   ],
+   "eligible_count": 35
+  },
+  "mid_engineering_marine": {
+   "inputs": {
+    "interests": [
+     "Engineering & Technology",
+     "Marine & Maritime"
+    ],
+    "grades": [
+     {
+      "subject": "Bahasa Melayu",
+      "grade": "B"
+     },
+     {
+      "subject": "English",
+      "grade": "C"
+     },
+     {
+      "subject": "Mathematics",
+      "grade": "C"
+     },
+     {
+      "subject": "History",
+      "grade": "C"
+     },
+     {
+      "subject": "Sains",
+      "grade": "B"
+     },
+     {
+      "subject": "Pendidikan Islam",
+      "grade": "A"
+     }
+    ],
+    "assessment_score": 70.0
+   },
+   "results": {
+    "unikl_midi_foundation_science_tech": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_msi_foundation_science_arts": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_miit_foundation_korean_engineering": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_bmi_diploma_electrical_electronics": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_mfi_diploma_welding": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_mimet_diploma_marine_engineering": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_mimet_diploma_marine_electrical": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_mimet_diploma_naval_architecture": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_msi_diploma_mechanical_design": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_msi_diploma_industrial_automation": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_mimet_diploma_maritime_management": [
+     82,
+     true,
+     "Good Match",
+     72,
+     98,
+     75
+    ],
+    "unikl_miit_foundation_computer": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_micet_foundation_science": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_miit_diploma_it": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_miit_diploma_networking": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_mfi_diploma_automotive_maintenance": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_miat_diploma_avionics_maintenance": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_miat_diploma_aeroplane_maintenance": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_midi_diploma_railway_system": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_micet_diploma_chemical_food": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_micet_diploma_chemical_engineering": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_rcmp_diploma_pharmacy": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_rcmp_diploma_physiotherapy": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_rcmp_diploma_nursing": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_rcmp_diploma_medical_imaging": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_mestech_diploma_medical_lab_tech": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_mestech_diploma_medical_health_sciences": [
+     72,
+     true,
+     "Good Match",
+     72,
+     75,
+     70
+    ],
+    "unikl_rcmp_foundation_medical_mbbs": [
+     67,
+     false,
+     "Alternative Pathway",
+     57,
+     75,
+     70
+    ],
+    "unikl_rcmp_foundation_medical_pharmacy": [
+     67,
+     false,
+     "Alternative Pathway",
+     57,
+     75,
+     70
+    ],
+    "unikl_midi_foundation_creative_art_design": [
+     66,
+     true,
+     "Moderate Match",
+     72,
+     58,
+     70
+    ],
+    "unikl_bis_foundation_business": [
+     66,
+     true,
+     "Moderate Match",
+     72,
+     58,
+     70
+    ],
+    "unikl_bmi_foundation_arts": [
+     66,
+     true,
+     "Moderate Match",
+     72,
+     58,
+     70
+    ],
+    "unikl_miit_diploma_multimedia": [
+     66,
+     true,
+     "Moderate Match",
+     72,
+     58,
+     70
+    ],
+    "unikl_miit_diploma_animation": [
+     66,
+     true,
+     "Moderate Match",
+     72,
+     58,
+     70
+    ],
+    "unikl_mitec_diploma_industrial_logistics": [
+     66,
+     true,
+     "Moderate Match",
+     72,
+     58,
+     70
+    ]
+   },
+   "keys": [
+    "program_id",
+    "title",
+    "level",
+    "campuses",
+    "major_category",
+    "pathway_category",
+    "specialisation",
+    "short_description",
+    "knowledge_context",
+    "link",
+    "min_requirements_text",
+    "match_percentage",
+    "match_label",
+    "badge_color",
+    "is_eligible",
+    "fit_reasons",
+    "score_breakdown",
+    "preparatory_guideline",
+    "alternative_pathway_ids"
+   ],
+   "eligible_count": 33
+  }
+ }
+}

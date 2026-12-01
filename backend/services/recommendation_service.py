@@ -1,14 +1,23 @@
 # backend/services/recommendation_service.py
-import json
+#
+# Programme data (M4-3): the active programmes come from Firestore `programs` through the shared, read-only
+# programme repository (services/program_repository.py), which reaches Firestore only through core.firebase.
+# There is no runtime JSON catalogue, no cache and no fallback: if the programmes cannot be read, or no active
+# programme exists, an explicit exception is raised and no recommendation is produced.
+#
+# Eligibility and Top 3 (M4-3B): every active programme is checked against the student's entered SPM results with
+# the existing requirement rules. A requirement is met, not met, or cannot be checked because a needed result is
+# missing. Only programmes whose every requirement is met are recommended; programmes that cannot be checked are
+# never presented as eligible. The eligible programmes are ranked with the unchanged match-score algorithm and at
+# most MAX_RECOMMENDATIONS are returned. Recommendations are guidance only and never guarantee admission.
 import logging
-from pathlib import Path
-from typing import List, Dict, Any, Optional
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
+
+from services import program_repository
 
 logger = logging.getLogger("recommendation_service")
 
-BACKEND_DIR = Path(__file__).resolve().parent.parent
-ROOT_DIR = BACKEND_DIR.parent
-TESTPLAN_JSON_PATH = ROOT_DIR / "frontend" / "src" / "assets" / "unikl_foundation_testplan.json"
+MAX_RECOMMENDATIONS = 3
 
 GRADE_SCALE = {
     "A+": 100, "A": 100, "A-": 90,
@@ -31,25 +40,85 @@ SCIENCE_TECH_SUBJECTS = {
     "PENGAJIAN KEJURUTERAAN ELEKTRIK & ELEKTRONIK", "LUKISAN KEJURUTERAAN",
     "GRAFIK KOMUNIKASI TEKNIKAL", "REKA CIPTA"
 }
+SCIENCE_TECH_KEYWORDS = ("FIZIK", "KIMIA", "BIOLOGI", "SAINS", "KEJURUTERAAN")
+
+# The only requirement text in the programme data that lets Additional Mathematics stand in for Mathematics
+# (MBBS and Pharmacy foundations). Everywhere else the Mathematics minimum is checked against Mathematics alone.
+ADDITIONAL_MATHEMATICS_ALTERNATIVE = "mathematics or additional mathematics"
+
+# Eligibility status of one programme for the entered results.
+ELIGIBLE = "eligible"
+NOT_ELIGIBLE = "not_eligible"
+INSUFFICIENT_INFORMATION = "insufficient_information"
+
+# Results that are needed to check a requirement but were not entered (stable codes, in display order).
+MISSING_BAHASA_MELAYU = "BAHASA_MELAYU"
+MISSING_BAHASA_INGGERIS = "BAHASA_INGGERIS"
+MISSING_MATEMATIK = "MATEMATIK"
+MISSING_SCIENCE_OR_TECHNICAL = "SCIENCE_OR_TECHNICAL_SUBJECT"
+MISSING_ADDITIONAL_SUBJECTS = "ADDITIONAL_SUBJECTS"
+MISSING_RESULT_ORDER = (MISSING_BAHASA_MELAYU, MISSING_BAHASA_INGGERIS, MISSING_MATEMATIK,
+                        MISSING_SCIENCE_OR_TECHNICAL, MISSING_ADDITIONAL_SUBJECTS)
+MISSING_RESULT_REASONS = {
+    MISSING_BAHASA_MELAYU: "Bahasa Melayu result not entered.",
+    MISSING_BAHASA_INGGERIS: "Bahasa Inggeris result not entered.",
+    MISSING_MATEMATIK: "Matematik result not entered.",
+    MISSING_SCIENCE_OR_TECHNICAL: "No Science or Technical subject result entered.",
+    MISSING_ADDITIONAL_SUBJECTS: "Fewer subjects entered than the credits this programme requires.",
+}
 
 
-def load_foundation_programs() -> List[Dict[str, Any]]:
-    """Loads foundation programmes strictly from unikl_foundation_testplan.json."""
-    if not TESTPLAN_JSON_PATH.exists():
-        logger.error(f"Testplan JSON not found at: {TESTPLAN_JSON_PATH}")
-        return []
-    with open(TESTPLAN_JSON_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
+class RecommendationDataUnavailable(Exception):
+    """The programme catalogue could not be read from Firestore. No recommendation is produced."""
+
+
+class ProgramCatalogueEmpty(Exception):
+    """Firestore holds no active, valid programme. No recommendation is produced."""
+
+
+class ResultsRequired(Exception):
+    """No usable SPM result (a subject with a recognised grade) was given. Nothing can be checked."""
+
+
+class ResultsIncomplete(Exception):
+    """No programme is confirmed eligible, and some could not be checked because results are missing."""
+
+    def __init__(self, missing: Iterable[str]):
+        super().__init__()
+        self.missing = tuple(code for code in MISSING_RESULT_ORDER if code in set(missing))
+
+
+class ProgramEvaluation(NamedTuple):
+    """One programme's scored entry, with its eligibility status and the missing results that prevented a check."""
+    recommendation: Dict[str, Any]
+    status: str
+    missing: Tuple[str, ...]
+
+
+def load_active_programs() -> List[Dict[str, Any]]:
+    """The active programmes (the 18 existing fields plus `status`), from the shared programme repository.
+
+    Ordered by title, then programme ID (the repository's order). Raises RecommendationDataUnavailable if
+    Firestore cannot be read and ProgramCatalogueEmpty if no active programme exists; never falls back."""
+    try:
+        listing = program_repository.list_programs(include_archived=False)
+    except program_repository.ProgramRepositoryUnavailable:
+        raise RecommendationDataUnavailable() from None
+    programs = [p for p in listing.programs if p.get("status") == program_repository.STATUS_ACTIVE]
+    if not programs:
+        raise ProgramCatalogueEmpty()
+    return programs
 
 
 def normalize_subject_name(name: str) -> str:
-    """Normalizes subject names for consistent matching."""
+    """Normalizes subject names for consistent matching. Additional Mathematics is never merged into Mathematics."""
     n = name.upper().strip()
     if "INGGERIS" in n or "ENGLISH" in n:
         return "BAHASA INGGERIS"
     if "MELAYU" in n or "MALAYSIA" in n:
         return "BAHASA MELAYU"
-    if "TAMBAHAN" in n or "ADDITIONAL MATH" in n:
+    if ("TAMBAHAN" in n and "MATEMATIK" in n) or "ADDITIONAL MATH" in n \
+            or "ADD MATH" in n or "ADDMATH" in n or "ADD. MATH" in n:
         return "MATEMATIK TAMBAHAN"
     if "MATEMATIK" in n or "MATH" in n:
         return "MATEMATIK"
@@ -58,76 +127,101 @@ def normalize_subject_name(name: str) -> str:
     return n
 
 
+def usable_results(grades: Any) -> List[Tuple[str, str]]:
+    """(normalised subject, grade) for every entry with a subject and a recognised SPM grade; others are ignored."""
+    usable = []
+    if not isinstance(grades, list):
+        return usable
+    for item in grades:
+        if not isinstance(item, dict):
+            continue
+        subject, grade = item.get("subject"), item.get("grade")
+        if not isinstance(subject, str) or not isinstance(grade, str):
+            continue
+        sub = normalize_subject_name(subject)
+        grd = grade.upper().strip()
+        if sub and grd in GRADE_SCALE:
+            usable.append((sub, grd))
+    return usable
+
+
+def is_science_or_technical_subject(subject: str) -> bool:
+    return subject in SCIENCE_TECH_SUBJECTS or any(k in subject for k in SCIENCE_TECH_KEYWORDS)
+
+
+def accepts_additional_mathematics(program: Dict[str, Any]) -> bool:
+    text = program.get("min_requirements_text")
+    return isinstance(text, str) and ADDITIONAL_MATHEMATICS_ALTERNATIVE in text.casefold()
+
+
 def evaluate_academic_match(grades: List[Dict[str, str]], program: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Evaluates SPM academic eligibility and calculates an academic score (0-100)
-    against the program's minimum requirements.
+    Checks the programme's SPM minimum requirements against the entered results and calculates an academic
+    score (0-100). `status` is ELIGIBLE only when every requirement is met; NOT_ELIGIBLE when one is not met;
+    INSUFFICIENT_INFORMATION when none failed but a needed result is missing (`missing` lists it).
+    Missing results never count as eligible.
     """
-    if not grades:
-        return {"score": 75, "is_eligible": True, "reasons": ["Default baseline eligibility assumed."]}
-
-    # Map normalized subject to grade
+    entries = usable_results(grades)
     grade_map = {}
     credits_count = 0
     total_points = 0
-    graded_count = 0
-
-    for item in grades:
-        sub = normalize_subject_name(item.get("subject", ""))
-        grd = item.get("grade", "").upper().strip()
-        if grd:
-            grade_map[sub] = grd
-            if grd in CREDIT_GRADES:
-                credits_count += 1
-            if grd in GRADE_SCALE:
-                total_points += GRADE_SCALE[grd]
-                graded_count += 1
+    for sub, grd in entries:
+        grade_map[sub] = grd
+        if grd in CREDIT_GRADES:
+            credits_count += 1
+        total_points += GRADE_SCALE[grd]
+    graded_count = len(entries)
 
     unmet_requirements = []
+    missing = []
 
     # 1. Minimum Credits check
     min_credits = program.get("min_spm_credits", 5)
     if credits_count < min_credits:
-        unmet_requirements.append(f"Requires minimum {min_credits} credits (currently {credits_count} credits).")
+        if graded_count < min_credits:
+            missing.append(MISSING_ADDITIONAL_SUBJECTS)  # too few subjects entered to show the credits
+        else:
+            unmet_requirements.append(f"Requires minimum {min_credits} credits (currently {credits_count} credits).")
 
     # 2. BM Grade check
     bm_min = program.get("min_bm_grade", "C")
-    bm_actual = grade_map.get("BAHASA MELAYU", "")
+    bm_actual = grade_map.get("BAHASA MELAYU")
     if bm_min and bm_min != "NONE":
-        bm_pts = GRADE_SCALE.get(bm_actual, 0)
-        bm_req_pts = GRADE_SCALE.get(bm_min, 60)
-        if bm_pts < bm_req_pts:
-            unmet_requirements.append(f"Bahasa Melayu must be grade {bm_min} or higher (current: {bm_actual or 'N/A'}).")
+        if bm_actual is None:
+            missing.append(MISSING_BAHASA_MELAYU)
+        elif GRADE_SCALE[bm_actual] < GRADE_SCALE.get(bm_min, 60):
+            unmet_requirements.append(f"Bahasa Melayu must be grade {bm_min} or higher (current: {bm_actual}).")
 
     # 3. BI Grade check
     bi_min = program.get("min_bi_grade", "C")
-    bi_actual = grade_map.get("BAHASA INGGERIS", "")
+    bi_actual = grade_map.get("BAHASA INGGERIS")
     if bi_min and bi_min != "NONE":
-        bi_pts = GRADE_SCALE.get(bi_actual, 0)
-        bi_req_pts = GRADE_SCALE.get(bi_min, 60)
-        if bi_pts < bi_req_pts:
-            unmet_requirements.append(f"Bahasa Inggeris must be grade {bi_min} or higher (current: {bi_actual or 'N/A'}).")
+        if bi_actual is None:
+            missing.append(MISSING_BAHASA_INGGERIS)
+        elif GRADE_SCALE[bi_actual] < GRADE_SCALE.get(bi_min, 60):
+            unmet_requirements.append(f"Bahasa Inggeris must be grade {bi_min} or higher (current: {bi_actual}).")
 
-    # 4. Math Grade check (allows Matematik or Matematik Tambahan for MBBS/Pharmacy)
+    # 4. Math Grade check: Mathematics only, unless the programme's requirement text names Additional Mathematics
+    #    as an alternative (MBBS / Pharmacy).
     math_min = program.get("min_math_grade", "C")
-    math_actual = grade_map.get("MATEMATIK", "")
-    add_math_actual = grade_map.get("MATEMATIK TAMBAHAN", "")
+    math_actual = grade_map.get("MATEMATIK")
     if math_min and math_min != "NONE":
-        math_pts = max(GRADE_SCALE.get(math_actual, 0), GRADE_SCALE.get(add_math_actual, 0))
-        math_req_pts = GRADE_SCALE.get(math_min, 60)
-        if math_pts < math_req_pts:
+        candidates = [math_actual]
+        if accepts_additional_mathematics(program):
+            candidates.append(grade_map.get("MATEMATIK TAMBAHAN"))
+        entered = [g for g in candidates if g is not None]
+        if not entered:
+            missing.append(MISSING_MATEMATIK)
+        elif max(GRADE_SCALE[g] for g in entered) < GRADE_SCALE.get(math_min, 60):
             unmet_requirements.append(f"Matematik must be grade {math_min} or higher (current: {math_actual or 'N/A'}).")
 
     # 5. Science / Technical Subject check when requires_science is True
     if program.get("requires_science"):
         req_grade_set = GRADE_B_OR_BETTER if math_min == "B" else CREDIT_GRADES
-        sci_credits = [
-            sub for sub, grd in grade_map.items()
-            if (sub in SCIENCE_TECH_SUBJECTS or any(k in sub for k in ["FIZIK", "KIMIA", "BIOLOGI", "SAINS", "KEJURUTERAAN"]))
-            and grd in req_grade_set
-        ]
-        # Only flag if the user actually entered >4 subjects (so basic 4-subject entries aren't penalized unfairly)
-        if len(grade_map) > 4 and not sci_credits:
+        science = [grd for sub, grd in grade_map.items() if is_science_or_technical_subject(sub)]
+        if not science:
+            missing.append(MISSING_SCIENCE_OR_TECHNICAL)
+        elif not any(grd in req_grade_set for grd in science):
             req_lbl = "Grade B" if math_min == "B" else "Credit (Grade C)"
             unmet_requirements.append(f"Requires {req_lbl} or higher in a Science or Technical subject.")
 
@@ -143,21 +237,25 @@ def evaluate_academic_match(grades: List[Dict[str, str]], program: Dict[str, Any
 
     raw_score = min(100, base_avg + bonus)
 
-    if unmet_requirements:
-        # Deduct if hard requirements are not met
-        adjusted_score = max(45, raw_score - (len(unmet_requirements) * 15))
+    if unmet_requirements or missing:
+        # Deduct if hard requirements are not met or cannot be checked
+        adjusted_score = max(45, raw_score - ((len(unmet_requirements) + len(missing)) * 15))
         return {
             "score": round(adjusted_score),
             "is_eligible": False,
-            "reasons": unmet_requirements
+            "status": NOT_ELIGIBLE if unmet_requirements else INSUFFICIENT_INFORMATION,
+            "missing": tuple(missing),
+            "reasons": unmet_requirements + [MISSING_RESULT_REASONS[code] for code in missing],
         }
 
     return {
         "score": round(raw_score),
         "is_eligible": True,
+        "status": ELIGIBLE,
+        "missing": (),
         "reasons": [
-            f"✓ All minimum requirements met ({credits_count} credits achieved).",
-            f"✓ Core language & subject prerequisites satisfied."
+            f"✓ All recorded minimum requirements met ({credits_count} credits entered).",
+            f"✓ Core language & subject prerequisites satisfied by the entered results."
         ]
     }
 
@@ -188,24 +286,21 @@ def evaluate_interest_match(interests: List[str], program: Dict[str, Any]) -> fl
     return 58.0
 
 
-def calculate_program_recommendations(
+def evaluate_programs(
+    programs: List[Dict[str, Any]],
     interests: List[str],
     grades: List[Dict[str, str]],
     assessment_score: Optional[float] = None
-) -> List[Dict[str, Any]]:
+) -> List[ProgramEvaluation]:
     """
-    Computes weighted match percentages and compiles customized
-    preparation plans focused strictly on unikl_foundation_testplan.json.
+    Scores every given programme with the unchanged weighted match algorithm and records its eligibility
+    status. Not filtered and not ranked; calculate_program_recommendations applies the eligibility filter.
     """
-    programs = load_foundation_programs()
-    if not programs:
-        return []
-
     # If assessment_score is not passed, default to a neutral positive 85%
     if assessment_score is None:
         assessment_score = 85.0
 
-    recommendations = []
+    evaluations = []
 
     for prog in programs:
         prog_id = prog.get("program_id")
@@ -247,13 +342,13 @@ def calculate_program_recommendations(
         if interest_score >= 85:
             fit_reasons.append(f"Highly aligns with your chosen interest in {prog.get('pathway_category')}.")
         if is_eligible:
-            fit_reasons.append("Your SPM grades fully meet all core academic requirements.")
+            fit_reasons.append("Your entered SPM results meet the minimum requirements recorded for this programme.")
         else:
             fit_reasons.extend(acad_eval["reasons"])
 
         fit_reasons.append(f"Assessment metrics show strong aptitude for {prog.get('specialisation', 'this field')}.")
 
-        recommendations.append({
+        evaluations.append(ProgramEvaluation(recommendation={
             "program_id": prog_id,
             "title": title,
             "level": prog.get("level", "Foundation"),
@@ -277,9 +372,41 @@ def calculate_program_recommendations(
             },
             "preparatory_guideline": prog.get("preparatory_guideline", []),
             "alternative_pathway_ids": prog.get("alternative_pathway_ids", [])
-        })
+        }, status=acad_eval["status"], missing=acad_eval["missing"]))
 
-    # Rank by match percentage descending
-    recommendations.sort(key=lambda x: x["match_percentage"], reverse=True)
-    return recommendations
+    return evaluations
 
+
+def ranking_key(recommendation: Dict[str, Any]) -> Tuple[int, str, str]:
+    """Match percentage descending, then title (case-insensitive, as the repository orders), then programme ID."""
+    return (-recommendation["match_percentage"], str(recommendation["title"]).casefold(),
+            str(recommendation["program_id"]))
+
+
+def calculate_program_recommendations(
+    interests: List[str],
+    grades: List[Dict[str, str]],
+    assessment_score: Optional[float] = None
+) -> List[Dict[str, Any]]:
+    """
+    The at most MAX_RECOMMENDATIONS highest-ranked programmes, among the active programmes in Firestore, whose
+    every recorded minimum requirement is met by the entered results. Never padded with other programmes.
+
+    Returns an empty list when every programme was checked and none is eligible. Raises:
+    RecommendationDataUnavailable / ProgramCatalogueEmpty (programme data), ResultsRequired (no usable result),
+    ResultsIncomplete (none eligible, and some programmes could not be checked because results are missing).
+    """
+    programs = load_active_programs()
+    if not usable_results(grades):
+        raise ResultsRequired()
+
+    evaluations = evaluate_programs(programs, interests, grades, assessment_score)
+    eligible = [e.recommendation for e in evaluations if e.status == ELIGIBLE]
+    if not eligible:
+        missing = {code for e in evaluations if e.status == INSUFFICIENT_INFORMATION for code in e.missing}
+        if missing:
+            raise ResultsIncomplete(missing)
+        return []
+
+    eligible.sort(key=ranking_key)
+    return eligible[:MAX_RECOMMENDATIONS]

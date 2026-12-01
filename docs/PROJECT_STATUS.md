@@ -5,7 +5,7 @@
 | Baseline date | 22 November 2026 (MYT) |
 | Branch | `feature/admin-module` |
 | Baseline commit | `2287868` (M1.5B), in sync with `origin/feature/admin-module` when this baseline was written |
-| Last updated | 1 December 2026 (MYT): **M4-2 Safe emulator programme import: IMPLEMENTED AND VERIFIED — UNCOMMITTED** (legacy seeders guarded, findings F1–F3; emulator-only, create-only importer, dry run by default; read-only emulator dry run passed; one owner-authorized emulator import created 35 programmes with 118 embedded resources, exact parity with the JSON plus `status: "active"`; in-process repository and API checks passed; 417/417 backend unit tests; no production or staging data inspected or modified; emulator data is temporary and not in Git; student-side JSON dependencies remain; **M4-3 next**) ([section 8 S](#s-m4-2--safe-emulator-programme-import-implemented-dry-run-and-emulator-import-verified-uncommitted)). 30 November 2026 (MYT): **M4-1 Shared read-only programme repository and API: COMMITTED AND PUSHED as `12e439e`** (`backend/services/program_repository.py`; public `GET /api/programs` and `GET /api/programs/{program_id}`; Firestore `programs` only, existing 18-field schema retained, explicit `active`/`archived` status, no JSON runtime fallback; 382/382 backend unit tests at that commit) ([section 8 R](#r-m4-1--shared-read-only-programme-repository-and-api-committed-and-pushed)). **M4-0 Programme data foundation audit: COMPLETE (read-only)** ([section 8 Q](#q-m4-0--programme-data-foundation-audit-read-only-complete)). **M3D-0B.2 Step 2a Frontend capability separation: COMMITTED AND PUSHED as `5adbd33`** (account-management behaviour now selected by explicit, frozen per-environment capabilities instead of `useEmulators`; staging registration and self-deletion refused before any Firebase call; 264/264 frontend tests; 34 of 34 mutations detected; owner browser checks passed in emulator mode; **M3D-0B.2 Steps 2b–2d and staging integration NOT STARTED**; not staging-ready) ([section 8 P](#p-m3d-0b2-step-2a--frontend-capability-separation-committed-and-pushed)). 29 November 2026 (MYT): **M3D-0B.1 Frontend Firebase environment isolation: COMPLETED, COMMITTED AND PUSHED as `ebaa089` (29 Nov 2026)** (`feat(firebase): enforce frontend environment isolation`, parent `44991cb`, 10 files; local and remote level, 0 ahead / 0 behind; no staging or production Firebase deployment); `VITE_ROUTE2UNIKL_ENV` now required (no default) and validated before Firebase is initialised; staging configuration isolated from production; configuration errors and Firebase SDK failures fail closed to an error page, with no retry or fallback to another project; 225/225 frontend tests passed; changed-file lint passed; both production builds passed after the L-A correction; owner browser checks B1–B3 and B5–B11 passed, with a scoped emulator network observation (owner-reported); security audit PASS WITH LIMITATIONS, L-A resolved; no milestone is in progress; M3D-0B.2 architecture review complete (Step 2a followed, above); no staging project exists ([section 8 O](#o-m3d-0b1--frontend-firebase-environment-isolation-committed-and-pushed)). **M3D-0A Backend Firebase environment isolation: COMMITTED AND PUSHED as `44991cb` (29 Nov 2026)**; `ROUTE2UNIKL_FIREBASE_MODE` required (no default) ([section 8 N](#n-m3d-0a--backend-firebase-environment-isolation-committed-and-pushed)). Before that: **M3C Account Lifecycle Security Hardening: COMMITTED AND PUSHED as `55c9d06` (27 Nov 2026), local emulators only, not deployed; owner browser walkthrough completed with partial coverage; final security audit PASS WITH LIMITATIONS (27 Nov 2026)** ([section 8 M](#m-m3c--account-lifecycle-security-hardening-emulator-only)): Disable/Enable locks renewed with an ownership check before every step, a 35-minute takeover grace and a stale-operation record check before every Firebase Authentication write (audit finding M1 mitigated, not eliminated); the backend's student-data endpoints enforce the experimental guard's decision in emulator mode (missing, malformed, disabled and deletion records refused; sessions before `sessionsValidAfter` refused: JL1, KL1, DL3); student self-service deletion through a protected, emulator-only backend endpoint that reuses the M3B-3 deletion, with a recent sign-in required, replacing the unsafe browser deletion (S4, FL6, DL5); the owner's profile delete removed from the experimental rules (S5/W1 under the guard); DL14 texts corrected; production behaviour of the backend unchanged; the production app no longer offers self-delete. M3B-3 (`0c3d3b0`) Admin Delete Student Account, **local emulators only, not deployed; owner browser walkthrough on 26 Nov 2026 partially verified the D1–D14 plan (5 verified, 8 partially verified, 1 not verified; D4, D5 and D13 incomplete)**: permanent deletion of `active` or `disabled` student accounts (Firebase Authentication account, `users`, `results` and `ai_assessments` documents), with a typed-email confirmation in the browser and a uid confirmation checked by the server; access closed first, data deleted in one atomic Firestore batch, Auth deleted only after the data removal is confirmed, minimal tombstone and audit record kept; every failure recorded and resumable, including an Auth account already gone ("Incomplete deletions"); administrators protected at three points; deletion locks renewed with a takeover grace period; the backend's student-data endpoints refuse accounts in deletion (JL1, emulator mode only); the L1 403-message defect fixed; saving S3's results in the app during the walkthrough opened the AI-assessment page, so the AI generation workflow was triggered (external AI provider request not verified; browser test plan corrected); post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable only as a local-emulator development milestone, **not production-ready** ([section 8 L](#l-m3b-3--admin-delete-student-account-emulator-only)). M3B-2 (`e5e41a6`) Admin Disable & Enable accounts, **local emulators only, not deployed**: protected endpoints mounted only in emulator mode, coordinated with the account-access record, operation locks, audit records, resumable incomplete operations, and Manage Users controls; owner browser walkthrough on 26 Nov 2026: 13/13 conversational checkpoints passed (owner-reported); these do not map one-to-one to the 13 planned tests, of which 3 were verified, 7 partially verified, 1 not verified and 2 covered by automated tests only; Firestore rules rejection, audit-record contents and old refresh-token behaviour after Enable were not manually verified; post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable as a local-emulator development milestone, **not production-ready** (Medium findings M1–M3 open) ([section 8 K](#k-m3b-2--admin-disable--enable-accounts-emulator-only)). M3B-1B-P1-B2B/C (`7936909`) local account integration, **local emulators only, not deployed**: the backend mounts the registration route only when it starts in Firebase emulator mode, and the React dev server uses the emulators and backend registration only with `VITE_USE_FIREBASE_EMULATORS=true`; production behaviour unchanged; owner browser walkthrough in emulator mode completed on 26 Nov 2026 (11 of 11 steps passed, with recorded limitations), after a password-length defect found in step M5 was fixed in the frontend; registration passwords containing hidden control characters (Unicode `Cc`) are now refused on both registration paths and the backend (JL9 change; owner browser retest pending) ([section 8 J](#j-m3b-1b-p1-b2bc--local-account-integration-emulator-only)). M3B-1B-P1-B2A (`29fcdd3`) trusted backend registration, **local emulator testing only**, **not deployed** ([section 8 I](#i-m3b-1b-p1-b2a--trusted-backend-registration-emulator-only)). M3B-1B-P1-B1 (`6e3675f`) backend account-access service for `account_access/{uid}` records, backend-only, **not deployed** ([section 8 H](#h-m3b-1b-p1-b1--backend-account-access-service)). M3B-1B-P1-A (`7ec0ecb`) Firebase Authentication emulator foundation for local development and tests; the backend records its Firebase configuration at initialization, refuses emulator settings in production mode, and re-checks the configuration before and after every token verification (503 on any mismatch) ([section 8 G](#g-m3b-1b-p1-a--firebase-authentication-emulator-foundation)). M3B-1B-P0 experimental Firestore account-access guard (`d646700`), an emulator proof of concept in test-only files, **not deployed**, production rules unchanged ([section 8 F](#f-m3b-1b-p0--experimental-firestore-account-access-guard)). 23 November 2026 (MYT): Admin sign-out hardening (`69bcc07`); Admin fail-closed security & testing register added ([section 8](#8-admin-module--fail-closed-security--testing-register)); M3A Manage Users (read-only) committed (`4905ac0`), M3B deferred; M2 Admin Dashboard & Sidebar implemented; browser-side Gemini OCR disabled for security; M1.5C **deferred**; frontend provider-secret review; shared grade validation for both grade-entry pages (see [section 5](#ocr-status-m15c-deferred)) |
+| Last updated | 1 December 2026 (MYT): **M4-3 through M4-3C Phase B2: IMPLEMENTED AND VERIFIED — UNCOMMITTED** (backend recommendations read active programmes from Firestore through the shared repository, no JSON fallback; strict eligibility with at most 3 eligible programmes and explicit result states; approved 2027 catalogue manifest (35 codes); optional programme metadata schema (Phase A); T101 draft **NOT FOR IMPORT**; read-only, emulator-only migration **planner** verified once against the local emulator with 34 updates, 1 archive, T101 create blocked, 0 conflicts and no data changed; **the catalogue migration itself is NOT implemented and NOT executed**; 523/523 backend unit tests; open eligibility-review findings E1–E4) ([section 8 T](#t-m4-3--firestore-recommendations-strict-eligibility-and-2027-catalogue-preparation-implemented-and-verified-uncommitted)). **M4-2 Safe emulator programme import: COMMITTED AND PUSHED as `6bc6c8d`** (legacy seeders guarded, findings F1–F3; emulator-only, create-only importer, dry run by default; read-only emulator dry run passed; one owner-authorized emulator import created 35 programmes with 118 embedded resources, exact parity with the JSON plus `status: "active"`; in-process repository and API checks passed; 417/417 backend unit tests; no production or staging data inspected or modified; emulator data is temporary and not in Git; student-side JSON dependencies remain; M4-3 followed) ([section 8 S](#s-m4-2--safe-emulator-programme-import-committed-and-pushed)). 30 November 2026 (MYT): **M4-1 Shared read-only programme repository and API: COMMITTED AND PUSHED as `12e439e`** (`backend/services/program_repository.py`; public `GET /api/programs` and `GET /api/programs/{program_id}`; Firestore `programs` only, existing 18-field schema retained, explicit `active`/`archived` status, no JSON runtime fallback; 382/382 backend unit tests at that commit) ([section 8 R](#r-m4-1--shared-read-only-programme-repository-and-api-committed-and-pushed)). **M4-0 Programme data foundation audit: COMPLETE (read-only)** ([section 8 Q](#q-m4-0--programme-data-foundation-audit-read-only-complete)). **M3D-0B.2 Step 2a Frontend capability separation: COMMITTED AND PUSHED as `5adbd33`** (account-management behaviour now selected by explicit, frozen per-environment capabilities instead of `useEmulators`; staging registration and self-deletion refused before any Firebase call; 264/264 frontend tests; 34 of 34 mutations detected; owner browser checks passed in emulator mode; **M3D-0B.2 Steps 2b–2d and staging integration NOT STARTED**; not staging-ready) ([section 8 P](#p-m3d-0b2-step-2a--frontend-capability-separation-committed-and-pushed)). 29 November 2026 (MYT): **M3D-0B.1 Frontend Firebase environment isolation: COMPLETED, COMMITTED AND PUSHED as `ebaa089` (29 Nov 2026)** (`feat(firebase): enforce frontend environment isolation`, parent `44991cb`, 10 files; local and remote level, 0 ahead / 0 behind; no staging or production Firebase deployment); `VITE_ROUTE2UNIKL_ENV` now required (no default) and validated before Firebase is initialised; staging configuration isolated from production; configuration errors and Firebase SDK failures fail closed to an error page, with no retry or fallback to another project; 225/225 frontend tests passed; changed-file lint passed; both production builds passed after the L-A correction; owner browser checks B1–B3 and B5–B11 passed, with a scoped emulator network observation (owner-reported); security audit PASS WITH LIMITATIONS, L-A resolved; no milestone is in progress; M3D-0B.2 architecture review complete (Step 2a followed, above); no staging project exists ([section 8 O](#o-m3d-0b1--frontend-firebase-environment-isolation-committed-and-pushed)). **M3D-0A Backend Firebase environment isolation: COMMITTED AND PUSHED as `44991cb` (29 Nov 2026)**; `ROUTE2UNIKL_FIREBASE_MODE` required (no default) ([section 8 N](#n-m3d-0a--backend-firebase-environment-isolation-committed-and-pushed)). Before that: **M3C Account Lifecycle Security Hardening: COMMITTED AND PUSHED as `55c9d06` (27 Nov 2026), local emulators only, not deployed; owner browser walkthrough completed with partial coverage; final security audit PASS WITH LIMITATIONS (27 Nov 2026)** ([section 8 M](#m-m3c--account-lifecycle-security-hardening-emulator-only)): Disable/Enable locks renewed with an ownership check before every step, a 35-minute takeover grace and a stale-operation record check before every Firebase Authentication write (audit finding M1 mitigated, not eliminated); the backend's student-data endpoints enforce the experimental guard's decision in emulator mode (missing, malformed, disabled and deletion records refused; sessions before `sessionsValidAfter` refused: JL1, KL1, DL3); student self-service deletion through a protected, emulator-only backend endpoint that reuses the M3B-3 deletion, with a recent sign-in required, replacing the unsafe browser deletion (S4, FL6, DL5); the owner's profile delete removed from the experimental rules (S5/W1 under the guard); DL14 texts corrected; production behaviour of the backend unchanged; the production app no longer offers self-delete. M3B-3 (`0c3d3b0`) Admin Delete Student Account, **local emulators only, not deployed; owner browser walkthrough on 26 Nov 2026 partially verified the D1–D14 plan (5 verified, 8 partially verified, 1 not verified; D4, D5 and D13 incomplete)**: permanent deletion of `active` or `disabled` student accounts (Firebase Authentication account, `users`, `results` and `ai_assessments` documents), with a typed-email confirmation in the browser and a uid confirmation checked by the server; access closed first, data deleted in one atomic Firestore batch, Auth deleted only after the data removal is confirmed, minimal tombstone and audit record kept; every failure recorded and resumable, including an Auth account already gone ("Incomplete deletions"); administrators protected at three points; deletion locks renewed with a takeover grace period; the backend's student-data endpoints refuse accounts in deletion (JL1, emulator mode only); the L1 403-message defect fixed; saving S3's results in the app during the walkthrough opened the AI-assessment page, so the AI generation workflow was triggered (external AI provider request not verified; browser test plan corrected); post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable only as a local-emulator development milestone, **not production-ready** ([section 8 L](#l-m3b-3--admin-delete-student-account-emulator-only)). M3B-2 (`e5e41a6`) Admin Disable & Enable accounts, **local emulators only, not deployed**: protected endpoints mounted only in emulator mode, coordinated with the account-access record, operation locks, audit records, resumable incomplete operations, and Manage Users controls; owner browser walkthrough on 26 Nov 2026: 13/13 conversational checkpoints passed (owner-reported); these do not map one-to-one to the 13 planned tests, of which 3 were verified, 7 partially verified, 1 not verified and 2 covered by automated tests only; Firestore rules rejection, audit-record contents and old refresh-token behaviour after Enable were not manually verified; post-implementation security audit (26 Nov 2026): PASS WITH LIMITATIONS, acceptable as a local-emulator development milestone, **not production-ready** (Medium findings M1–M3 open) ([section 8 K](#k-m3b-2--admin-disable--enable-accounts-emulator-only)). M3B-1B-P1-B2B/C (`7936909`) local account integration, **local emulators only, not deployed**: the backend mounts the registration route only when it starts in Firebase emulator mode, and the React dev server uses the emulators and backend registration only with `VITE_USE_FIREBASE_EMULATORS=true`; production behaviour unchanged; owner browser walkthrough in emulator mode completed on 26 Nov 2026 (11 of 11 steps passed, with recorded limitations), after a password-length defect found in step M5 was fixed in the frontend; registration passwords containing hidden control characters (Unicode `Cc`) are now refused on both registration paths and the backend (JL9 change; owner browser retest pending) ([section 8 J](#j-m3b-1b-p1-b2bc--local-account-integration-emulator-only)). M3B-1B-P1-B2A (`29fcdd3`) trusted backend registration, **local emulator testing only**, **not deployed** ([section 8 I](#i-m3b-1b-p1-b2a--trusted-backend-registration-emulator-only)). M3B-1B-P1-B1 (`6e3675f`) backend account-access service for `account_access/{uid}` records, backend-only, **not deployed** ([section 8 H](#h-m3b-1b-p1-b1--backend-account-access-service)). M3B-1B-P1-A (`7ec0ecb`) Firebase Authentication emulator foundation for local development and tests; the backend records its Firebase configuration at initialization, refuses emulator settings in production mode, and re-checks the configuration before and after every token verification (503 on any mismatch) ([section 8 G](#g-m3b-1b-p1-a--firebase-authentication-emulator-foundation)). M3B-1B-P0 experimental Firestore account-access guard (`d646700`), an emulator proof of concept in test-only files, **not deployed**, production rules unchanged ([section 8 F](#f-m3b-1b-p0--experimental-firestore-account-access-guard)). 23 November 2026 (MYT): Admin sign-out hardening (`69bcc07`); Admin fail-closed security & testing register added ([section 8](#8-admin-module--fail-closed-security--testing-register)); M3A Manage Users (read-only) committed (`4905ac0`), M3B deferred; M2 Admin Dashboard & Sidebar implemented; browser-side Gemini OCR disabled for security; M1.5C **deferred**; frontend provider-secret review; shared grade validation for both grade-entry pages (see [section 5](#ocr-status-m15c-deferred)) |
 | Production Firebase project | `route2unikl` |
 | Related documents | [CLAUDE.md](../CLAUDE.md) · [FIRESTORE_BASELINE.md](FIRESTORE_BASELINE.md) |
 
@@ -16,7 +16,7 @@ Every status claim in this document uses one of these labels.
 | Label | Meaning |
 |---|---|
 | **Repo-verified** | Implementation confirmed by reading the source code in this repository. |
-| **Unit tests** | Covered by the mocked FastAPI tests in `backend/tests/` (`test_auth.py`, `test_admin_users.py`, `test_firebase_config.py`, `test_account_access_service.py`, `test_registration.py`, `test_account_actions.py`, `test_account_deletion.py`, `test_account_lifecycle_hardening.py`). |
+| **Unit tests** | Covered by the mocked FastAPI tests in `backend/tests/` (`test_auth.py`, `test_admin_users.py`, `test_firebase_config.py`, `test_account_access_service.py`, `test_registration.py`, `test_account_actions.py`, `test_account_deletion.py`, `test_account_lifecycle_hardening.py`; M4: `test_program_repository.py`, `test_programs_route.py`, `test_program_importer.py`, `test_recommendation_service.py`). |
 | **Frontend unit tests** | Covered by the Node test-runner tests in `frontend/src/**/*.test.js` (run with `node --test "src/**/*.test.js"` in `frontend/`; synthetic data, no browser, Firebase or network). |
 | **Emulator tests** | Covered by the Firestore rules suite in `firestore-tests/` (local emulator, `demo-route2unikl`). |
 | **Emulator integration tests** | Covered by `backend/integration_tests/`: the backend against the local Firebase Authentication and Firestore emulators (`demo-route2unikl`), run with a separate command (section 8 G). Emulator results are not production evidence. |
@@ -42,7 +42,7 @@ Every status claim in this document uses one of these labels.
 | Shared grade validation for both grade-entry pages | `frontend/src/utils/gradeEntry.js` | Grades must be A+, A, A-, B+, B, C+, C, D, E or G; partly filled elective rows are rejected and fully empty ones ignored; at most 20 subjects; whitespace trimmed; fresh rows per page visit. Browser-side data quality only: `firestore.rules` does not check individual grades. Repo-verified; Frontend unit tests |
 | Academic results saved in production (before OCR was disabled) | — | Browser smoke test + Console (document confirmed). Save method (manual or OCR) not recorded. Browser read-back not independently tested |
 | AI assessment (FastAPI RAG) → `ai_assessments/{uid}` | `frontend/src/pages/user/DummyAI.jsx`, `backend/routes/assessment.py`, `backend/services/rag_orchestrator.py` | Repo-verified; Unit tests (auth, static fallback); Emulator tests (payload); Untested in production |
-| Recommendations | `frontend/src/pages/user/Recommendation.jsx`, `backend/services/recommendation_service.py` | Repo-verified; Unit tests (auth only); scoring logic Untested |
+| Recommendations. **Backend (M4-3, uncommitted):** active programmes from Firestore `programs` through the shared repository (no JSON fallback; 503 when unavailable); strict eligibility; at most 3 eligible programmes, never padded; explicit states for no match and missing or incomplete results; no admission guarantee (section 8 T). **Frontend:** still has its JSON fallback and does not yet show the new states (M4-4) | `frontend/src/pages/user/Recommendation.jsx`, `backend/services/recommendation_service.py`, `backend/routes/assessment.py` | Repo-verified; Unit tests (`test_recommendation_service.py`, 40 tests; baseline parity fixture); read-only emulator check (section 8 T); open findings E1–E4; frontend Untested |
 | Preparation plan (bundled JSON) | `frontend/src/pages/user/PreparationPlan.jsx` | Repo-verified; Untested |
 | Programme catalogue (Firestore `programs`, public) | `frontend/src/pages/user/AllPrograms.jsx`, `frontend/src/pages/user/Dashboard.jsx` | Repo-verified; Emulator tests; Browser smoke test |
 
@@ -216,7 +216,14 @@ Recorded test results (not re-run for this documentation baseline):
 - **M3D-0B.1 (frontend Firebase environment isolation; committed and pushed as `ebaa089`, 29 Nov 2026):** frontend unit tests 225/225 (synthetic values, mocked Firebase SDK); lint of the changed files passed (project-wide E6 unchanged); mutation testing 18 of 18, then 21 of 21 after the L-A correction; production builds passed before and again after the L-A correction (B14, 29 Nov 2026: with `VITE_ROUTE2UNIKL_ENV=production` and without the selector; temporary directories outside the repository; bundles not launched; no Firebase service contacted); owner browser checks B1–B3 and B5–B11 passed in emulator mode (owner-reported); owner network observation in emulator mode, limited to one inspected browser reload: the Firebase Authentication request went to `127.0.0.1:9099`, Firestore requests to the local emulator at `127.0.0.1:8080`, and no requests to `firestore.googleapis.com`, `identitytoolkit.googleapis.com` or `securetoken.googleapis.com` were observed (section 8 O).
 - **M3D-0B.2 Step 2a (frontend capability separation; committed and pushed as `5adbd33`, 30 Nov 2026):** frontend unit tests 264/264 (25 new capability tests, 14 new registration tests; mocks and synthetic values only); lint of the eight changed files passed with zero warnings; mutation testing 34 of 34 detected; two scratch production builds passed (production selector and missing selector; bundles not launched); owner browser checks passed in emulator mode (section 8 P).
 - **M4-1 (shared read-only programme repository and API; committed and pushed as `12e439e`, 30 Nov 2026):** 47 new backend unit tests (32 repository, 15 route; in-memory fake Firestore without write methods; isolation guards active), including the existing 35 JSON records as a test-only fixture; full backend unit suite 382/382 `OK`; `tests/test_isolation.py` module count updated from 16 to 18 (owner-approved; checks unchanged); emulator integration testing pending (section 8 R).
-- **M4-2 (safe emulator programme import; uncommitted):** 35 new importer tests (mocked Firestore without write methods other than an atomic create batch); mutation testing 14 of 14 detected; full backend unit suite 417/417 `OK` (`tests/test_isolation.py` module count 18 → 19, owner-approved); emulator dry run passed; one authorized emulator import created 35 programmes and 118 resources with exact parity; in-process repository and API checks passed (section 8 S).
+- **M4-2 (safe emulator programme import; committed and pushed as `6bc6c8d`, 1 Dec 2026):** 35 new importer tests (mocked Firestore without write methods other than an atomic create batch); mutation testing 14 of 14 detected; full backend unit suite 417/417 `OK` (`tests/test_isolation.py` module count 18 → 19, owner-approved); emulator dry run passed; one authorized emulator import created 35 programmes and 118 resources with exact parity; in-process repository and API checks passed (section 8 S).
+- **M4-3 to M4-3C Phase B2 (Firestore recommendations, strict eligibility, 2027 catalogue preparation; uncommitted):**
+  M4-3/M4-3A/M4-3B: new `test_recommendation_service.py` (40 tests; baseline parity fixture), `tests/test_isolation.py`
+  module count 19 → 20 (owner-approved), full suite 457/457 `OK`, mutation testing 8 of 8, read-only emulator parity
+  check passed. M4-3C Phase A: 26 new repository and route tests, 483/483 `OK`, mutation testing 9 of 9. Phase B2:
+  40 new planner tests in the existing `test_program_importer.py` (75/75), `test_isolation.py` 21/21 (module count
+  unchanged at 20), mutation testing 18 of 18, **full backend unit suite 523/523 `OK`**; one read-only planner run
+  against the local emulator, data unchanged (section 8 T).
 
 ## 3. Repository status at baseline
 
@@ -327,8 +334,8 @@ Programme data exists in three places, read by different parts of the system:
 
 | Source | Read by |
 |---|---|
-| Firestore `programs` | `AllPrograms.jsx`, `Dashboard.jsx` |
-| `frontend/src/assets/unikl_foundation_testplan.json` (35 programmes, 118 `preparatory_guideline` resources) | `Recommendation.jsx`, `PreparationPlan.jsx`, `recommendation_service.py`, `rag_orchestrator.py`, `seed_chroma.py`, `scripts/seedPrograms.js` |
+| Firestore `programs` | `AllPrograms.jsx`, `Dashboard.jsx`; the backend repository (`program_repository.py`) and `GET /api/programs` (M4-1); `recommendation_service.py` (M4-3, uncommitted) |
+| `frontend/src/assets/unikl_foundation_testplan.json` (35 programmes, 118 `preparatory_guideline` resources) | `Recommendation.jsx` (fallback), `PreparationPlan.jsx`, `rag_orchestrator.py` (programme-ID list), `seed_chroma.py`; the M4-2 importer as its source; `scripts/seedPrograms.js` (guarded, exits before loading) |
 | ChromaDB collection `unikl_programs` (`backend/chroma_db/`) | `rag_orchestrator.py` (retrieval for AI assessment) |
 
 - Editing Firestore alone does not change recommendations, preparation plans or RAG retrieval.
@@ -338,6 +345,10 @@ Programme data exists in three places, read by different parts of the system:
   IDs, which would create duplicates.
 - `backend/seed_chroma.py` removes ChromaDB records not in the JSON; `scripts/build_master_json.py` regenerates the JSON.
 - A single source of truth and a synchronisation/re-indexing strategy must be chosen before M4–M6.
+  **Decided in M4-0:** Firestore is the source of truth (section 8 Q). **M4-3C (uncommitted):** the approved 2027
+  catalogue (35 codes; M101 renamed; T101 new; Foundation in Science and Arts to be archived) is prepared in
+  `backend/data/catalogue/` but **not applied**: the JSON, the emulator, ChromaDB and production still hold the
+  35 pre-2027 programmes (section 8 T, [CATALOGUE_2027_MIGRATION.md](CATALOGUE_2027_MIGRATION.md)).
 
 ### Engineering
 
@@ -365,7 +376,7 @@ Programme data exists in three places, read by different parts of the system:
 | — | **M3B — Account actions** | Disable, enable and delete accounts. | **M3B-2 Disable & Enable** (section 8 K) and **M3B-3 Delete** (section 8 L, `0c3d3b0`; browser walkthrough partially verified; audit PASS WITH LIMITATIONS): implemented for the local emulators only; not usable in production until the production blockers in sections 8 J, K, L and M are met. |
 | — | **M3C — Account Lifecycle Security Hardening** | Disable/Enable lock hardening, strict student-data enforcement, backend student self-delete, experimental rules without the owner's delete, DL14 texts. | Implemented for the local emulators only (section 8 M); committed and pushed as `55c9d06`; owner browser walkthrough with partial coverage; final audit PASS WITH LIMITATIONS. |
 | — | **M3D — Real Firebase staging** (proposed) | The account lifecycle against a separate staging project with test accounts only, never `route2unikl`. | In progress: **M3D-0A** (backend Firebase environment isolation) COMMITTED AND PUSHED as `44991cb` (section 8 N); **M3D-0B.1** (frontend Firebase environment isolation) COMMITTED AND PUSHED as `ebaa089` (section 8 O); **M3D-0B.2** Step 2a (frontend capability separation) COMMITTED AND PUSHED as `5adbd33` (section 8 P); Steps 2b–2d and staging integration NOT STARTED; no staging project exists. Needs owner approval for each step (project creation, staging rules, staging admin claim, `auth_time` canary). |
-| 3 | M4 — Manage Programmes | Admin CRUD for programmes. | **M4-0 read-only audit complete (30 Nov 2026, section 8 Q):** Firestore is the agreed single source of truth, FastAPI the shared data-access layer, ChromaDB a derived index, and the static JSON is retired after migration verification; programmes are archived, never deleted. The legacy seeders are guarded (F1–F3, M4-2). **M4-1** (shared read-only repository and public read-only API) COMMITTED AND PUSHED as `12e439e` (section 8 R). **M4-2** (seeder safeguards; emulator-only, create-only importer; dry run and emulator import of 35 programmes) IMPLEMENTED AND VERIFIED — UNCOMMITTED (section 8 S). **M4-3 next:** backend recommendation data access from the static JSON to the shared Firestore repository. |
+| 3 | M4 — Manage Programmes | Admin CRUD for programmes. | **M4-0 read-only audit complete (30 Nov 2026, section 8 Q):** Firestore is the agreed single source of truth, FastAPI the shared data-access layer, ChromaDB a derived index, and the static JSON is retired after migration verification; programmes are archived, never deleted. The legacy seeders are guarded (F1–F3, M4-2). **M4-1** (shared read-only repository and public read-only API) COMMITTED AND PUSHED as `12e439e` (section 8 R). **M4-2** (seeder safeguards; emulator-only, create-only importer; dry run and emulator import of 35 programmes) COMMITTED AND PUSHED as `6bc6c8d` (section 8 S). **M4-3 to M4-3C Phase B2** (Firestore recommendations, strict eligibility and Top 3; 2027 catalogue manifest, optional metadata schema, T101 draft NOT FOR IMPORT, read-only migration planner) IMPLEMENTED AND VERIFIED — UNCOMMITTED (section 8 T). **Not done:** catalogue migration execution, T101, `rag_orchestrator.py` programme IDs, M4-4 frontend. |
 | 4 | M5 — Manage Programme Criteria | Eligibility fields (`min_spm_credits`, `min_math_grade`, `min_bm_grade`, `min_bi_grade`, `requires_science`). | Consumed by `recommendation_service.py`. |
 | 5 | M6 — Manage Preparatory Resources | The 118 `preparatory_guideline` entries inside programme records. | Same data-consistency strategy as M4. |
 | 6 | M7 — System Information | System information and announcements. | — |
@@ -379,9 +390,11 @@ additional browser access to Firestore.
 (section 8 N) are committed and pushed, and so are M3D-0B.1 (section 8 O, `ebaa089`) and M3D-0B.2 Step 2a (section 8 P,
 `5adbd33`); Steps 2b–2d and staging integration are deferred; no staging project exists. The owner has prioritised
 M4–M7: the M4-0 read-only audit is complete (section 8 Q), M4-1 is committed and pushed (section 8 R, `12e439e`),
-M4-2 is implemented and verified but not committed (section 8 S), and **M4-3 is next**: backend recommendation data
-access from the static JSON to the shared Firestore repository. The text below is the earlier recommendation, kept
-for history.
+M4-2 is committed and pushed (section 8 S, `6bc6c8d`), and M4-3 through M4-3C Phase B2 are implemented and verified
+but not committed (section 8 T). **Next, each step separately approved:** commit M4-3 to Phase B2; resolve the
+eligibility-review findings E1–E4; M4-4 (frontend recommendation states, no JSON fallback); the catalogue migration
+execution step (not implemented); T101 only once its record is complete. The text below is the earlier
+recommendation, kept for history.
 
 **M3B — Account actions (disable, enable, delete).** M3A (read-only Manage Users) is implemented.
 M3B starts only after a separate security and deletion-design approval: protected `require_admin`
@@ -2495,12 +2508,13 @@ two new modules).
 `backend/tests/test_program_repository.py`, `backend/tests/test_programs_route.py`; modified `backend/main.py` (router
 mount) and `backend/tests/test_isolation.py` (module count 16 → 18); documentation: `docs/PROJECT_STATUS.md`.
 
-### S. M4-2 — Safe Emulator Programme Import (Implemented, Dry-Run and Emulator Import Verified; Uncommitted)
+### S. M4-2 — Safe Emulator Programme Import (Committed and Pushed)
 
-> **Status (1 Dec 2026): IMPLEMENTED AND VERIFIED — UNCOMMITTED.** M4-2A (seeder safeguards and importer), M4-2B
-> (read-only emulator dry run), M4-2C (one emulator-only, create-only import) and M4-2D (in-process repository and API
-> checks against the imported data) passed. No production or staging Firebase data was inspected or modified, and
-> ChromaDB was not touched. **M4-3 is next.**
+> **Status (1 Dec 2026): COMMITTED AND PUSHED as `6bc6c8d`** (parent `12e439e`; `feat(programs): add safe
+> emulator-only programme importer`; 7 files). M4-2A (seeder safeguards and importer), M4-2B (read-only emulator dry
+> run), M4-2C (one emulator-only, create-only import) and M4-2D (in-process repository and API checks against the
+> imported data) passed. No production or staging Firebase data was inspected or modified, and ChromaDB was not
+> touched. M4-3 followed (section T).
 
 **M4-2A: legacy safeguards** (findings F1–F3, section Q). The scripts were not executed; their original code is kept
 below the guards for reference.
@@ -2565,12 +2579,141 @@ record unchanged plus status; `?level=` 10 and 25; one programme 200; a missing 
 - The legacy scripts' original code remains below the guards; removing a guard would re-enable it.
 - ChromaDB was not re-indexed; it still holds the 35 JSON-derived entries.
 
-**Next: M4-3.** Migrate the backend recommendation data access (`recommendation_service.py`, and the programme-ID list in
-`rag_orchestrator.py`) from the static JSON to the shared Firestore repository.
+**Next (as planned at the time): M4-3.** Migrate the backend recommendation data access (`recommendation_service.py`,
+and the programme-ID list in `rag_orchestrator.py`) from the static JSON to the shared Firestore repository. M4-3
+(section T) migrated `recommendation_service.py`; **the `rag_orchestrator.py` programme-ID list still reads the JSON**.
 
-**Files (uncommitted):** modified `scripts/seedPrograms.js`, `scripts/uploadPrograms.js`, `backend/seed_chroma.py` and
-`backend/tests/test_isolation.py` (module count 18 → 19); new `backend/scripts/import_programs_emulator.py` and
-`backend/tests/test_program_importer.py`; documentation: `docs/PROJECT_STATUS.md`.
+**Files (committed in `6bc6c8d`, 7 files):** modified `scripts/seedPrograms.js`, `scripts/uploadPrograms.js`,
+`backend/seed_chroma.py` and `backend/tests/test_isolation.py` (module count 18 → 19); new
+`backend/scripts/import_programs_emulator.py` and `backend/tests/test_program_importer.py`; documentation:
+`docs/PROJECT_STATUS.md`.
+
+### T. M4-3 — Firestore Recommendations, Strict Eligibility and 2027 Catalogue Preparation (Implemented and Verified; Uncommitted)
+
+> **Status (1 Dec 2026): IMPLEMENTED AND VERIFIED — UNCOMMITTED.** Covers M4-3, M4-3A, M4-3B (with its read-only
+> eligibility-correctness review) and M4-3C Steps 2/2A and Phases A, B1 and B2. Backend and data files only; no
+> frontend change. **The 2027 catalogue migration is prepared and planned, but NOT implemented and NOT executed:**
+> the planner is read-only, write execution does not exist, and the emulator still holds the 35 pre-2027 programmes
+> unchanged. **T101 remains NOT FOR IMPORT.** No production or staging Firebase was accessed; no programme write,
+> import, seeder run or ChromaDB indexing took place; no live AI call was made.
+
+**M4-3: recommendations from Firestore.** `recommendation_service.load_active_programs()` reads programmes only
+through the shared repository (`program_repository.list_programs(include_archived=False)`), active programmes only.
+No JSON read, no cache, no fallback: a repository failure raises `RecommendationDataUnavailable` and an empty
+catalogue `ProgramCatalogueEmpty`, both answered by `POST /api/assessment/recommend` with 503
+`RECOMMENDATIONS_UNAVAILABLE` (fixed message). Scoring is unchanged; parity with the pre-M4-3 behaviour is pinned by
+`backend/tests/fixtures/recommendation_baseline_m43.json` (three complete scenarios per programme, plus the no-input
+case).
+
+**M4-3A (owner decisions).** `tests/test_isolation.py` module count 19 → 20 (13 unit, 7 emulator integration modules).
+Ranking **Option A:** match score descending, then title (case-insensitive), then programme ID; no Foundation-first
+ordering, no catalogue-order field.
+
+**M4-3B: strict eligibility and Top 3.**
+
+- Each programme is `eligible`, `not_eligible` or `insufficient_information`. Missing grades never count as eligible;
+  `NONE` minimums are kept; a failed requirement and a missing result are distinguished.
+- Mathematics and Additional Mathematics are separate. Additional Mathematics stands in for Mathematics only where
+  the requirement text says "Mathematics or Additional Mathematics" (today: MBBS and Pharmacy foundations).
+- The science requirement is unchanged data (`requires_science`); its grade rule (B or better when the Mathematics
+  minimum is B, otherwise a credit) is pre-existing logic.
+- At most `MAX_RECOMMENDATIONS = 3` **eligible** programmes, ranked by Option A; never padded with ineligible ones.
+- `recommendation_state`: `MATCHES_FOUND`, `NO_ELIGIBLE_PROGRAMMES`, `RESULTS_REQUIRED` (no usable result) or
+  `RESULTS_INCOMPLETE` (none eligible, required results missing, listed in `missing_results`); plus
+  `max_recommendations`, `message` and a `notice` that recommendations do not guarantee admission.
+- A failure reading the student's own `users`, `results` or `ai_assessments` document answers 503
+  `STUDENT_RECORDS_UNAVAILABLE`; it is never treated as missing data. Records are read only for the verified token's uid.
+
+**M4-3B eligibility-correctness review (read-only; findings OPEN, not fixed).** Mathematics/Additional Mathematics:
+PASS. Science: PASS (pre-existing under-enforcement: one science subject checked where some texts need two or three;
+keyword matching counts subjects such as Sains Sukan and misses the English name "Additional Science").
+
+| ID | Finding | Status |
+|---|---|---|
+| E1 | Subject names are matched by substring: Kesusasteraan Melayu or Pengajian Malaysia are read as Bahasa Melayu, Literature in English or English for Science and Technology as Bahasa Inggeris; the last entry wins, so BM G plus Kesusasteraan Melayu A was evaluated as eligible (pre-existing) | Open — proposed fix: exact alias matching |
+| E2 | Duplicate subjects are counted as extra credits (4 credits plus a repeated Mathematics A reached 5) (pre-existing) | Open — proposed fix: de-duplicate by subject, lowest valid grade |
+| E3 | Malformed entries are dropped silently, and an invalid stored `results` field is indistinguishable from missing results | Open — proposed fix: report invalid results separately |
+| E4 | "Assessment metrics show strong aptitude…" is always added, and a default assessment score (85) is shown as if measured; defaults cannot override eligibility (filtering happens first) | Open — proposed fix: neutral wording when no score exists |
+
+**M4-3C: approved 2027 catalogue** (details: [CATALOGUE_2027_MIGRATION.md](CATALOGUE_2027_MIGRATION.md)).
+
+- **Audit and manifest (Steps 2/2A):** `backend/data/catalogue/unikl_catalogue_2027_manifest.json`, from *UniKL List of
+  Programmes Offered for Year 2027* (as at 26 Nov 2026): 35 unique codes, 9 Foundation and 26 Diploma; 33 keep,
+  1 title change (M101, Aeroplane → Aircraft Maintenance, existing ID kept), 1 new (T101,
+  `unikl_mestech_diploma_nursing`), and Foundation in Science and Arts proposed for **archive** (never deletion).
+  Titles exactly as in the source document (ASCII hyphens); the only exception is U52 (online application name).
+- **Phase A: optional metadata schema.** `program_repository.py` and `routes/programs.py` accept and validate
+  `programme_code`, `institute`, `application_intakes`, `source_document` and `source_as_at` when present; documents
+  without them are unchanged in output, and the API response of a legacy programme is byte-for-byte unchanged
+  (`response_model_exclude_unset`). The fields are not required yet (Phase B of the schema follows a verified migration).
+- **Phase B1: T101 draft** `backend/data/catalogue/drafts/T101_unikl_mestech_diploma_nursing.DRAFT_NOT_FOR_IMPORT.json`
+  (**DRAFT — NOT FOR IMPORT**; read by no runtime code). Phase B2 source decisions (owner): T101 confirmed by the
+  26 Nov 2026 list; February and July 2027 are the confirmed application intakes; the MESTECH poster's January 2027
+  intake is kept as a separate, poster-only statement; five SPM credits including Bahasa Melayu, Mathematics, one
+  accepted science (Additional Science explicitly included) and two other distinct subjects; English pass.
+  **Unresolved:** Additional Mathematics substitution; medical screening; official MESTECH requirement wording,
+  description, knowledge context and a verified campus-specific URL (none exists); alternatives, resources and
+  categories. D05's rules and descriptions must not be copied. The decisions are recorded in the documentation only;
+  the draft file is unchanged.
+- **Phase B2: read-only migration PLANNER** `backend/scripts/migrate_catalogue_2027_emulator.py`. Emulator only
+  (`demo-route2unikl`, Firestore exactly `127.0.0.1:8080`, Auth exactly `127.0.0.1:9099`, every `core.firebase`
+  check, validated before initialisation and re-checked after); `--apply` refused before anything is read or
+  contacted; no Firestore write call exists (`apply_plan()` always raises `WritesDisabled`); reads the manifest, the
+  T101 draft and one `stream()` of `programs`; fail-closed checks for manifest validity, title/campus/level/status
+  mismatches, code and metadata conflicts, missing and unexpected documents, Phase A validity of every future
+  document, alternative pathways and missing `update_time` preconditions; T101 is blocked while its draft is
+  incomplete and is never part of the planned writes. The M4-2 importer is unchanged and still create-only.
+- **Not implemented:** migration execution (the planned single transaction with `update_time` preconditions and
+  `create()` for T101), the post-migration check and Phase B of the schema.
+
+**Evidence** (mocks and synthetic values only unless stated; isolation guards active; no Firebase contact in tests):
+
+| Check | Result |
+|---|---|
+| M4-3/M4-3B: `test_recommendation_service.py` (40 tests) | Full suite 457/457 `OK`; mutation testing 8 of 8 |
+| M4-3B read-only emulator check (35 programmes) | The three complete baseline scenarios matched per programme; no-input case gives `RESULTS_REQUIRED` |
+| Phase A: 26 new tests (`test_program_repository.py` 50, `test_programs_route.py` 23) | Full suite 483/483 `OK`; mutation testing 9 of 9 |
+| Phase B2: 40 new planner tests in `test_program_importer.py` | **75/75 `OK`** (35 importer + 40 planner) |
+| `test_isolation.py` | **21/21 `OK`**; module count 20 (no new module in Phase A or B2) |
+| Phase B2 mutation testing (planner guards) | **18 of 18 detected** (2 initially missed by weak tests; tests tightened) |
+| Full backend unit suite | **523/523 `OK`** |
+
+**Read-only emulator verification of the planner (1 Dec 2026, owner-approved, run once).** Prerequisites verified:
+no reachable write call (AST review); `--apply` refused; Firestore emulator (Java `cloud-firestore-emulator`) on
+`127.0.0.1:8080` and the Firebase CLI emulators on `127.0.0.1:9099`, both for `demo-route2unikl`, already running
+(nothing started); 35 documents, all active, each identical to its JSON record plus `status: "active"`, no catalogue
+metadata, no T101. Command (from `backend/`, emulator variables for that process only):
+`python -m scripts.migrate_catalogue_2027_emulator`. Exit code 1 (blocked by T101, as expected). Result: 35 documents
+read; **34 UPDATE** (33 metadata only; M101 title "…Aeroplane Maintenance" → "…Aircraft Maintenance" plus
+metadata); **1 ARCHIVE** (Science and Arts, `status` only); **1 CREATE T101 BLOCKED** (5 conditions); 0 conflicts,
+0 unexpected documents, 0 ID changes, 0 deletions; planned state 34 active + 1 archived (full target 35 + 1 = 36);
+**FULL MIGRATION: BLOCKED**. The output was identical, line for line, to the plan computed in memory from the JSON;
+all 35 planned future documents pass Phase A validation. **No data changed (verified):** read-only fingerprints of
+`programs` before and after (IDs, create and update times, content hashes) were identical. Not fingerprinted: other
+collections (the planner reads only `programs`).
+
+**Limitations (open)**
+
+- Findings E1–E4 (above) are open; E1 and E2 can make an ineligible student appear eligible.
+- `rag_orchestrator.py` still reads programme IDs from the JSON; `Recommendation.jsx` keeps its JSON fallback and
+  does not show the new states or 503 details; `PreparationPlan.jsx` reads the JSON and falls back silently to the
+  first programme for an unknown ID (M4-4).
+- The catalogue migration is not executed: Firestore (emulator and production), the JSON and ChromaDB still hold the
+  pre-2027 programmes; M101's stored title still says Aeroplane; Science and Arts is still active.
+- T101 cannot be created: see the unresolved items above; the planner keeps reporting it as blocked until the draft
+  itself is completed in an approved step.
+- D05's stored requirements differ from the official Nursing Board criteria for UniKL RCMP (separate data review).
+- The legacy science check under-enforces some programme texts (see the review above).
+- Production Firestore is untouched; a production migration needs its own owner-approved plan.
+
+**Files (uncommitted):** modified `backend/services/recommendation_service.py`, `backend/routes/assessment.py`,
+`backend/services/program_repository.py`, `backend/routes/programs.py`, `backend/tests/test_isolation.py` (module count
+19 → 20), `backend/tests/test_program_repository.py`, `backend/tests/test_programs_route.py`,
+`backend/tests/test_program_importer.py`; new `backend/tests/test_recommendation_service.py`,
+`backend/tests/fixtures/recommendation_baseline_m43.json`, `backend/data/catalogue/unikl_catalogue_2027_manifest.json`,
+`backend/data/catalogue/drafts/T101_unikl_mestech_diploma_nursing.DRAFT_NOT_FOR_IMPORT.json`,
+`backend/scripts/migrate_catalogue_2027_emulator.py`; documentation: `docs/PROJECT_STATUS.md`,
+`docs/CATALOGUE_2027_MIGRATION.md`.
 
 ### Future Admin Module report
 

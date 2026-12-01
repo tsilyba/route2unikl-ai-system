@@ -1,0 +1,302 @@
+# 2027 Programme Catalogue: Manifest and Migration Design (M4-3C)
+
+Status: **design only. Nothing in this document has been applied to Firestore, the JSON catalogue or ChromaDB.**
+Each implementation step below needs separate owner approval under the CLAUDE.md milestone workflow.
+
+- Manifest: [backend/data/catalogue/unikl_catalogue_2027_manifest.json](../backend/data/catalogue/unikl_catalogue_2027_manifest.json)
+- Source: *UniKL List of Programmes Offered for Year 2027*, as at 26 November 2026, approved by the project owner.
+- Identity: `programme_code` (for example `M101`) is the official UniKL identity. `program_id` is the stable
+  Firestore document ID and is never changed, even when it no longer matches the title.
+- Naming (owner decision, Step 2A): titles are **exactly as in the source document**, including its ASCII
+  hyphens (`-`). The only intentional exception is U52, *Foundation in Creative Art and Design*, confirmed from
+  the UniKL online application.
+
+## 1. Manifest contents
+
+The manifest lists exactly the 35 approved programmes, plus one proposed archive in a separate list.
+Each programme entry has `programme_code`, `program_id`, `title` (the approved title), `institute`, `level`,
+`source_document`, `source_as_at`, `migration_action` and `current_title` (the title stored today, used as a
+migration precondition; `null` for T101). Some entries have a `note`.
+
+It deliberately contains **no** descriptions, URLs, eligibility criteria, alternative pathways or preparation
+resources. Those stay in the existing records and are not changed by the catalogue reconciliation.
+
+| Action | Count | Programmes |
+|---|---|---|
+| `keep` (title unchanged; add code and source metadata only) | 33 | U50, U52, A52, H50, D50, D51, C50, B50, A511, A01, A02, A04, A07, B02, F06, F08, M04, R03, R04, R06, S01, S06, U03, C04, C06, R05, Q02, D01, D04, D05, D06, T05, T07 |
+| `rename_title` (same document ID) | 1 | M101 |
+| `create_pending_verification` | 1 | T101 → `unikl_mestech_diploma_nursing` |
+| `archive` (in `proposed_archive`) | 1 | `unikl_msi_foundation_science_arts` (Foundation in Science and Arts, MSI) |
+
+The only title change:
+
+| Code | program_id | Current title | Approved title |
+|---|---|---|---|
+| M101 | unikl_miat_diploma_aeroplane_maintenance | Diploma of Engineering Technology in Aeroplane Maintenance | Diploma of Engineering Technology in Aircraft Maintenance |
+
+The stored titles of D50 (*Foundation in Medical Sciences - (MBBS)*), D51 (*Foundation in Medical Sciences -
+(Bachelor of Pharmacy)*) and A511 (*Foundation in Science and Technology for Korean University - Engineering*)
+already match the source document exactly, ASCII hyphens included, so they are `keep`. U52's stored title
+already equals its approved name.
+
+Expected database state after a future migration: **35 active + 1 archived = 36 documents**. The archived
+record is not a 2027 offering.
+
+## 2. Validation report
+
+Checked by a read-only script against the manifest, the approval and the existing JSON catalogue
+(`frontend/src/assets/unikl_foundation_testplan.json`, which the local emulator matches field for field).
+Result: **27/27 PASS**.
+
+| Check | Result |
+|---|---|
+| 35 entries, each with all 8 required fields | PASS |
+| 35 unique, well-formed programme codes | PASS |
+| 35 unique, valid `program_id` slugs | PASS |
+| 9 Foundation, 26 Diploma | PASS |
+| Source document and as-at date on every entry | PASS |
+| All 34 existing IDs present in the current catalogue | PASS |
+| Institute matches the existing `campuses` (`UniKL <institute>`) for all 34 | PASS |
+| Level matches the existing record for all 34 | PASS |
+| `current_title` equals the stored title for all 34; `keep` exactly when the title is unchanged | PASS |
+| No existing record assigned two codes | PASS |
+| Only T101 is unmatched; its ID `unikl_mestech_diploma_nursing` does not exist yet | PASS |
+| D05 (RCMP, `unikl_rcmp_diploma_nursing`) and T101 (MESTECH) are separate Nursing entries | PASS |
+| D50 and D51 are separate Medical Sciences entries with the exact source titles (ASCII hyphens) | PASS |
+| U52 = Foundation in Creative Art and Design (MIDI) | PASS |
+| M101 = Aircraft Maintenance, existing `…aeroplane_maintenance` ID kept | PASS |
+| A511 retained with its existing ID and the exact source title (ASCII hyphen) | PASS |
+| Science and Arts only in `proposed_archive`, not in the active list | PASS |
+| 35 active + 1 archived = 36; every existing record accounted for | PASS |
+| No programme lists Science and Arts in `alternative_pathway_ids` | PASS |
+| No description, URL, eligibility or resource fields in the manifest | PASS |
+
+## 3. T101 data required before it can be created
+
+The repository rejects a programme document unless every field is present and valid. Nothing may be copied
+from D05 or invented.
+
+**Phase B1 status (2026-12-01):** the review is recorded in the working draft
+[backend/data/catalogue/drafts/T101_unikl_mestech_diploma_nursing.DRAFT_NOT_FOR_IMPORT.json](../backend/data/catalogue/drafts/T101_unikl_mestech_diploma_nursing.DRAFT_NOT_FOR_IMPORT.json)
+(**DRAFT — NOT FOR IMPORT**; deliberately not in programme-record shape, read by no code). In summary:
+
+| Status | Fields |
+|---|---|
+| Approved (manifest / 2027 list) | `program_id`, `title`, `level`, `programme_code`, `institute`, `source_document`, `source_as_at` |
+| Derived | `campuses` = `UniKL MESTECH` |
+| Owner-reported (MESTECH January 2027 poster; wording to confirm) | `min_spm_credits` 5, `min_math_grade` C, `min_bm_grade` C, `min_bi_grade` E, `requires_science` true; `application_intakes` February and July 2027 (2027 list) |
+| Editorial proposal (owner approval) | `major_category` / `pathway_category` `Health & Medical Sciences`, `specialisation` `Allied & Health` |
+| Unresolved (null) | `min_requirements_text` (proposed wording only), `short_description`, `knowledge_context`, `link`, `alternative_pathway_ids`, `preparatory_guideline` |
+
+Public sources checked found no MESTECH Nursing page: the UniKL Diploma in Nursing page states it is taught at
+UniKL RCMP in Ipoh, the MESTECH application page lists no nursing programme, and the official Diploma
+entry-requirements PDF lists Diploma in Nursing under UniKL RCMP only.
+
+**T101 source decisions (owner, Phase B2):**
+
+| Topic | Decision | Source |
+|---|---|---|
+| Existence and identity | T101 is confirmed: code `T101`, *Diploma in Nursing*, institute UniKL MESTECH, Diploma level | UniKL List of Programmes Offered for Year 2027, as at 26 November 2026 |
+| Application intakes | **February 2027 and July 2027** are the confirmed online application intake sessions | Same list |
+| January 2027 | The owner's MESTECH Nursing poster also advertises a January 2027 intake. Kept as a **separate, poster-only** source statement; not an application intake | MESTECH Nursing poster |
+| SPM requirements | Five SPM credits including Bahasa Melayu, Mathematics, one accepted science subject and two other distinct subjects; pass in English | MESTECH Nursing poster |
+| Accepted science subjects | General Science, Biology, Chemistry, Physics, Applied Science and **Additional Science** (explicitly included) | MESTECH Nursing poster |
+| Additional Mathematics | Substitution for Mathematics remains **UNRESOLVED** | Not stated in the poster |
+| Medical screening | Requires **separate verification**; nothing is recorded for T101 | None for MESTECH |
+| Programme URL | **No campus-specific programme URL has been verified** | None |
+| D05 | D05's eligibility rules and programme descriptions must **not** be copied | — |
+
+**Still unresolved (T101 stays NOT FOR IMPORT):** Additional Mathematics substitution; medical screening;
+the official MESTECH requirement wording; `short_description`, `knowledge_context`, `link`,
+`alternative_pathway_ids` and `preparatory_guideline`; owner approval of the editorial categories. These
+decisions are recorded here only: the draft file has not been edited, so its field statuses and open questions
+are unchanged and the Phase B2 planner continues to report T101 as blocked (section 4.7).
+
+Field requirements for import:
+
+| Field | Requirement |
+|---|---|
+| `campuses` | Expected `UniKL MESTECH` (from the approved institute) |
+| `major_category`, `pathway_category`, `specialisation` | Non-empty text, consistent with the existing health programmes; owner decision |
+| `min_spm_credits` | Integer 0–20, from the official entry requirements |
+| `min_math_grade`, `min_bm_grade`, `min_bi_grade` | SPM grade or `NONE`, from the official entry requirements |
+| `requires_science` | Boolean, from the official entry requirements |
+| `min_requirements_text` | Official requirement text |
+| `short_description`, `knowledge_context` | Non-empty text; owner-approved |
+| `link` | Verified `https` programme page for the MESTECH programme (D05's link, `/program/diploma-in-nursing`, may be the generic page and must not be reused unverified) |
+| `alternative_pathway_ids` | Existing active programme IDs (owner decision; may be empty) |
+| `preparatory_guideline` | List of resources (`title`, `platform`, `subject`, `https` link); may be empty |
+| `status` | `active` |
+
+## 4. Migration design
+
+### 4.1 Official codes and source metadata
+
+New programme fields, **confirmed by the Phase A implementation** (all optional until Phase B):
+
+| Field | Type and validation (when present) | Notes |
+|---|---|---|
+| `programme_code` | string, `^[A-Z][0-9]{2,3}$` | Official identity; uniqueness across documents is checked by the migration post-check and Phase B |
+| `institute` | one of BIS, BMI, MESTECH, MFI, MIAT, MICET, MIDI, MIIT, MIMET, MITEC, MSI, RCMP | Must agree with `campuses` (`UniKL <institute>`); checked by the migration, not the repository |
+| `application_intakes` | list of at most 24 unique opaque identifiers (letters and digits, `-` or `_` between them) | **Replaces the earlier proposed `offered_intake_years`.** Values come only from verified data |
+| `source_document` | non-empty string, at most 500 characters | From the manifest |
+| `source_as_at` | ISO date `YYYY-MM-DD` | From the manifest |
+
+`source_note` is **not** part of the schema: the special naming decisions (U52's online name, the exact PDF
+titles) are already recorded in the approved manifest's `naming` line and per-programme `note` fields.
+
+Management metadata (`catalogue_manifest_version`, `migrated_at`) stays non-public, as the repository
+already ignores unknown fields and never returns them.
+
+### 4.2 Repository and API support (two phases)
+
+The repository currently validates the 18 fields plus `status` and **ignores** unknown extra fields. A document
+that fails validation is hidden from listings (reported in `invalid_ids`). Making the new fields mandatory before
+the documents have them would therefore hide all 35 programmes. To prevent this:
+
+1. **Phase A (before migration): optional fields. Implemented.** `normalize_program` validates the
+   `CATALOGUE_FIELDS` when present (a malformed value makes the document invalid) and returns them after
+   `status`; when absent or null they are omitted, so `PUBLIC_FIELDS` and a legacy document's output are
+   unchanged. `ProgramResponse` declares them optional and both routes use `response_model_exclude_unset`, so a
+   legacy programme's API response is byte-for-byte unchanged. Tests cover legacy, partial and extended
+   documents (483 backend tests passing).
+2. **Phase B (after a verified migration): required fields.** Only after a read-only check confirms that every
+   document has valid values, a separate change makes them required. A code-uniqueness check is added to the
+   listing (duplicates reported, never silently chosen).
+
+### 4.3 Title updates without changing document IDs
+
+Titles are updated in place on the existing document ID. IDs are never renamed, copied or recreated, so
+`alternative_pathway_ids`, URLs (`?programId=`), saved localStorage selections, ChromaDB IDs and test
+fixtures keep working. The `…aeroplane_maintenance` slug stays as an opaque ID.
+
+### 4.4 Adding T101
+
+T101 is created only after every field in section 3 is verified and approved. Until then the migration runs
+without it and the database holds 34 active + 1 archived documents; the 2027 catalogue is incomplete by one
+and must be reported as such, never filled with placeholder data.
+
+The Phase B2 planner enforces this: it reads the draft and reports T101 as blocked while the draft carries the
+`DRAFT_STATUS` marker, any of the 18 fields is null, any field or catalogue metadata is not `approved`,
+`derived` or `verified`, any open question remains, its identity differs from the manifest, or the completed
+record would fail the Phase A repository validation. A blocked T101 is never part of the planned writes.
+
+### 4.5 Archiving Science and Arts
+
+Set `status` to `archived` on `unikl_msi_foundation_science_arts`; never delete it. The repository already hides
+archived programmes from listings and recommendations unless requested. The JSON record and ChromaDB entry
+stay until separately approved milestones change them.
+
+### 4.6 Alternative pathway references
+
+- No programme references Science and Arts, so archiving it breaks no link. Its own two alternatives point to
+  active programmes.
+- Because IDs never change, all 65 existing references keep resolving.
+- The migration's post-check verifies that every active programme's alternatives resolve to **active**
+  programmes. T101's alternatives (if any) must be existing active IDs.
+
+### 4.7 A separate emulator-only migration mechanism
+
+**Phase B2 status: the read-only PLANNER is implemented; write execution is NOT implemented.**
+[backend/scripts/migrate_catalogue_2027_emulator.py](../backend/scripts/migrate_catalogue_2027_emulator.py)
+(`python -m scripts.migrate_catalogue_2027_emulator`, from `backend/`, emulator terminal only):
+
+- **Emulator only, checked before Firebase is initialised:** `ROUTE2UNIKL_FIREBASE_MODE` exactly `emulator`,
+  project exactly `demo-route2unikl`, `FIRESTORE_EMULATOR_HOST` exactly `127.0.0.1:8080`,
+  `FIREBASE_AUTH_EMULATOR_HOST` exactly `127.0.0.1:9099`, plus every emulator check in `core/firebase.py`
+  (no `GOOGLE_APPLICATION_CREDENTIALS`, no conflicting project, no staging settings). The recorded
+  configuration is verified again after initialisation (anonymous emulator credential).
+- **`--apply` is refused** before the environment, manifest, draft or Firebase is touched. There is no
+  `--confirm-project` option yet. `apply_plan()` always raises `WritesDisabled`, and the module contains no
+  Firestore write call (checked by a source test).
+- **Reads only:** the manifest, the T101 draft and one `stream()` of `programs` (with each document's
+  `update_time`).
+- **Fail-closed checks:** manifest validity (35 unique codes and IDs, 9 Foundation / 26 Diploma, 33 keep / 1
+  rename / 1 new, 1 archive, approved source); each existing document present and valid under the Phase A
+  schema, title equal to `current_title` (or already migrated), campuses `UniKL <institute>`, level, status
+  active; programme codes held by two documents or by the wrong document; existing metadata that disagrees
+  with the manifest; missing and unexpected documents; an existing T101 document; future documents valid under
+  the Phase A schema; alternative pathways resolving to active programmes in the planned state; a missing
+  `update_time` (no precondition possible).
+- **Deterministic plan** in manifest order: UPDATE (metadata, plus M101's title), NO CHANGE (already migrated),
+  CREATE T101 (BLOCKED while incomplete) and ARCHIVE Science and Arts (`status` only). Document IDs changed: 0;
+  deletions: 0. `application_intakes` is never set for existing programmes.
+- **Exit codes:** 0 = no conflicts and T101 complete (nothing is written even then); 1 = blocked (conflicts or
+  T101 incomplete) or the programmes could not be read; 2 = refused (arguments, environment, manifest or
+  connection).
+- Against today's 35 documents the plan is: 34 UPDATE (one title change), 1 CREATE blocked, 1 ARCHIVE,
+  0 conflicts; planned state 34 active + 1 archived; **FULL MIGRATION: BLOCKED** by T101.
+
+The design below remains the target for the later, separately approved **execution** step. The M4-2 importer
+stays create-only and is not changed. The execution step would:
+
+- **Refuse anything but the emulator**: reuse the importer's environment checks (`ROUTE2UNIKL_FIREBASE_MODE`
+  exactly `emulator`, project exactly `demo-route2unikl`, `FIRESTORE_EMULATOR_HOST` exactly `127.0.0.1:8080`,
+  anonymous emulator credential verified after initialisation, no service-account key). Production and staging
+  are refused before anything is contacted. No `--project` or host override exists.
+- **Dry run by default**: read every `programs` document, compare it with the manifest and print the planned
+  changes per programme ID, with no write.
+- **Explicit confirmation to apply**: `--apply --confirm-project demo-route2unikl`, plus
+  `--manifest-version 1` matching the file.
+- **Preconditions**: before writing, every existing document must have the manifest's `current_title`,
+  `level` and `campuses`, and no other document may already carry a manifest `programme_code`. Any mismatch
+  refuses the whole run.
+- **Concurrency protection**: apply all changes in one Firestore **transaction** that re-reads each document and
+  writes with `update()` (never `set()`), so a document changed since the dry run aborts the transaction.
+  Creating T101 uses `create()`, which fails if the ID exists.
+- **Idempotent**: a second run finds nothing to do and writes nothing.
+- **Never deletes**, never changes a document ID, and changes only `title`, `status` and the new metadata fields.
+- **Post-check (read-only)**: 35 active (34 until T101 is verified) + 1 archived, 35 unique codes, every
+  document valid, every active alternative pathway resolving to an active programme.
+
+### 4.8 Keeping the old and new views consistent
+
+The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),
+`seed_chroma.py`, `rag_orchestrator.py` and `scripts/seedPrograms.js`. Until M4-4 removes those dependencies:
+
+- The JSON stays unchanged (35 records, including Science and Arts, without T101), so the create-only importer's
+  35/118 checks keep passing.
+- `PreparationPlan.jsx` silently falls back to the first programme when an ID is not in the JSON; T101 would
+  trigger that fallback. This must be fixed in M4-4 before T101 is shown to students.
+- `scripts/seedPrograms.js` (a production seeder) must not be run: it would rewrite programmes from the old JSON.
+
+## 5. Proposed emulator migration sequence
+
+Each step is a separate milestone with its own approval, tests and verification.
+
+1. **M4-3C Steps 2 and 2A (done)**: manifest, validation and design. No database change.
+2. **Phase A schema (done)**: optional `programme_code`, `institute`, `application_intakes`,
+   `source_document`, `source_as_at` in `program_repository.py` and `routes/programs.py`, with tests.
+   Existing documents stay valid.
+   **Phase B1 (done)**: T101 source review and draft record (section 3). No database change.
+3. **Emulator migration script.**
+   **Phase B2 (done): read-only planner** with mocked tests in the existing `tests/test_program_importer.py`
+   (75/75; isolation module count unchanged at 20; mutation testing 18 of 18; full backend suite 523/523).
+   **Read-only emulator verification (done, 1 Dec 2026, run once, owner-approved):** 35 documents read; 34 UPDATE
+   (M101 title change identified), 1 ARCHIVE, 1 CREATE T101 blocked, 0 conflicts; output identical to the in-memory
+   plan; `programs` fingerprints (IDs, times, content hashes) identical before and after, so **no data changed**.
+   Details: [PROJECT_STATUS.md section 8 T](PROJECT_STATUS.md#t-m4-3--firestore-recommendations-strict-eligibility-and-2027-catalogue-preparation-implemented-and-verified-uncommitted).
+   **Later, separately approved: execution** (atomic transaction with `update_time` preconditions,
+   `create()` for T101, read-only post-check), with its own tests.
+4. **Owner-approved emulator run**: dry run reviewed, then `--apply` on `demo-route2unikl` only; read-only
+   post-check; owner verifies the programme pages.
+5. **T101**: after the section 3 data is verified, add it to the manifest's data and create it with the same
+   script.
+6. **Phase B schema**: make the new fields required once every document has them.
+7. **Later, separately approved**: M4-4 frontend (remove JSON fallbacks), ChromaDB re-index, and any
+   production change (owner-authorised only).
+
+## 6. Source and schema conflicts to resolve
+
+| # | Conflict | Proposed handling |
+|---|---|---|
+| 1 | ~~A511 en dash versus hyphen~~ | Resolved in Step 2A: titles follow the source document exactly (ASCII hyphen). D50, D51 and A511 need no change. |
+| 2 | U52's approved name intentionally differs from the source PDF. | The only naming exception. Keep the approved name; the reason is recorded in the manifest (no `source_note` field). |
+| 3 | M101's ID and `link` (`…/diploma-aeroplane-maintenance`) still say "aeroplane". | Keep the ID. Verify the official URL before any link change. |
+| 4 | D05 and T101 share the title "Diploma in Nursing". | Show the institute wherever titles appear. `scripts/build_master_json.py` keys records by title and would collide; it must not be reused as is. |
+| 5 | D05's `link` may be the generic Nursing page. The official UniKL Diploma in Nursing page states it is taught at UniKL RCMP. D05's stored requirements (pass in Bahasa Melayu) differ from the official Nursing Board criteria for RCMP (credit in Bahasa Melayu, Elementary/Additional/Modern Mathematics, health status). | Separate, approved D05 data review. Never reuse D05's link or text for T101. |
+| 6 | New `institute` duplicates information in `campuses`. | Validate that they agree; `campuses` stays unchanged. |
+| 7 | ~~The schema has no field for intake availability or source.~~ | Resolved in Phase A: `application_intakes`, `source_document`, `source_as_at` (optional). |
+| 8 | The JSON, the emulator and ChromaDB will diverge after migration (Science and Arts archived, T101 only in Firestore). | Accepted until M4-4 and a separately approved ChromaDB re-index. |
+| 9 | T101 is not yet documented publicly as a MESTECH programme; the poster advertises January 2027 while the 2027 list gives February and July 2027. | Intakes decided in Phase B2: February and July 2027 are the application intakes; January stays a separate poster-only statement. The other open questions (section 3) must be resolved before T101 is created. |
+| 10 | The legacy eligibility schema cannot express T101's closed science-subject list, "distinct" other credits, Mathematics/Additional Mathematics rules or medical conditions. | Record in text only; structured eligibility is a later, separately approved milestone. |

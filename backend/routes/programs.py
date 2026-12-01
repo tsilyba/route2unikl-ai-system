@@ -10,6 +10,10 @@ works signed out). Only active, valid programmes are returned; archived, missing
 answer 404. If Firestore cannot be read the answer is 503: there is no fallback to the static JSON.
 Responses are validated against the models below, so only the public programme fields are ever returned.
 There are no write routes.
+
+M4-3C Phase A: the optional 2027 catalogue metadata (programme_code, institute, application_intakes,
+source_document, source_as_at) is included only for a programme that has it. Responses are serialised with
+`response_model_exclude_unset`, so a programme without it answers with exactly the previous fields.
 """
 from typing import List, Literal, Optional
 
@@ -35,7 +39,8 @@ class PreparatoryResource(BaseModel):
 
 
 class ProgramResponse(BaseModel):
-    """The 18 existing programme fields, unchanged in name and type, plus `status`."""
+    """The 18 existing programme fields, unchanged in name and type, plus `status`, then the optional
+    catalogue metadata (omitted from the response when the programme does not have it)."""
     program_id: str
     title: str
     level: Level
@@ -55,6 +60,12 @@ class ProgramResponse(BaseModel):
     alternative_pathway_ids: List[str]
     preparatory_guideline: List[PreparatoryResource]
     status: Literal["active", "archived"]
+    # Optional catalogue metadata, already validated by the repository.
+    programme_code: Optional[str] = None
+    institute: Optional[str] = None
+    application_intakes: Optional[List[str]] = None
+    source_document: Optional[str] = None
+    source_as_at: Optional[str] = None
 
 
 class ProgramListResponse(BaseModel):
@@ -78,7 +89,7 @@ def _not_found() -> HTTPException:
     return _error(status.HTTP_404_NOT_FOUND, PROGRAM_NOT_FOUND, "No programme is available with this ID.")
 
 
-@router.get("", response_model=ProgramListResponse)
+@router.get("", response_model=ProgramListResponse, response_model_exclude_unset=True)
 def list_programs(level: Optional[Level] = Query(default=None)):
     """Active programmes, optionally for one level. Read-only."""
     try:
@@ -88,7 +99,7 @@ def list_programs(level: Optional[Level] = Query(default=None)):
     return {"programs": listing.programs, "count": len(listing.programs)}
 
 
-@router.get("/{program_id}", response_model=ProgramResponse)
+@router.get("/{program_id}", response_model=ProgramResponse, response_model_exclude_unset=True)
 def get_program(
     program_id: str = Path(..., min_length=1, max_length=repository.MAX_PROGRAM_ID_LENGTH,
                            pattern=repository.PROGRAM_ID_PATTERN),

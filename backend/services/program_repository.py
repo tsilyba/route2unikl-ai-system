@@ -20,9 +20,15 @@ Rules:
     logged (IDs only, never field values).
   * Only the public fields are returned. Management metadata (created_at, updated_at, updated_by,
     version, ...) stays in Firestore and is not part of the public programme.
+  * Optional 2027 catalogue metadata (M4-3C Phase A): programme_code, institute, application_intakes,
+    source_document and source_as_at. A document without them is fully valid (the existing documents have
+    none). When present they are validated (a malformed value makes the document invalid, as for any other
+    field) and returned after `status`; when absent or null they are left out, so a legacy document's
+    output is exactly PUBLIC_FIELDS, unchanged. Values are never invented or defaulted.
   * There are no write functions. The Admin SDK bypasses Firestore rules, so the absence of write code
     is the safeguard until a separately approved milestone adds audited writes.
 """
+import datetime
 import logging
 import re
 from typing import Any, Dict, List, NamedTuple, Optional, Tuple
@@ -72,6 +78,29 @@ PROGRAM_FIELDS = (
     "preparatory_guideline",
 )
 PUBLIC_FIELDS = PROGRAM_FIELDS + ("status",)
+
+# M4-3C Phase A: OPTIONAL official 2027 catalogue metadata (backend/data/catalogue/
+# unikl_catalogue_2027_manifest.json). Returned after PUBLIC_FIELDS, in this order, only when present.
+# Not required until a separately authorised and verified data migration has added them everywhere.
+CATALOGUE_FIELDS = (
+    "programme_code",
+    "institute",
+    "application_intakes",
+    "source_document",
+    "source_as_at",
+)
+# Official UniKL programme codes: one capital letter and two or three digits (U50, A511, M101, T101).
+PROGRAMME_CODE_PATTERN = r"^[A-Z][0-9]{2,3}$"
+_PROGRAMME_CODE_RE = re.compile(PROGRAMME_CODE_PATTERN)
+# The UniKL institute abbreviations of the approved 2027 catalogue. A new institute needs a code change.
+INSTITUTES = ("BIS", "BMI", "MESTECH", "MFI", "MIAT", "MICET", "MIDI", "MIIT", "MIMET", "MITEC", "MSI", "RCMP")
+# Intake identifiers are opaque tokens (their meaning is defined by future, verified data, never here).
+APPLICATION_INTAKE_PATTERN = r"^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$"
+_APPLICATION_INTAKE_RE = re.compile(APPLICATION_INTAKE_PATTERN)
+MAX_APPLICATION_INTAKE_LENGTH = 40
+MAX_APPLICATION_INTAKES = 24
+MAX_SOURCE_DOCUMENT_LENGTH = 500
+_ISO_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 TEXT_FIELDS = (
     "title",
@@ -138,9 +167,57 @@ def _normalize_resource(value: Any, index: int) -> Dict[str, str]:
     return resource
 
 
+def is_valid_programme_code(value: Any) -> bool:
+    return isinstance(value, str) and _PROGRAMME_CODE_RE.fullmatch(value) is not None
+
+
+def _is_iso_date(value: Any) -> bool:
+    if not isinstance(value, str) or _ISO_DATE_RE.fullmatch(value) is None:
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _normalize_catalogue_metadata(data: Dict[str, Any]) -> Dict[str, Any]:
+    """The optional catalogue fields that are present (null counts as absent), validated, in a fixed order."""
+    present = {name: data.get(name) for name in CATALOGUE_FIELDS if data.get(name) is not None}
+
+    if "programme_code" in present and not is_valid_programme_code(present["programme_code"]):
+        raise InvalidProgramDocument("programme_code must be an official UniKL programme code")
+
+    if "institute" in present and present["institute"] not in INSTITUTES:
+        raise InvalidProgramDocument("institute must be a known UniKL institute abbreviation")
+
+    if "application_intakes" in present:
+        intakes = present["application_intakes"]
+        if not isinstance(intakes, list) or len(intakes) > MAX_APPLICATION_INTAKES:
+            raise InvalidProgramDocument("application_intakes must be a list of intake identifiers")
+        for intake in intakes:
+            if not isinstance(intake, str) or len(intake) > MAX_APPLICATION_INTAKE_LENGTH \
+                    or _APPLICATION_INTAKE_RE.fullmatch(intake) is None:
+                raise InvalidProgramDocument("application_intakes must contain intake identifiers")
+        if len(set(intakes)) != len(intakes):
+            raise InvalidProgramDocument("application_intakes must not repeat an intake")
+        present["application_intakes"] = list(intakes)
+
+    if "source_document" in present:
+        source = present["source_document"]
+        if not isinstance(source, str) or not source.strip() or len(source) > MAX_SOURCE_DOCUMENT_LENGTH:
+            raise InvalidProgramDocument("source_document must be a non-empty string")
+
+    if "source_as_at" in present and not _is_iso_date(present["source_as_at"]):
+        raise InvalidProgramDocument("source_as_at must be an ISO date (YYYY-MM-DD)")
+
+    return present
+
+
 def normalize_program(doc_id: Any, data: Any) -> Dict[str, Any]:
     """Validate one Firestore document and return its public programme fields, in a fixed order.
 
+    Returns PUBLIC_FIELDS, followed by whichever optional CATALOGUE_FIELDS the document has.
     Raises InvalidProgramDocument (field names only, never values) if anything does not match.
     Unknown extra fields and management metadata are ignored and never returned."""
     if not isinstance(data, dict):
@@ -205,7 +282,8 @@ def normalize_program(doc_id: Any, data: Any) -> Dict[str, Any]:
         raise InvalidProgramDocument("status must be 'active' or 'archived'")
     program["status"] = status
 
-    return {name: program[name] for name in PUBLIC_FIELDS}
+    catalogue = _normalize_catalogue_metadata(data)
+    return {**{name: program[name] for name in PUBLIC_FIELDS}, **catalogue}
 
 
 def _sort_key(program: Dict[str, Any]) -> Tuple[str, str]:

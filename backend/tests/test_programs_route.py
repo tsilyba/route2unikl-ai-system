@@ -37,7 +37,15 @@ from google.api_core import exceptions as google_exceptions  # noqa: E402
 
 from routes import programs as programs_routes  # noqa: E402
 from services import program_repository as repo  # noqa: E402
-from tests.test_program_repository import SECRET, FakeFirestore, json_fixture_records, program_doc  # noqa: E402
+from tests.test_program_repository import (  # noqa: E402
+    SECRET,
+    FakeFirestore,
+    catalogue_metadata,
+    json_fixture_records,
+    manifest_metadata,
+    manifest_programmes,
+    program_doc,
+)
 
 LIST_URL = "/api/programs"
 
@@ -167,6 +175,77 @@ class GetEndpointTests(RouteTestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], "PROGRAM_SERVICE_UNAVAILABLE")
         self.assertNotIn(SECRET, response.text)
+
+
+class CatalogueMetadataEndpointTests(RouteTestCase):
+    """M4-3C Phase A: optional catalogue metadata, with unchanged responses for legacy programmes."""
+
+    def test_legacy_and_extended_programmes_in_one_listing(self):
+        self.put("unikl_legacy", title="Legacy")
+        self.put("unikl_extended", title="Extended", **catalogue_metadata())
+        body = self.client.get(LIST_URL).json()
+        legacy, extended = sorted(body["programs"], key=lambda p: p["program_id"] != "unikl_legacy")
+        self.assertEqual(tuple(legacy), repo.PUBLIC_FIELDS, "no null metadata keys for a legacy programme")
+        self.assertEqual(tuple(extended), repo.PUBLIC_FIELDS + repo.CATALOGUE_FIELDS)
+        self.assertEqual({name: extended[name] for name in repo.CATALOGUE_FIELDS}, catalogue_metadata())
+        for name in repo.PUBLIC_FIELDS:
+            if name not in ("program_id", "title"):
+                self.assertEqual(extended[name], legacy[name], name)
+
+    def test_partial_metadata_returns_only_what_exists(self):
+        self.put("unikl_partial", programme_code="M101")
+        body = self.client.get(f"{LIST_URL}/unikl_partial").json()
+        self.assertEqual(tuple(body), repo.PUBLIC_FIELDS + ("programme_code",))
+        self.assertEqual(body["programme_code"], "M101")
+
+    def test_get_extended_programme(self):
+        self.put("unikl_extended", **catalogue_metadata())
+        response = self.client.get(f"{LIST_URL}/unikl_extended")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(tuple(response.json()), repo.PUBLIC_FIELDS + repo.CATALOGUE_FIELDS)
+
+    def test_invalid_metadata_hides_the_programme_without_leaking_values(self):
+        self.put("unikl_bad", programme_code=SECRET)
+        self.put("unikl_good", **catalogue_metadata())
+        body = self.client.get(LIST_URL).json()
+        self.assertEqual([p["program_id"] for p in body["programs"]], ["unikl_good"])
+        response = self.client.get(f"{LIST_URL}/unikl_bad")
+        self.assertEqual(response.status_code, 404)
+        self.assertNotIn(SECRET, response.text)
+
+    def test_archived_extended_programmes_stay_hidden(self):
+        self.put("unikl_old", status="archived", **catalogue_metadata())
+        self.assertEqual(self.client.get(LIST_URL).json(), {"programs": [], "count": 0})
+        self.assertEqual(self.client.get(f"{LIST_URL}/unikl_old").status_code, 404)
+
+    def test_the_35_records_round_trip_with_and_without_approved_metadata(self):
+        records = {record["program_id"]: record for record in json_fixture_records()}
+        metadata = {entry["program_id"]: manifest_metadata(entry)
+                    for entry in manifest_programmes() if entry["program_id"] in records}
+        for program_id, record in records.items():
+            self.db.programs.docs[program_id] = {**record, "status": "active", **metadata.get(program_id, {})}
+        body = self.client.get(LIST_URL).json()
+        self.assertEqual(body["count"], 35)
+        for program in body["programs"]:
+            program_id = program["program_id"]
+            with self.subTest(program_id=program_id):
+                self.assertEqual(program, {**records[program_id], "status": "active", **metadata.get(program_id, {})})
+        # The one existing record outside the 2027 catalogue keeps exactly the legacy shape.
+        unmatched = [p for p in body["programs"] if p["program_id"] not in metadata]
+        self.assertEqual([p["program_id"] for p in unmatched], ["unikl_msi_foundation_science_arts"])
+        self.assertEqual(tuple(unmatched[0]), repo.PUBLIC_FIELDS)
+
+    def test_draft_requirement_fields_are_never_exposed(self):
+        self.put("unikl_x", entry_requirements_draft={"note": SECRET}, eligibility_rules=[SECRET],
+                 **catalogue_metadata())
+        for response in (self.client.get(LIST_URL), self.client.get(f"{LIST_URL}/unikl_x")):
+            self.assertNotIn(SECRET, response.text)
+            self.assertNotIn("entry_requirements_draft", response.text)
+
+    def test_openapi_marks_the_metadata_optional_and_keeps_the_existing_fields_required(self):
+        schema = make_app().openapi()["components"]["schemas"]["ProgramResponse"]
+        self.assertEqual(set(schema["required"]), set(repo.PUBLIC_FIELDS))
+        self.assertTrue(set(repo.CATALOGUE_FIELDS) <= set(schema["properties"]))
 
 
 class MainAppWiringTests(unittest.TestCase):

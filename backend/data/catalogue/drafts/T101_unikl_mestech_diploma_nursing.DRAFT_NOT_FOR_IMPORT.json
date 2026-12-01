@@ -1,0 +1,141 @@
+{
+  "DRAFT_STATUS": "DRAFT — NOT FOR IMPORT",
+  "draft_notice": "Working record for the M4-3C T101 review only. It is deliberately not in the programme record shape: no importer, migration, seeder or runtime code reads this file. Do not copy it into the runtime JSON catalogue, Firestore or ChromaDB. Unresolved fields are null.",
+  "milestone": "M4-3C Phase B1",
+  "prepared_on": "2026-12-01",
+  "status_legend": {
+    "approved": "Fixed by the owner-approved 2027 catalogue manifest.",
+    "owner_reported": "Supported by a source the project owner reviewed (the source was not available to this review); needs owner confirmation of the exact wording before import.",
+    "derived": "Follows mechanically from an approved value under an existing project convention.",
+    "editorial_proposal": "A classification or choice proposed for consistency with existing records; not an official UniKL fact; needs owner approval.",
+    "unresolved": "No supporting source found; value is null and must be supplied from an official source before import."
+  },
+  "sources": {
+    "S1": {
+      "title": "UniKL List of Programmes Offered for Year 2027",
+      "as_at": "2026-11-26",
+      "access": "Owner-approved copy. Not found publicly online during this review (the latest public lists found are 2026 editions).",
+      "supports": "T101 code, name, institute (MESTECH), level, intakes February 2027 and July 2027."
+    },
+    "S2": {
+      "title": "UniKL MESTECH Diploma in Nursing promotional poster (January 2027)",
+      "access": "Reviewed by the project owner; no copy in the repository. Contents as reported by the owner.",
+      "supports": "SPM pathway: minimum five credits; credit in Bahasa Melayu, Mathematics and one accepted science subject (General Science, Biology, Chemistry, Physics, Applied Science, Additional Science); credits in two other distinct subjects; pass in English."
+    },
+    "S3": {
+      "title": "UniKL Entry Requirements for Diploma Programmes (ENTRY REQUIREMENT - DIPLOMA)",
+      "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+      "access": "Official public PDF; the project's local copy is byte-identical (SHA-256 verified). Pages 20-23, 'Malaysian Nursing Board Standard Criteria - Diploma'.",
+      "supports": "Diploma in Nursing (Diploma Kejururawatan) requirements for UniKL RCMP ONLY. MESTECH Nursing is not listed anywhere in this document. Used here for comparison, not as a T101 source."
+    },
+    "S4": {
+      "title": "UniKL programme page: Diploma in Nursing",
+      "url": "https://www.unikl.edu.my/programme/diploma-in-nursing/",
+      "access": "Official public page, read 2026-12-01.",
+      "supports": "States 'Students in this programme are taught at UniKL RCMP in Ipoh'; 3 years; intakes January and July. Describes the RCMP programme (D05), not T101; must not be used for T101 descriptions, link or resources."
+    },
+    "S5": {
+      "title": "UniKL MESTECH 'Apply For Our Programs' page",
+      "url": "https://mestech.unikl.edu.my/home/apply/",
+      "access": "Official public page, read 2026-12-01 (footer dated 2022; may be outdated).",
+      "supports": "Lists MESTECH diplomas (Medical Laboratory Technology, Environmental Health, Medical and Health Sciences, Executive Diploma in Sports Science); no nursing programme."
+    },
+    "S6": {
+      "title": "Approved 2027 catalogue manifest",
+      "path": "backend/data/catalogue/unikl_catalogue_2027_manifest.json",
+      "supports": "T101 identity and program_id."
+    }
+  },
+  "catalogue_metadata": {
+    "programme_code": {"value": "T101", "status": "approved", "sources": ["S1", "S6"]},
+    "institute": {"value": "MESTECH", "status": "approved", "sources": ["S1", "S6"]},
+    "application_intakes": {
+      "value": ["2027-02", "2027-07"],
+      "status": "owner_reported",
+      "sources": ["S1"],
+      "note": "February 2027 and July 2027 per S1. Identifier format YYYY-MM is an editorial proposal (Phase A treats intake identifiers as opaque tokens). Discrepancy: the S2 poster is described as a January 2027 poster; confirm whether the first intake is January or February 2027."
+    },
+    "source_document": {"value": "UniKL List of Programmes Offered for Year 2027", "status": "approved", "sources": ["S1"]},
+    "source_as_at": {"value": "2026-11-26", "status": "approved", "sources": ["S1"]}
+  },
+  "programme_fields": {
+    "program_id": {"value": "unikl_mestech_diploma_nursing", "status": "approved", "sources": ["S6"]},
+    "title": {"value": "Diploma in Nursing", "status": "approved", "sources": ["S1", "S6"],
+      "note": "Same title as D05 (UniKL RCMP). Interfaces must show the institute next to the title."},
+    "level": {"value": "Diploma", "status": "approved", "sources": ["S1", "S6"]},
+    "campuses": {"value": "UniKL MESTECH", "status": "derived", "sources": ["S1"],
+      "note": "Existing convention: campuses = 'UniKL <institute>'."},
+    "major_category": {"value": "Health & Medical Sciences", "status": "editorial_proposal",
+      "note": "Matches every existing RCMP and MESTECH health record. Not an official UniKL classification."},
+    "pathway_category": {"value": "Health & Medical Sciences", "status": "editorial_proposal",
+      "note": "Matches every existing RCMP and MESTECH health record. Not an official UniKL classification."},
+    "specialisation": {"value": "Allied & Health", "status": "editorial_proposal",
+      "note": "Matches every existing RCMP and MESTECH health record. Not an official UniKL classification."},
+    "min_spm_credits": {"value": 5, "status": "owner_reported", "sources": ["S2"],
+      "note": "Five credits. Consistent with the Nursing Board criteria in S3 (RCMP)."},
+    "min_math_grade": {"value": "C", "status": "owner_reported", "sources": ["S2"],
+      "note": "Credit in Mathematics. Whether Additional Mathematics may substitute is UNRESOLVED (S2 does not state it; S3 accepts 'Mathematics (Elementary or Additional or Modern)' for RCMP only). Until resolved, the requirement text must not contain the phrase 'Mathematics or Additional Mathematics', because the legacy engine treats that literal phrase as permission to substitute."},
+    "min_bm_grade": {"value": "C", "status": "owner_reported", "sources": ["S2"],
+      "note": "Credit in Bahasa Melayu (stricter than the pass recorded for D05 in the current catalogue)."},
+    "min_bi_grade": {"value": "E", "status": "owner_reported", "sources": ["S2"],
+      "note": "Pass in English."},
+    "requires_science": {"value": true, "status": "owner_reported", "sources": ["S2"],
+      "note": "Credit in one accepted science subject. The legacy engine requires a credit (C) when min_math_grade is not B, which matches, but its subject matching is broader than the S2 list (see eligibility_review)."},
+    "min_requirements_text": {
+      "value": null,
+      "status": "unresolved",
+      "sources": ["S2"],
+      "proposed_text_for_review": "Pass in SPM or its equivalent with at least five (5) credits, including a credit in Bahasa Melayu, a credit in Mathematics, a credit in one (1) science subject (General Science, Biology, Chemistry, Physics, Applied Science or Additional Science) and credits in two (2) other subjects, and a pass in English.",
+      "note": "Proposed wording assembled from the owner's summary of S2; needs the official MESTECH wording. Must not be copied from D05 or S3/S4. Add medical-fitness and other conditions only if an official MESTECH source states them."
+    },
+    "short_description": {"value": null, "status": "unresolved",
+      "note": "No MESTECH-specific official description found. The S4 page describes the RCMP programme and must not be copied."},
+    "knowledge_context": {"value": null, "status": "unresolved",
+      "note": "No MESTECH-specific curriculum or academic-focus source found."},
+    "link": {"value": null, "status": "unresolved",
+      "note": "No official MESTECH Nursing page found. Do not use https://www.unikl.edu.my/programme/diploma-in-nursing/ (states it is taught at UniKL RCMP in Ipoh) or any constructed URL."},
+    "alternative_pathway_ids": {"value": null, "status": "unresolved",
+      "editorial_suggestion": ["unikl_mestech_diploma_medical_health_sciences", "unikl_mestech_diploma_medical_lab_tech", "unikl_rcmp_diploma_nursing"],
+      "note": "Owner decision. The suggestion uses existing active IDs only; it may also be left empty."},
+    "preparatory_guideline": {"value": null, "status": "unresolved",
+      "note": "Owner decision; may be an empty list. D05's resources must not be copied."}
+  },
+  "eligibility_review": {
+    "confirmed_spm_requirements_owner_reported_S2": [
+      "At least five (5) SPM credits",
+      "Credit in Bahasa Melayu",
+      "Credit in Mathematics",
+      "Credit in one accepted science subject: General Science, Biology, Chemistry, Physics, Applied Science, Additional Science",
+      "Credits in two (2) other, distinct subjects",
+      "Pass in English"
+    ],
+    "alternatives_needing_clarification": [
+      "Additional Mathematics in place of Mathematics: not stated in S2; S3 (RCMP Nursing Board criteria) accepts 'Mathematics (Elementary or Additional or Modern)'. Unresolved.",
+      "Additional Science: listed in S2; not in the S3 list ('Science/Biology/Chemistry/Physics/Applied Science'). Accept per S2 only after owner confirmation.",
+      "'General Science' (S2) versus 'Science' (S3): presumed the same SPM subject; confirm.",
+      "Whether a credit in English counts towards the two other credits: not stated in S2.",
+      "First intake month: January (S2 poster title) versus February 2027 (S1)."
+    ],
+    "medical_and_other_conditions": [
+      "No MESTECH-specific medical or non-academic condition was available to this review; the owner's summary of S2 mentions none.",
+      "S3 (RCMP Nursing Board criteria) requires: medically fit, certified by a registered medical practitioner within one month of the start of the programme; disqualification for serious physical or mental illness or serious communicable disease; no physical disability or impaired senses that hinder nursing dexterity. Whether MESTECH applies the same conditions is UNRESOLVED.",
+      "S3 also lists an alternative route for registered assistant or community nurses (SPM pass, certificate, MNB registration, current APC, three years' clinical experience); not reported for MESTECH."
+    ],
+    "not_safely_represented_by_the_legacy_schema": [
+      "Closed list of accepted science subjects: the legacy engine accepts any science or technical subject (keywords FIZIK, KIMIA, BIOLOGI, SAINS, KEJURUTERAAN, plus SAINS KOMPUTER and engineering studies), so it over-accepts for T101 (for example Sains Sukan, Sains Komputer, engineering subjects) and does not recognise the English name 'Additional Science'.",
+      "'Two other distinct subjects': the legacy engine counts total credits only and counts duplicate entries (known M4-3B finding), so distinctness is not enforced.",
+      "Mathematics versus Additional Mathematics: controlled only by the literal phrase in min_requirements_text; no field expresses it.",
+      "Medical fitness and other non-academic conditions: no field; text only, never evaluated.",
+      "Alternative non-SPM routes (certificates, professional registration, experience): not representable."
+    ]
+  },
+  "open_questions_for_owner": [
+    "Is Additional Mathematics accepted in place of Mathematics for T101?",
+    "Is Additional Science accepted as the science credit (S2) despite its absence from the S3 list?",
+    "First intake: January or February 2027?",
+    "Official MESTECH programme URL, description, duration and academic focus.",
+    "MESTECH-specific medical-fitness or other admission conditions.",
+    "Approve or replace the editorial categories and alternative pathways; supply or waive preparatory resources."
+  ],
+  "related_existing_data_issue": "D05 (unikl_rcmp_diploma_nursing) currently stores the MQA Medical and Health Science text (pass in Bahasa Melayu; min_bm_grade E). S3's Nursing Board section for UniKL RCMP Diploma in Nursing requires a credit in Bahasa Melayu, accepts Additional or Modern Mathematics and adds health-status conditions. Not changed here; for a separate, approved data review."
+}
