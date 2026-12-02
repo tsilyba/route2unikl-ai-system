@@ -43,7 +43,7 @@ Nothing in this audit changed programme data, application code, tests, Firestore
 | P17, P18 | `…/diploma-of-electrical-and-electronics-engineering-technology/` (B02), `…/diploma-in-networking-technology/` (A07) | — | 1 Dec 2026 | Search-result summaries only (supporting, not decisive) |
 | G1 | `https://www.unikl.edu.my/apply/foundation/`, `https://www.unikl.edu.my/apply/diploma/` | — | 1 Dec 2026 | Official; **no entry-requirement text** (programme lists only) |
 | G2 | `https://admission.unikl.edu.my/online/docs/Entry_Diploma.pdf`, `…/Entry_Foundation.pdf` | — | 1 Dec 2026 | **HTTP 404**; unavailable (titles seen in search: "ENTRY REQUIREMENT AND EQUIVALENCY FOR … PROGRAMME Notes: i)") |
-| PT | MESTECH Diploma in Nursing poster, January 2027 | 2027 | Owner-reported | Not seen by this audit; T101 only |
+| PT | UniKL MESTECH Diploma in Nursing poster, January 2027 intake, "(N/0913/4/0085) (09/31) (MQA/PA19087)"; poster identifier DU011(W) (meaning unconfirmed) | 2027 | Owner-supplied; inspected 2 Dec 2026 (attached copy, JPEG 1080 × 1920, 221,523 bytes, SHA-256 `85dea05323d5a72ea903a58924822eac8e7581f0adf1b2ebf0ac27cbd348f34f`; may be re-encoded) | Owner-supplied promotional source; T101 only (T101 remains the application code from L27) |
 | DOCX | `scripts/entry_requirements.docx` (origin of the stored requirement text) | Unknown | — | **Not an official source** |
 
 ## 3. Current eligibility schema and engine
@@ -274,8 +274,9 @@ match the manifest; T101 and D05 registration dates are 2 Jan 2027 and 3 Jul 202
 "July"). T101's academic requirements come from the **owner-supplied MESTECH January 2027 poster** (five credits; BM
 credit; Mathematics credit; one accepted Science credit from General Science, Biology, Chemistry, Physics, Applied
 Science or Additional Science; two other distinct credits; English pass; subject to the Nursing Board Malaysia and
-relevant authorities). The poster image is not in the local workspace and was not inspected here; the public post's
-caption was read and its images could not be read online. Owner-approved additions, kept separate: Additional
+relevant authorities); the poster states "SPM / SVM / equivalent qualifications" (SVM and equivalents are other
+routes, not evaluated). The poster was inspected on 2 Dec 2026 from a copy attached by the owner (source register,
+PT); the public post's caption was also read. Owner-approved additions, kept separate: Additional
 Mathematics substitution, RCMP-equivalent medical screening, and the general Sejarah pass (D2).
 
 **Subject decisions for the science lists above (owner, 2 Dec 2026; design section 0 and 7.4).** "Science" is an
@@ -300,7 +301,7 @@ from SPM 2021 onwards is evaluated; other qualifications are programme informati
   same for A01; stored credits match; English pass NM.
 - **R05, Q02** — SD Business Studies "Possesses Sijil Pelajaran Malaysia (SPM) with at least credit in THREE subjects";
   stored credits match; English pass NM.
-- **T101** — L27 identity and intakes; PT requirements (owner-reported); no official requirement source; not in SD.
+- **T101** — L27 identity and intakes; PT requirements (owner-supplied poster, inspected 2 Dec 2026); no other official requirement source; not in SD.
 
 ## 9. Conclusion
 

@@ -1,0 +1,1814 @@
+{
+  "description": "SCHEMA VALIDATION FIXTURE - not an approved runtime programme record; not imported into Firestore. Rules transcribed from the cited sources where stated; anything else is labelled illustrative.",
+  "schema_version": 1,
+  "fixtures": [
+    {
+      "fixture_id": "A01-MIN-CREDITS",
+      "programme_codes": [
+        "A01"
+      ],
+      "pattern": "Minimum credit count",
+      "expected_rule_state": "RULES_PROVISIONAL",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "intakes": [
+            "2027-JUL"
+          ],
+          "notes": "Offered for the July 2027 intake (L27); requirements not confirmed for 2027."
+        },
+        "sources": [
+          {
+            "id": "SD",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved 2024-edition working academic baseline; no intake year stated."
+          }
+        ],
+        "pathways": [
+          {
+            "id": "A01-SPM",
+            "label": "Pass SPM with a minimum of three credits in any subject",
+            "min_credits": 3,
+            "requirements": [],
+            "conditions": [],
+            "source_ids": [
+              "SD"
+            ]
+          }
+        ],
+        "other_routes": [
+          {
+            "id": "A01-CERT",
+            "qualification": "CERTIFICATE",
+            "text": "Pass Certificate MQF level 3 with a minimum CGPA 2.00 or equivalent",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "A01-STPM",
+            "qualification": "STPM",
+            "text": "Pass STPM or equivalent with a minimum Grade C (CGPA 2.00) in any subject",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "A01-STAM",
+            "qualification": "STAM",
+            "text": "Pass STAM (Grade Maqbul) or equivalent",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "A01-SVM",
+            "qualification": "SVM",
+            "text": "Pass SVM (recognised as equivalent to three SPM credits under the stated conditions)",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "A01-SKM",
+            "qualification": "SKM",
+            "text": "Pass SKM (MQF Level 3) with a fully accredited programme",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "A01-APEL",
+            "qualification": "APEL",
+            "text": "APEL A as prescribed by MQA",
+            "source_ids": [
+              "SD"
+            ]
+          }
+        ]
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "B50-FIVE-CREDITS",
+      "programme_codes": [
+        "B50"
+      ],
+      "pattern": "Five-credit Foundation requirement",
+      "expected_rule_state": "RULES_PROVISIONAL",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "P2",
+            "kind": "official",
+            "title": "UniKL programme page foundation-in-arts",
+            "url": "https://www.unikl.edu.my/programme/foundation-in-arts/",
+            "accessed": "2026-12-01"
+          }
+        ],
+        "pathways": [
+          {
+            "id": "B50-SPM",
+            "label": "A pass in SPM with at least grade C in five subjects",
+            "min_credits": 5,
+            "requirements": [],
+            "conditions": [],
+            "source_ids": [
+              "P2"
+            ],
+            "interpretation_ids": [
+              "OWNER-D5"
+            ]
+          }
+        ],
+        "interpretations": [
+          {
+            "id": "OWNER-D5",
+            "decision": "D5",
+            "approved_by": "project_owner",
+            "approved_on": "2026-12-02",
+            "text": "B50's official programme page is the programme-specific evidence (SF omits Foundation in Arts)."
+          }
+        ]
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "A511-TWO-SCIENCES",
+      "programme_codes": [
+        "A511"
+      ],
+      "pattern": "Two accepted science credits",
+      "expected_rule_state": "RULES_INCOMPLETE",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "incomplete",
+          "notes": "Which subjects count as 'science subject' is not defined by SF."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "SF",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - FOUNDATION (Entry-Requirements-for-Foundation-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Foundation-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved working academic baseline; no intake year stated."
+          }
+        ],
+        "pathways": [
+          {
+            "id": "A511-SPM",
+            "label": "At least five credits including Mathematics and two science subjects; pass in Bahasa Melayu and English",
+            "min_credits": 5,
+            "source_ids": [
+              "SF"
+            ],
+            "conditions": [],
+            "notes": "Bahasa Melayu pass: covered by the shared general policy.",
+            "requirements": [
+              {
+                "id": "A511-MATH",
+                "subjects": [
+                  "MATEMATIK"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics credit"
+              },
+              {
+                "id": "A511-SCIENCE",
+                "subjects": [
+                  "FIZIK",
+                  "KIMIA",
+                  "BIOLOGI",
+                  "SAINS_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Two science credits (ILLUSTRATIVE accepted list)"
+              },
+              {
+                "id": "A511-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ]
+          }
+        ],
+        "unresolved": [
+          {
+            "id": "A511-SCIENCE-LIST",
+            "kind": "undefined_subject_group",
+            "refers_to": [
+              "A511-SCIENCE"
+            ],
+            "text": "SF does not list the accepted science subjects; the listed IDs are illustrative until approved."
+          }
+        ]
+      },
+      "label": "ILLUSTRATIVE SCHEMA FIXTURE"
+    },
+    {
+      "fixture_id": "D50-D51-MEDICAL",
+      "programme_codes": [
+        "D50",
+        "D51"
+      ],
+      "pattern": "Mathematics or Additional Mathematics, Physics, Chemistry and Biology at B; five subjects at B; BM and English credits",
+      "expected_rule_state": "RULES_PROVISIONAL",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "P1",
+            "kind": "official",
+            "title": "UniKL programme page foundation-in-medical-sciences",
+            "url": "https://www.unikl.edu.my/programme/foundation-in-medical-sciences/",
+            "accessed": "2026-12-01"
+          },
+          {
+            "id": "SF",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - FOUNDATION (Entry-Requirements-for-Foundation-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Foundation-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved working academic baseline; no intake year stated."
+          }
+        ],
+        "pathways": [
+          {
+            "id": "D50-SPM",
+            "label": "Grade B in Mathematics or Additional Mathematics, Physics, Chemistry, Biology and one other subject; credits in Bahasa Melayu and English",
+            "min_at_grade": [
+              {
+                "min_grade": "B",
+                "count": 5
+              }
+            ],
+            "source_ids": [
+              "P1"
+            ],
+            "conditions": [],
+            "requirements": [
+              {
+                "id": "MED-MATH",
+                "subjects": [
+                  "MATEMATIK",
+                  "MATEMATIK_TAMBAHAN"
+                ],
+                "min_grade": "B",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics or Additional Mathematics at B",
+                "substitutions": [
+                  {
+                    "subject_id": "MATEMATIK_TAMBAHAN",
+                    "replaces": "MATEMATIK",
+                    "source_ids": [
+                      "P1"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "MED-PHYSICS",
+                "subjects": [
+                  "FIZIK"
+                ],
+                "min_grade": "B",
+                "count": 1,
+                "exclusive": true
+              },
+              {
+                "id": "MED-CHEMISTRY",
+                "subjects": [
+                  "KIMIA"
+                ],
+                "min_grade": "B",
+                "count": 1,
+                "exclusive": true
+              },
+              {
+                "id": "MED-BIOLOGY",
+                "subjects": [
+                  "BIOLOGI"
+                ],
+                "min_grade": "B",
+                "count": 1,
+                "exclusive": true
+              },
+              {
+                "id": "MED-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "B",
+                "count": 1,
+                "exclusive": true,
+                "label": "One other subject at B"
+              },
+              {
+                "id": "MED-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": false,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "MED-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": false,
+                "label": "English credit"
+              }
+            ]
+          }
+        ],
+        "other_routes": [
+          {
+            "id": "MED-EQUIVALENT",
+            "qualification": "OTHER",
+            "text": "Other equivalent qualification (credit in Bahasa Melayu and English)",
+            "source_ids": [
+              "P1"
+            ]
+          },
+          {
+            "id": "MED-STPM",
+            "qualification": "STPM",
+            "text": "Pass STPM or equivalent with credits in five subjects at SPM level",
+            "source_ids": [
+              "SF"
+            ]
+          },
+          {
+            "id": "MED-A-LEVEL",
+            "qualification": "A_LEVEL",
+            "text": "Pass A level or equivalent with credits in five subjects at O level",
+            "source_ids": [
+              "SF"
+            ]
+          }
+        ],
+        "notes": "D50 (MBBS) and D51 (Bachelor of Pharmacy) keep separate records with identical academic rules (D6); foundation eligibility never guarantees admission to the degree."
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "D01-COMPULSORY",
+      "programme_codes": [
+        "D01"
+      ],
+      "pattern": "Specific compulsory subjects and five total credits",
+      "expected_rule_state": "RULES_PROVISIONAL",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "SD",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved 2024-edition working academic baseline; no intake year stated."
+          },
+          {
+            "id": "P9",
+            "kind": "official",
+            "title": "UniKL programme page diploma-in-pharmacy",
+            "url": "https://www.unikl.edu.my/programme/diploma-in-pharmacy/",
+            "accessed": "2026-12-01"
+          }
+        ],
+        "pathways": [
+          {
+            "id": "D01-SPM",
+            "label": "Five credits: Bahasa Malaysia, English, Mathematics, one science subject and one other subject",
+            "min_credits": 5,
+            "source_ids": [
+              "SD"
+            ],
+            "interpretation_ids": [
+              "OWNER-D11"
+            ],
+            "conditions": [],
+            "notes": "'Priority Chemistry' is a selection preference, not an eligibility rule.",
+            "requirements": [
+              {
+                "id": "D01-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true
+              },
+              {
+                "id": "D01-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true
+              },
+              {
+                "id": "D01-MATH",
+                "subjects": [
+                  "MATEMATIK"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true
+              },
+              {
+                "id": "D01-SCIENCE",
+                "subjects": [
+                  "BIOLOGI",
+                  "FIZIK",
+                  "KIMIA"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "One science subject",
+                "published_references": [
+                  {
+                    "text": "General Science",
+                    "status": "unmapped",
+                    "candidate_subject_ids": [
+                      "SAINS"
+                    ],
+                    "note": "Pending alias of Sains (1511); equivalence not approved by the owner."
+                  },
+                  {
+                    "text": "Applied Science",
+                    "status": "historical",
+                    "historical_subject_id": "APPLIED_SCIENCE_HISTORICAL"
+                  }
+                ]
+              },
+              {
+                "id": "D01-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Any other one subject"
+              }
+            ]
+          }
+        ],
+        "interpretations": [
+          {
+            "id": "OWNER-D11",
+            "decision": "D11",
+            "approved_by": "project_owner",
+            "approved_on": "2026-12-02",
+            "text": "The detailed entry-requirement PDFs take precedence, supplemented by programme sources; incompatible pathways are never silently combined."
+          }
+        ]
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "D06-T05-HEALTH",
+      "programme_codes": [
+        "D06",
+        "T05"
+      ],
+      "pattern": "Restricted science subject group",
+      "expected_rule_state": "RULES_PROVISIONAL",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "SD",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved 2024-edition working academic baseline; no intake year stated."
+          }
+        ],
+        "pathways": [
+          {
+            "id": "HEALTH-SPM",
+            "label": "Pass in Bahasa Malaysia and English; five credits: Mathematics, one science subject and three other subjects including Bahasa Malaysia and/or English",
+            "min_credits": 5,
+            "source_ids": [
+              "SD"
+            ],
+            "interpretation_ids": [
+              "OWNER-D10"
+            ],
+            "conditions": [],
+            "requirements": [
+              {
+                "id": "HEALTH-ENGLISH-PASS",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              },
+              {
+                "id": "HEALTH-MATH",
+                "subjects": [
+                  "MATEMATIK"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics credit"
+              },
+              {
+                "id": "HEALTH-SCIENCE",
+                "subjects": [
+                  "BIOLOGI",
+                  "FIZIK",
+                  "KIMIA"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "One science credit",
+                "published_references": [
+                  {
+                    "text": "General Science",
+                    "status": "unmapped",
+                    "candidate_subject_ids": [
+                      "SAINS"
+                    ],
+                    "note": "Pending alias of Sains (1511); equivalence not approved by the owner."
+                  },
+                  {
+                    "text": "Applied Science",
+                    "status": "historical",
+                    "historical_subject_id": "APPLIED_SCIENCE_HISTORICAL"
+                  }
+                ]
+              },
+              {
+                "id": "HEALTH-LANGUAGE",
+                "subjects": [
+                  "BAHASA_MELAYU",
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "interpretation_ids": [
+                  "OWNER-D10"
+                ],
+                "label": "Bahasa Malaysia and/or English credit"
+              },
+              {
+                "id": "HEALTH-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Two other credits"
+              }
+            ]
+          }
+        ],
+        "interpretations": [
+          {
+            "id": "OWNER-D10",
+            "decision": "D10",
+            "approved_by": "project_owner",
+            "approved_on": "2026-12-02",
+            "text": "'Any other three subjects including Bahasa Malaysia and/or English': both pass, at least one a credit, five distinct credit subjects."
+          }
+        ]
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "T07-SCIENCE-ALTERNATIVES",
+      "programme_codes": [
+        "T07"
+      ],
+      "pattern": "Biology or Chemistry credit, OR Physics credit with a Biology pass, OR Science/General Science/Applied Science",
+      "expected_rule_state": "RULES_PROVISIONAL",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "SD",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved 2024-edition working academic baseline; no intake year stated."
+          },
+          {
+            "id": "P12",
+            "kind": "official",
+            "title": "UniKL programme page diploma-in-medical-and-health-sciences",
+            "url": "https://www.unikl.edu.my/programme/diploma-in-medical-and-health-sciences/",
+            "accessed": "2026-12-01"
+          }
+        ],
+        "pathways": [
+          {
+            "id": "T07-SPM",
+            "label": "Five credits: Bahasa Melayu, a science subject, Mathematics or Additional Mathematics, two other subjects; pass in English",
+            "min_credits": 5,
+            "source_ids": [
+              "SD"
+            ],
+            "interpretation_ids": [
+              "OWNER-D11"
+            ],
+            "requirements": [
+              {
+                "id": "T07-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "T07-SCIENCE",
+                "label": "Science subjects",
+                "any_of": [
+                  [
+                    {
+                      "id": "T07-BIO-CHEM",
+                      "subjects": [
+                        "BIOLOGI",
+                        "KIMIA"
+                      ],
+                      "min_grade": "C",
+                      "count": 1,
+                      "exclusive": true,
+                      "label": "Biology or Chemistry credit"
+                    }
+                  ],
+                  [
+                    {
+                      "id": "T07-PHYSICS",
+                      "subjects": [
+                        "FIZIK"
+                      ],
+                      "min_grade": "C",
+                      "count": 1,
+                      "exclusive": true,
+                      "label": "Physics credit"
+                    },
+                    {
+                      "id": "T07-BIOLOGY-PASS",
+                      "subjects": [
+                        "BIOLOGI"
+                      ],
+                      "min_grade": "E",
+                      "count": 1,
+                      "exclusive": false,
+                      "label": "Pass in Biology"
+                    }
+                  ],
+                  [
+                    {
+                      "id": "T07-GENERAL",
+                      "subjects": [
+                        "SAINS"
+                      ],
+                      "min_grade": "C",
+                      "count": 1,
+                      "exclusive": true,
+                      "label": "Science/General Science/Applied Science credit",
+                      "published_references": [
+                        {
+                          "text": "General Science",
+                          "status": "unmapped",
+                          "note": "Pending alias of Sains (1511), which this group already lists as Science."
+                        },
+                        {
+                          "text": "Applied Science",
+                          "status": "historical",
+                          "historical_subject_id": "APPLIED_SCIENCE_HISTORICAL"
+                        }
+                      ]
+                    }
+                  ]
+                ]
+              },
+              {
+                "id": "T07-MATH",
+                "subjects": [
+                  "MATEMATIK",
+                  "MATEMATIK_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics or Additional Mathematics credit",
+                "substitutions": [
+                  {
+                    "subject_id": "MATEMATIK_TAMBAHAN",
+                    "replaces": "MATEMATIK",
+                    "source_ids": [
+                      "SD",
+                      "P12"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "T07-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Two credits from any other subjects"
+              },
+              {
+                "id": "T07-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ],
+            "conditions": [
+              {
+                "id": "T07-MEDICAL",
+                "kind": "medical",
+                "source_ids": [
+                  "SD"
+                ],
+                "text": "Must be certified medically fit by a registered medical practitioner recognised by the institution (confirmed separately; not assessed by Route2UniKL)."
+              }
+            ]
+          }
+        ],
+        "interpretations": [
+          {
+            "id": "OWNER-D11",
+            "decision": "D11",
+            "approved_by": "project_owner",
+            "approved_on": "2026-12-02",
+            "text": "The detailed entry-requirement PDFs take precedence, supplemented by programme sources; incompatible pathways are never silently combined."
+          }
+        ],
+        "other_routes": [
+          {
+            "id": "T07-CERT",
+            "qualification": "CERTIFICATE",
+            "text": "Certificate in a health-related field recognised by the MAB with three SPM credits",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "T07-STPM",
+            "qualification": "STPM",
+            "text": "Pass STPM with the stated SPM credits",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "T07-MATRIC",
+            "qualification": "MATRICULATION",
+            "text": "Pass matriculation (CGPA 2.0) with the stated SPM credits",
+            "source_ids": [
+              "SD"
+            ]
+          }
+        ]
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "R04-MIMET-COLOUR",
+      "programme_codes": [
+        "R04"
+      ],
+      "pattern": "Five credits with an additional colour-vision condition",
+      "expected_rule_state": "RULES_INCOMPLETE",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "incomplete",
+          "notes": "The accepted technical subjects are not defined."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "SD",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved 2024-edition working academic baseline; no intake year stated."
+          }
+        ],
+        "pathways": [
+          {
+            "id": "R04-SPM",
+            "label": "Pass in English; credit in five subjects: Bahasa Melayu, Mathematics, Science/Pure Science/Technical and two other subjects",
+            "min_credits": 5,
+            "source_ids": [
+              "SD"
+            ],
+            "requirements": [
+              {
+                "id": "R04-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "R04-MATH",
+                "subjects": [
+                  "MATEMATIK"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics credit"
+              },
+              {
+                "id": "R04-SCI-TECH",
+                "subjects": [
+                  "FIZIK",
+                  "KIMIA",
+                  "BIOLOGI",
+                  "SAINS",
+                  "SAINS_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Science / Pure Science / Technical credit (ILLUSTRATIVE list; technical subjects undefined)"
+              },
+              {
+                "id": "R04-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Two other credits"
+              },
+              {
+                "id": "R04-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ],
+            "conditions": [
+              {
+                "id": "R04-COLOUR",
+                "kind": "colour_vision",
+                "source_ids": [
+                  "SD"
+                ],
+                "text": "Must not be colour blind (confirmed by the institution; not assessed by Route2UniKL)."
+              }
+            ]
+          }
+        ],
+        "unresolved": [
+          {
+            "id": "R04-SCI-TECH-LIST",
+            "kind": "undefined_subject_group",
+            "decision": "D8",
+            "refers_to": [
+              "R04-SCI-TECH"
+            ],
+            "text": "SD does not define which technical subjects satisfy 'Science / Pure Science / Technical'."
+          }
+        ],
+        "other_routes": [
+          {
+            "id": "MIMET-STPM",
+            "qualification": "STPM",
+            "text": "Pass STPM or equivalent with credit in mathematics and natural sciences or technical subjects at SPM level",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "MIMET-O-LEVEL",
+            "qualification": "O_LEVEL",
+            "text": "Pass O-Level with credit in mathematics and natural sciences or technical subjects",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "MIMET-SKM",
+            "qualification": "SKM",
+            "text": "Pass SKM (MQF Level 3) with a fully accredited programme",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "MIMET-SVM",
+            "qualification": "SVM",
+            "text": "Pass SVM recognised by the government and approved by the UniKL Senate",
+            "source_ids": [
+              "SD"
+            ]
+          }
+        ]
+      },
+      "label": "ILLUSTRATIVE SCHEMA FIXTURE"
+    },
+    {
+      "fixture_id": "R03-BRIDGING",
+      "programme_codes": [
+        "R03"
+      ],
+      "pattern": "Mathematics pass plus bridging course as a conditional alternative",
+      "expected_rule_state": "RULES_INCOMPLETE",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "incomplete",
+          "notes": "Technical subjects undefined; the bridging route's exact wording is to be transcribed."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "SD",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved 2024-edition working academic baseline; no intake year stated."
+          },
+          {
+            "id": "P14",
+            "kind": "official",
+            "title": "UniKL programme page diploma-of-engineering-technology-in-marine-engineering",
+            "url": "https://www.unikl.edu.my/programme/diploma-of-engineering-technology-in-marine-engineering/",
+            "accessed": "2026-12-01"
+          }
+        ],
+        "pathways": [
+          {
+            "id": "R03-SPM",
+            "label": "Pass in English; credit in five subjects: Bahasa Melayu, Mathematics, Science/Pure Science/Technical and two other subjects",
+            "min_credits": 5,
+            "source_ids": [
+              "SD",
+              "P14"
+            ],
+            "requirements": [
+              {
+                "id": "R03-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "R03-MATH",
+                "subjects": [
+                  "MATEMATIK"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics credit"
+              },
+              {
+                "id": "R03-SCI-TECH",
+                "subjects": [
+                  "FIZIK",
+                  "KIMIA",
+                  "BIOLOGI",
+                  "SAINS",
+                  "SAINS_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Science / Pure Science / Technical credit (ILLUSTRATIVE list; technical subjects undefined)"
+              },
+              {
+                "id": "R03-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Two other credits"
+              },
+              {
+                "id": "R03-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ],
+            "conditions": [
+              {
+                "id": "R03-COLOUR",
+                "kind": "colour_vision",
+                "source_ids": [
+                  "SD"
+                ],
+                "text": "Must not be colour blind (confirmed by the institution; not assessed by Route2UniKL)."
+              }
+            ]
+          },
+          {
+            "id": "R03-BRIDGING",
+            "label": "As R03-SPM, with a pass (not a credit) in Mathematics and a bridging course (ILLUSTRATIVE transcription)",
+            "min_credits": 4,
+            "source_ids": [
+              "P14"
+            ],
+            "requirements": [
+              {
+                "id": "R03B-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "R03B-MATH",
+                "subjects": [
+                  "MATEMATIK"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Mathematics pass"
+              },
+              {
+                "id": "R03B-SCI-TECH",
+                "subjects": [
+                  "FIZIK",
+                  "KIMIA",
+                  "BIOLOGI",
+                  "SAINS",
+                  "SAINS_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Science / Pure Science / Technical credit (ILLUSTRATIVE list; technical subjects undefined)"
+              },
+              {
+                "id": "R03B-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Two other credits"
+              },
+              {
+                "id": "R03B-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ],
+            "bridging": {
+              "text": "Completion of the bridging course stated by the programme page.",
+              "source_ids": [
+                "P14"
+              ]
+            },
+            "conditions": [
+              {
+                "id": "R03B-COLOUR",
+                "kind": "colour_vision",
+                "source_ids": [
+                  "SD"
+                ],
+                "text": "Must not be colour blind (confirmed by the institution; not assessed by Route2UniKL)."
+              }
+            ]
+          }
+        ],
+        "unresolved": [
+          {
+            "id": "R03-SCI-TECH-LIST",
+            "kind": "undefined_subject_group",
+            "decision": "D8",
+            "refers_to": [
+              "R03-SCI-TECH",
+              "R03B-SCI-TECH"
+            ],
+            "text": "SD does not define which technical subjects satisfy 'Science / Pure Science / Technical'."
+          },
+          {
+            "id": "R03-BRIDGING-WORDING",
+            "kind": "missing_information",
+            "refers_to": [
+              "R03-BRIDGING"
+            ],
+            "text": "P14's bridging route (Mathematics pass plus bridging) must be transcribed verbatim before use; the credit count shown is illustrative."
+          }
+        ],
+        "other_routes": [
+          {
+            "id": "MIMET-STPM",
+            "qualification": "STPM",
+            "text": "Pass STPM or equivalent with credit in mathematics and natural sciences or technical subjects at SPM level",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "MIMET-O-LEVEL",
+            "qualification": "O_LEVEL",
+            "text": "Pass O-Level with credit in mathematics and natural sciences or technical subjects",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "MIMET-SKM",
+            "qualification": "SKM",
+            "text": "Pass SKM (MQF Level 3) with a fully accredited programme",
+            "source_ids": [
+              "SD"
+            ]
+          },
+          {
+            "id": "MIMET-SVM",
+            "qualification": "SVM",
+            "text": "Pass SVM recognised by the government and approved by the UniKL Senate",
+            "source_ids": [
+              "SD"
+            ]
+          }
+        ]
+      },
+      "label": "ILLUSTRATIVE SCHEMA FIXTURE"
+    },
+    {
+      "fixture_id": "T101-NURSING",
+      "programme_codes": [
+        "T101"
+      ],
+      "pattern": "Nursing academic requirements, owner-approved Mathematics substitution and medical clearance",
+      "expected_rule_state": "RULES_PROVISIONAL",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "intakes": [
+            "2027-JAN",
+            "2027-JUL"
+          ],
+          "notes": "Poster advertises the January 2027 intake; L27 lists Jan/Feb (registration 2 Jan 2027) and July (3 Jul 2027)."
+        },
+        "sources": [
+          {
+            "id": "PT",
+            "kind": "owner_supplied",
+            "title": "UniKL MESTECH Diploma in Nursing poster, January 2027 intake (N/0913/4/0085) (MQA/PA19087)",
+            "notes": "Inspected copy: 1080x1920 JPEG, 221,523 bytes, SHA-256 85dea05323d5a72ea903a58924822eac8e7581f0adf1b2ebf0ac27cbd348f34f (attachment; may be re-encoded)."
+          },
+          {
+            "id": "L27",
+            "kind": "official",
+            "title": "UniKL List of Programmes Offered for Year 2027 (as at 26 November 2026)",
+            "as_at": "2026-11-26",
+            "notes": "Owner copy; controls availability, codes and titles, not academic requirements."
+          }
+        ],
+        "pathways": [
+          {
+            "id": "T101-SPM",
+            "label": "Five credits including Bahasa Melayu, Mathematics, Science and any two other subjects; a minimum pass in English",
+            "min_credits": 5,
+            "source_ids": [
+              "PT"
+            ],
+            "interpretation_ids": [
+              "OWNER-T101-ADDMATH"
+            ],
+            "requirements": [
+              {
+                "id": "T101-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "T101-MATH",
+                "subjects": [
+                  "MATEMATIK",
+                  "MATEMATIK_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics credit (Additional Mathematics by owner decision)",
+                "substitutions": [
+                  {
+                    "subject_id": "MATEMATIK_TAMBAHAN",
+                    "replaces": "MATEMATIK",
+                    "interpretation_ids": [
+                      "OWNER-T101-ADDMATH"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "T101-SCIENCE",
+                "subjects": [
+                  "BIOLOGI",
+                  "KIMIA",
+                  "FIZIK",
+                  "SAINS_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Science credit",
+                "published_references": [
+                  {
+                    "text": "General Science",
+                    "status": "unmapped",
+                    "candidate_subject_ids": [
+                      "SAINS"
+                    ],
+                    "note": "Pending alias of Sains (1511); equivalence not approved by the owner."
+                  },
+                  {
+                    "text": "Applied Science",
+                    "status": "historical",
+                    "historical_subject_id": "APPLIED_SCIENCE_HISTORICAL"
+                  }
+                ]
+              },
+              {
+                "id": "T101-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Any two other subjects"
+              },
+              {
+                "id": "T101-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ],
+            "conditions": [
+              {
+                "id": "T101-MEDICAL",
+                "kind": "medical",
+                "interpretation_ids": [
+                  "OWNER-T101-MEDICAL"
+                ],
+                "text": "Medical screening equivalent to RCMP Nursing, confirmed by the institution; no medical information is collected or inferred."
+              },
+              {
+                "id": "T101-NURSING-BOARD",
+                "kind": "regulatory",
+                "source_ids": [
+                  "PT"
+                ],
+                "text": "Subject to the latest requirements set by the Nursing Board Malaysia and relevant authorities."
+              }
+            ]
+          }
+        ],
+        "interpretations": [
+          {
+            "id": "OWNER-T101-ADDMATH",
+            "decision": "T101",
+            "approved_by": "project_owner",
+            "approved_on": "2026-12-02",
+            "text": "Additional Mathematics may substitute for Mathematics (owner addition; the poster lists Mathematics only)."
+          },
+          {
+            "id": "OWNER-T101-MEDICAL",
+            "decision": "T101",
+            "approved_by": "project_owner",
+            "approved_on": "2026-12-02",
+            "text": "Medical screening equivalent to RCMP Nursing (owner addition)."
+          }
+        ],
+        "other_routes": [
+          {
+            "id": "T101-SVM",
+            "qualification": "SVM",
+            "text": "SVM (stated on the poster; not evaluated)",
+            "source_ids": [
+              "PT"
+            ]
+          },
+          {
+            "id": "T101-EQUIVALENT",
+            "qualification": "OTHER",
+            "text": "Equivalent qualifications (stated on the poster; not evaluated)",
+            "source_ids": [
+              "PT"
+            ]
+          }
+        ],
+        "notes": "T101 stays NOT FOR IMPORT; the separate draft file is unchanged. Sejarah pass: shared general policy (D2)."
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "D05-NURSING",
+      "programme_codes": [
+        "D05"
+      ],
+      "pattern": "Nursing academic requirements, source-stated Mathematics substitution and health status",
+      "expected_rule_state": "RULES_PROVISIONAL",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "SD",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved 2024-edition working academic baseline; no intake year stated."
+          },
+          {
+            "id": "P16",
+            "kind": "official",
+            "title": "UniKL programme page diploma-in-nursing",
+            "url": "https://www.unikl.edu.my/programme/diploma-in-nursing/",
+            "accessed": "2026-12-01"
+          }
+        ],
+        "pathways": [
+          {
+            "id": "D05-SPM",
+            "label": "Five credits: Bahasa Melayu, Mathematics (Elementary, Additional or Modern), one science subject, two other subjects; pass in English",
+            "min_credits": 5,
+            "source_ids": [
+              "SD"
+            ],
+            "interpretation_ids": [
+              "OWNER-D11"
+            ],
+            "requirements": [
+              {
+                "id": "D05-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "D05-MATH",
+                "subjects": [
+                  "MATEMATIK",
+                  "MATEMATIK_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics (Elementary or Additional or Modern) credit",
+                "substitutions": [
+                  {
+                    "subject_id": "MATEMATIK_TAMBAHAN",
+                    "replaces": "MATEMATIK",
+                    "source_ids": [
+                      "SD"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "D05-SCIENCE",
+                "subjects": [
+                  "SAINS",
+                  "BIOLOGI",
+                  "KIMIA",
+                  "FIZIK"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Science/Biology/Chemistry/Physics/Applied Science credit",
+                "published_references": [
+                  {
+                    "text": "Applied Science",
+                    "status": "historical",
+                    "historical_subject_id": "APPLIED_SCIENCE_HISTORICAL"
+                  }
+                ]
+              },
+              {
+                "id": "D05-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Credit in two other subjects"
+              },
+              {
+                "id": "D05-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ],
+            "conditions": [
+              {
+                "id": "D05-HEALTH",
+                "kind": "medical",
+                "source_ids": [
+                  "SD"
+                ],
+                "text": "Certified medically fit within one month of commencement; conditions stated by SD (confirmed by the institution; not assessed by Route2UniKL)."
+              }
+            ]
+          }
+        ],
+        "interpretations": [
+          {
+            "id": "OWNER-D11",
+            "decision": "D11",
+            "approved_by": "project_owner",
+            "approved_on": "2026-12-02",
+            "text": "The detailed entry-requirement PDFs take precedence, supplemented by programme sources; incompatible pathways are never silently combined."
+          }
+        ],
+        "other_routes": [
+          {
+            "id": "D05-NURSE-CERT",
+            "qualification": "CERTIFICATE",
+            "text": "Pass SPM with an Assistant Nurse or Community Nurse Certificate, MNB registration, APC and three years' clinical experience",
+            "source_ids": [
+              "SD"
+            ]
+          }
+        ]
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "U50-UNRESOLVED",
+      "programme_codes": [
+        "U50"
+      ],
+      "pattern": "Explicitly unresolved requirements",
+      "expected_rule_state": "RULES_INCOMPLETE",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "general_policy": {
+          "id": "DIRECT_SPM_GENERAL",
+          "version": 1
+        },
+        "verification": {
+          "status": "incomplete",
+          "notes": "Field-specific additional credits are mentioned but not defined."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "P6",
+            "kind": "official",
+            "title": "UniKL programme page foundation-in-science-and-technology",
+            "url": "https://www.unikl.edu.my/programme/foundation-in-science-and-technology/",
+            "accessed": "2026-12-01"
+          },
+          {
+            "id": "SF",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - FOUNDATION (Entry-Requirements-for-Foundation-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Foundation-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved working academic baseline; no intake year stated."
+          }
+        ],
+        "pathways": [
+          {
+            "id": "U50-SPM",
+            "label": "Pass SPM with at least credits in five subjects",
+            "min_credits": 5,
+            "requirements": [],
+            "conditions": [],
+            "source_ids": [
+              "P6",
+              "SF"
+            ]
+          }
+        ],
+        "unresolved": [
+          {
+            "id": "U50-FIELD-CREDITS",
+            "kind": "missing_information",
+            "decision": "D4",
+            "text": "SF says specialised foundations may require additional subject credits 'subject to the needs of the field'; none are defined for U50."
+          }
+        ]
+      },
+      "label": "SCHEMA FIXTURE (transcribed; provisional)"
+    },
+    {
+      "fixture_id": "NON-SPM-ONLY",
+      "programme_codes": [],
+      "pattern": "Unsupported non-SPM pathway",
+      "expected_rule_state": "RULES_NO_SPM_PATHWAY",
+      "eligibility": {
+        "schema_version": 1,
+        "revision": 1,
+        "scope": {
+          "qualification": "SPM",
+          "from_exam_year": 2021
+        },
+        "verification": {
+          "status": "provisional",
+          "notes": "Published requirements (working baseline); not confirmed for 2027."
+        },
+        "applicability": {
+          "status": "unconfirmed",
+          "notes": "No source states the 2027 intake applicability of these requirements."
+        },
+        "sources": [
+          {
+            "id": "SD",
+            "kind": "official",
+            "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+            "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+            "accessed": "2026-12-01",
+            "notes": "Approved 2024-edition working academic baseline; no intake year stated."
+          }
+        ],
+        "pathways": [],
+        "other_routes": [
+          {
+            "id": "MIDWIFERY-NURSE",
+            "qualification": "DIPLOMA",
+            "text": "Diploma in Nursing recognised by the MNB, MNB registration, current APC and two years' clinical experience",
+            "source_ids": [
+              "SD"
+            ]
+          }
+        ],
+        "notes": "ILLUSTRATIVE: modelled on SD's Advance Diploma in Midwifery (not a Route2UniKL programme). No SPM pathway exists, so a student is told the programme is entered through other qualifications, never that they are academically ineligible."
+      },
+      "label": "ILLUSTRATIVE SCHEMA FIXTURE"
+    }
+  ]
+}

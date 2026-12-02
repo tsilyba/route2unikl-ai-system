@@ -1,0 +1,31 @@
+{
+  "policy_id": "DIRECT_SPM_GENERAL",
+  "policy_version": 1,
+  "qualification": "SPM",
+  "from_exam_year": 2021,
+  "status": "owner_policy",
+  "basis": {
+    "decision": "D2",
+    "approved_by": "project_owner",
+    "approved_on": "2026-12-02",
+    "text": "General project policy for every direct-SPM programme: a valid pass in Bahasa Melayu AND Sejarah. Owner policy, not a verified university-wide rule. Programme rules apply on top of it (e.g. a Bahasa Melayu credit); no programme can override or weaken it."
+  },
+  "requirements": [
+    {
+      "id": "GP-BM-PASS",
+      "label": "Pass in Bahasa Melayu",
+      "subjects": ["BAHASA_MELAYU"],
+      "min_grade": "E",
+      "count": 1,
+      "exclusive": false
+    },
+    {
+      "id": "GP-SEJARAH-PASS",
+      "label": "Pass in Sejarah",
+      "subjects": ["SEJARAH"],
+      "min_grade": "E",
+      "count": 1,
+      "exclusive": false
+    }
+  ]
+}

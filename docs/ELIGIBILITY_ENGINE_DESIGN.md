@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **FINAL DESIGN; implementation in progress.** M4-3D3A (SPM subject catalogue and normaliser) implemented and tested, uncommitted (section 7.3). Schema, evaluator and integration not implemented. Every milestone still needs owner approval under the CLAUDE.md workflow. Final owner decisions: section 0 |
+| Status | **FINAL DESIGN; implementation in progress.** M4-3D3A (SPM subject catalogue and normaliser) committed locally as `e5347b5` (section 7.3). M4-3D3B (eligibility schema version 1 and validation) implemented and tested, uncommitted (section 3). Evaluator and integration not implemented. Every milestone still needs owner approval under the CLAUDE.md workflow. Final owner decisions: section 0 |
 | Date | 1 December 2026 |
 | Basis | [PROGRAMME_ELIGIBILITY_AUDIT.md](PROGRAMME_ELIGIBILITY_AUDIT.md); provisional decisions D1–D13; owner decisions D6 and D14 (section 2) |
-| Code baseline | `ea288c0` (`recommendation_service.py` with M4-3D1 exact subject matching) |
+| Code baseline | `e5347b5` (M4-3D3A subject catalogue; `recommendation_service.py` unchanged since M4-3D1 `ea288c0`) |
 
 **Every programme example and every test scenario based on programme criteria is ILLUSTRATIVE**: it quotes the
 provisional sources of the audit and is not a verified 2027 requirement (D1).
@@ -21,12 +21,14 @@ registration dates. (2) *Entry Requirements for Diploma Programmes* and (3) *Ent
 Programmes* (the owner-approved PDFs; local copies byte-identical to the published files): the primary academic
 baseline, with programme-specific exceptions applied before the general standard. (4) Official programme pages
 supplement missing details. (5) The **UniKL MESTECH January 2027 Diploma in Nursing promotional poster**, supplied
-by the project owner, for T101. The poster contains the academic entry requirements (see the T101 row). **The poster
-image is not available in the local workspace and has not been inspected by this documentation**: its requirements
-are recorded as supplied by the owner from the poster. The related public post
+by the project owner, for T101. **Inspected on 2 Dec 2026** (a copy attached by the owner): "DIPLOMA IN NURSING
+(N/0913/4/0085) (09/31) (MQA/PA19087)"; "JANUARY 2027 INTAKE IS NOW OPEN AT UNIKL MESTECH, KAJANG, SELANGOR!"; MQA and
+Nursing Board accreditation marks. Inspected copy: JPEG 1080 × 1920, 221,523 bytes, SHA-256
+`85dea05323d5a72ea903a58924822eac8e7581f0adf1b2ebf0ac27cbd348f34f`; the attachment **may have been re-encoded**, so the
+owner's original file can have a different fingerprint. The poster also shows the identifier **DU011(W)**, whose
+meaning is unconfirmed; **T101 remains the application code** from the 2027 programme list. The related public post
 (`https://www.threads.com/@uniklpage/post/DgXZG-Tk7OU`) was read only for its caption (new programme, 3 years, Kajang,
-MQA and LJM accreditation); its images could not be read online, which does not mean the requirements originate from
-owner decisions. The PDFs are **not** treated as verified 2027-specific requirements.
+MQA and LJM accreditation). The PDFs are **not** treated as verified 2027-specific requirements.
 Direct-SPM requirements are kept separate from international, SVM, STPM, certificate and other routes.
 
 **Qualification scope (final).** Route2UniKL evaluates **direct-SPM eligibility only**, initially for SPM examination
@@ -52,7 +54,7 @@ outside what the system evaluates.
 | D13 | Matematik Moden and Modern Mathematics are aliases of Mathematics (owner approval). Additional Mathematics is a separate subject and substitutes only where a programme rule says so |
 | D14 | M101 is M06 after a title and code change; existing document, resources, context, assessment configuration and references kept; official 2027 title and code used; stored eligibility still to be reviewed |
 | U52 | **The 2027 list's title for U52 ("Foundation in Science and Technology") is a typo (owner correction).** U52 remains *Foundation in Creative Art and Design*, UniKL MIDI, with its existing document, code, identity and references; not merged with U50. The approved manifest already uses the correct title. Target: 35 active (9 Foundation, 26 Diploma) + 1 archived |
-| T101 | Diploma in Nursing, UniKL MESTECH. **Poster requirements (owner-supplied MESTECH January 2027 poster):** five credits; Bahasa Melayu credit; Mathematics credit; one accepted Science credit — General Science, Biology, Chemistry, Physics, Applied Science or Additional Science; credits in two other distinct subjects; English pass; subject to the requirements of the Nursing Board Malaysia (Lembaga Jururawat Malaysia) and other relevant authorities. **Owner-approved additions:** Additional Mathematics may substitute for Mathematics; medical screening equivalent to RCMP Nursing (a non-academic condition: no medical data is collected or inferred; the student is told that medical clearance and Nursing Board conditions are confirmed separately); the general Sejarah pass (D2). **Subject mapping:** Applied Science stays an accepted subject in the published requirement text; it is a historical SPM subject (code 4581, final examination year unverified; row "Applied Science") recorded for review only and never mapped to another subject. General Science stays a pending alias of Sains (row "Aliases"). Registration dates **2 Jan 2027** and **3 Jul 2027** (2027 list; intake columns "Jan/Feb" and "July"); the poster advertises January 2027. The draft stays **NOT FOR IMPORT** until programme data, resources and references are complete and reviewed; no description, URL, syllabus, knowledge context or resources are invented. Note: the draft's `application_intakes` value `2027-02` must be reviewed against the 2027 list (Jan/Feb intake, registration 2 Jan 2027) in M4-3D4A |
+| T101 | Diploma in Nursing, UniKL MESTECH. **Poster requirements (owner-supplied MESTECH January 2027 poster, inspected; source (5)):** "SPM / SVM / equivalent qualifications" with five credits; Bahasa Melayu credit; Mathematics credit; one accepted Science credit — General Science, Biology, Chemistry, Physics, Applied Science or Additional Science; credits in two other distinct subjects; English pass; subject to the requirements of the Nursing Board Malaysia (Lembaga Jururawat Malaysia) and other relevant authorities. **Owner-approved additions:** Additional Mathematics may substitute for Mathematics; medical screening equivalent to RCMP Nursing (a non-academic condition: no medical data is collected or inferred; the student is told that medical clearance and Nursing Board conditions are confirmed separately); the general Sejarah pass (D2). **Subject mapping:** Applied Science stays an accepted subject in the published requirement text; it is a historical SPM subject (code 4581, final examination year unverified; row "Applied Science") recorded for review only and never mapped to another subject. General Science stays a pending alias of Sains (row "Aliases"). Registration dates **2 Jan 2027** and **3 Jul 2027** (2027 list; intake columns "Jan/Feb" and "July"); the poster advertises January 2027. The draft stays **NOT FOR IMPORT** until programme data, resources and references are complete and reviewed; no description, URL, syllabus, knowledge context or resources are invented. Note: the draft's `application_intakes` value `2027-02` must be reviewed against the 2027 list (Jan/Feb intake, registration 2 Jan 2027) in M4-3D4A |
 | Aliases | **36 of the 38 proposed English aliases are active** (section 7.4) as **project-approved aliases** (exact matching only; not official English subject names): the 35 recommended plus **Science → Sains (1511)**. Supporting evidence for Science: an SPM registration notice of **4 February 2020** cited by the owner as an official Lembaga Peperiksaan document listing 1511 as Science (`LP-REG20`; historical, for this alias only; it does not establish current official English names; not independently inspected here because the hosting site's TLS certificate had expired and no archived copy exists). **Pending automatic recognition:** General Science → Sains (1511) and Arabic Language → Bahasa Arab (2361): offered as suggestions requiring student confirmation, or accepted together with the same subject's code; a generic or ambiguous name never overrides a conflicting code. Science, Additional Science, Sports Science, Computer Science, Home Science and Applied Science remain distinct identities; recognising a subject never establishes programme-specific science eligibility |
 | Applied Science | Historical SPM subject **Applied Science, code 4581** (UiTM subject database, SPM subject group 39, where it is marked as disabled; `UITM-SG39`, a university database, not an LP document). **Final examination year unverified.** Recorded under `historical_subjects`, outside the active 2021-onwards catalogue (still **95** subjects); not in the subject selector; not mapped to Sains or Sains Tambahan; no examination-year applicability invented. An entered Applied Science result receives `historical_subject` (**review required**: neither automatic eligibility nor ineligibility). The FYP scope is not extended to historical qualifications. Applied Science stays in published programme requirement text (e.g. T101) |
 
@@ -112,41 +114,105 @@ Sciences - (MBBS)" = **D50**, "… - (Bachelor of Pharmacy)" = **D51**; the 2027
 - Presentation must show the progression pathway clearly, and must state that foundation eligibility does **not**
   guarantee admission to the MBBS or Pharmacy degree.
 
-## 3. Structured eligibility object
+## 3. Structured eligibility object (schema version 1, implemented in M4-3D3B)
 
-An optional `eligibility` map on `programs/{program_id}` (Phase A pattern: optional until a verified migration).
+Implemented by `backend/services/eligibility_schema.py` (validation only; no evaluator) with the shared policy
+`backend/data/eligibility/general_spm_policy.json` and the schema fixtures
+`backend/tests/fixtures/eligibility_schema_fixtures.json`. It is an **optional** `eligibility` map that will later be
+stored on `programs/{program_id}`; today nothing stores, reads or evaluates it at runtime. **A valid object is
+well-formed; it is not a claim that the requirements are officially verified** (see `verification` and
+`applicability`). Every object, at every level, rejects unknown fields; every identifier is upper case
+(`A-Z`, `0-9`, `-`, `_`); texts are 1–1000 characters.
 
-| Field | Meaning |
-|---|---|
-| `schema_version` | `1`; unknown versions are rejected |
-| `revision` | Rule revision, incremented on every approved change |
-| `verification` | `status`: `verified` \| `provisional` \| `unverified` \| `incomplete` \| `source_conflict`; `sources` (`{id, title, reference, published, accessed}`); `notes`; `reviewed_by`, `reviewed_at` |
-| `applicability` | `intakes` (Phase A intake identifiers); `status`: `confirmed` \| `unconfirmed` |
-| `pathways` | 1–4 **SPM pathways** (evaluated; OR between them) |
-| `other_routes` | 0–10 non-SPM admission routes recorded for information only: `{qualification, text}` with `qualification` in `SPMV`, `O_LEVEL`, `STPM`, `MATRICULATION`, `A_LEVEL`, `CERTIFICATE`, `SKM`, `SVM`, `STAM`, `APEL`, `OTHER`. **Never evaluated** |
-| `unresolved` | `{decision_id, text}`; any entry forces `incomplete` |
+**Top level**
 
-**SPM pathway:** `id`, `label`; optional `min_credits` (distinct recognised subjects at or above the catalogue credit
-grade); optional `min_at_grade` (list of `{min_grade, count}`); `requirements` (AND list of items); `bridging`
-(`{required, text}`); `conditions` (`{id, kind, text}`, `kind`: `medical` \| `colour_vision` \| `interview` \| `other`).
-
-**Requirement items** (depth fixed at two levels):
-
-- **Group** `{id, label, subjects, min_grade, count, exclusive}` — `subjects` is a list of catalogue subject IDs or the
-  wildcard `["*"]` (any recognised catalogue subject; needed for "two other subjects").
-- **Any-of** `{id, label, any_of: [[group, …], …]}` — 2–4 alternatives; each alternative is an AND list of groups. No
-  any-of inside an any-of.
-
-**Can the limits represent the audited requirements?**
-
-| Programme | Needs | Fits |
+| Field | Req. | Definition and validation |
 |---|---|---|
-| Foundation in Science and Arts | 4 SPM pathways | Yes (4) |
-| R03/R04 | MIMET pathway + bridging pathway (2 SPM) + 4 non-SPM routes | Yes (non-SPM in `other_routes`) |
-| T07 (SD) | Science any-of with 3 alternatives, one of them two groups (Physics credit **and** Biology pass) | Yes |
-| D05 (SD) | BM, Mathematics group (Elementary/Additional/Modern — subject to D13), science group, two other distinct credits | Yes (wildcard, exclusive) |
-| D50/D51 | Grade B in each of three sciences, five subjects at B, BM and English credits | Yes |
-| Others | Credit totals and single subject groups | Yes |
+| `schema_version` | Yes | Integer `1`. Any other value (including `"1"`, `1.0`, `true`, missing) is rejected **before anything else is read**: an unknown version is never interpreted |
+| `revision` | Yes | Positive integer, incremented on every approved change |
+| `scope` | Yes | `{qualification: "SPM", from_exam_year}`; only SPM; `from_exam_year` ≥ 2021 (direct-SPM scope) |
+| `general_policy` | For SPM pathways | `{id: "DIRECT_SPM_GENERAL", version: 1}` — must equal the current shared policy exactly. **Required whenever `pathways` is non-empty**; there is no field to omit, override or weaken it |
+| `verification` | Yes | `{status, notes?, source_ids?, interpretation_ids?}`; `status`: `verified` \| `provisional` \| `unverified` \| `incomplete` \| `source_conflict` |
+| `applicability` | Yes | `{status: confirmed \| unconfirmed, intakes?, notes?}`; intakes are the repository's intake tokens (same pattern), distinct, ≤ 24; `confirmed` must name its intakes. **Independent of `verification`** |
+| `sources` | Yes | 1–20 `{id, kind: official \| owner_supplied \| secondary, title, reference?, url? (https), as_at?, accessed? (ISO dates), notes?}` |
+| `interpretations` | No | 0–20 project-owner interpretations `{id, decision?, text, approved_by: "project_owner", approved_on}` (e.g. D10, D11, the T101 additions) |
+| `unresolved` | No | 0–20 `{id, kind, text, decision?, refers_to?}`; `kind`: `missing_information` \| `ambiguous_wording` \| `source_conflict` \| `undefined_subject_group` \| `unmapped_subject`; `refers_to` names pathways, items, conditions or routes |
+| `pathways` | Yes | 0–4 **SPM pathways** (OR between them) |
+| `other_routes` | No | 0–12 non-SPM admission routes `{id, qualification, text, source_ids}`, `qualification` in `SPMV`, `SVM`, `SKM`, `STPM`, `STAM`, `O_LEVEL`, `A_LEVEL`, `MATRICULATION`, `CERTIFICATE`, `DIPLOMA`, `APEL`, `INTERNATIONAL`, `OTHER`. **Information only; never evaluated** |
+| `notes` | No | Display text; never evaluated |
+
+**Status consistency (validated):** `verified`/`provisional` → no `unresolved` entries, and at least one SPM pathway
+or a recorded non-SPM route; `verified` → at least one `official` source; `incomplete` → at least one `unresolved`
+entry (an incomplete object may have **no pathways**: no fabricated criteria are needed); `source_conflict` → an
+`unresolved` entry of kind `source_conflict`. Owner-approved interpretations are explicit `interpretations` cited by
+the items they shape; they never change a status by themselves.
+
+**SPM pathway** `{id, label, requirements, conditions, min_credits?, min_at_grade?, bridging?, notes?, source_ids?,
+interpretation_ids?}` — must cite at least one source or interpretation; must contain at least one academic constraint
+(an empty pathway would match everyone); `min_credits` 1–20 (distinct recognised subjects at or above the catalogue
+credit grade); `min_at_grade` 1–3 `{min_grade, count}` with distinct grades; `requirements` 0–12 items, at most 3 of
+them any-of; `conditions` 0–8 `{id, kind: medical | colour_vision | interview | regulatory | other, text, source_ids?,
+interpretation_ids?}` (text only, must cite a basis); `bridging` `{text, source_ids?, interpretation_ids?}` (must cite a
+basis).
+
+**Group** `{id, subjects, min_grade, count, exclusive, label?, substitutions?, published_references?, source_ids?,
+interpretation_ids?}`:
+
+- `subjects`: distinct **canonical catalogue IDs of active subjects**, or exactly `["*"]` (any recognised subject).
+  Names, aliases (approved or pending), codes, keywords and historical subjects are rejected; no list is expanded.
+- `min_grade`: a catalogue grade **at or above the pass grade** (`A+` … `E`); `G`, `TH`, CEFR levels and anything
+  else are rejected. `count`: 1–20 and never more than the number of listed subjects. `exclusive`: boolean.
+- `substitutions` (1–4): `{subject_id, replaces}`, both listed in the group, different, each citing a source or owner
+  interpretation (e.g. Additional Mathematics for Mathematics: by source for D50/D51, T07, D05; by owner decision for
+  T101). Not allowed on the wildcard.
+- `published_references` (1–6): requirement text that is **not an active subject**, preserved without mapping:
+  `historical` (`historical_subject_id` from the catalogue, e.g. Applied Science → `APPLIED_SCIENCE_HISTORICAL`;
+  never `candidate_subject_ids`) or `unmapped` (a name that is not a recognised subject, e.g. the pending alias
+  "General Science"; requires a `note`; optional `candidate_subject_ids` of active subjects not already listed). Not
+  allowed on the wildcard.
+
+**Any-of** `{id, any_of, label?, source_ids?, interpretation_ids?}`: 2–4 alternatives, each an AND list of 1–4 groups;
+no nesting; duplicate alternatives rejected.
+
+**Feasibility (validated, no student evaluated):** every group's `count` fits its list; for every combination of
+any-of alternatives (≤ 4³) the exclusive groups (≤ 8) satisfy **Hall's condition** — every subset of them lists at
+least as many distinct subjects as it has slots — so a distinct-subject allocation exists. Overlap between groups is
+never prohibited.
+
+**Shared general policy** (`general_spm_policy.json`, `DIRECT_SPM_GENERAL` version 1, `status: owner_policy`, basis
+D2): non-exclusive groups requiring a pass (`E`) in `BAHASA_MELAYU` and in `SEJARAH`; validated with the same group
+rules (no wildcard, never exclusive). It is ANDed with every SPM pathway; programme rules may be stricter (e.g. a BM
+credit), and no grade below a pass can be expressed, so nothing can weaken it.
+
+**How the audited patterns are represented** (fixtures; all labelled schema fixtures, not runtime records):
+
+| Pattern | Fixture | Representation | State |
+|---|---|---|---|
+| Minimum credit count (A01) | `A01-MIN-CREDITS` | `min_credits: 3`; MBOT non-SPM routes in `other_routes` | Provisional |
+| Five-credit Foundation (B50) | `B50-FIVE-CREDITS` | `min_credits: 5`; source P2 with owner interpretation D5 | Provisional |
+| Two science credits (A511) | `A511-TWO-SCIENCES` | Exclusive science group `count: 2`; list illustrative → `undefined_subject_group` | Incomplete |
+| D50/D51 | `D50-D51-MEDICAL` (both codes, identical rules) | `min_at_grade` B×5; exclusive B groups: Mathematics/Additional Mathematics (source substitution), Physics, Chemistry, Biology, one other (`*`); non-exclusive BM and English credits | Provisional |
+| Compulsory subjects + five credits (D01) | `D01-COMPULSORY` | Five exclusive groups (BM, English, Mathematics, science list, `*`); General Science unmapped, Applied Science historical; "priority Chemistry" kept as a note | Provisional |
+| Restricted science group (D06/T05) | `D06-T05-HEALTH` | Science group Biology/Physics/Chemistry only (+ references); D10 as a `{BM, English}` credit group; English pass | Provisional |
+| T07 science alternatives | `T07-SCIENCE-ALTERNATIVES` | Any-of: Biology-or-Chemistry credit │ Physics credit + Biology pass (non-exclusive) │ Sains credit (+ references); Mathematics/Additional Mathematics; medical condition; D11 | Provisional |
+| R03/R04 + colour vision | `R04-MIMET-COLOUR` | Five exclusive credit slots; `colour_vision` condition; "Technical" list undefined | Incomplete |
+| R03 bridging alternative | `R03-BRIDGING` | Second pathway with a Mathematics pass and `bridging`; wording to transcribe | Incomplete |
+| Nursing (T101, D05) | `T101-NURSING`, `D05-NURSING` | Poster requirements; owner substitution and medical interpretation (T101); SD substitution and health status (D05); `regulatory` Nursing Board condition | Provisional |
+| Unresolved programme (U50) | `U50-UNRESOLVED` | Explicit `missing_information` (D4) | Incomplete |
+| Unsupported non-SPM pathway | `NON-SPM-ONLY` (illustrative) | No SPM pathway; `other_routes` only | No SPM pathway |
+
+**What the schema cannot yet represent, and why that is data, not structure:**
+
+- **Undefined subject categories** — "natural sciences or technical based subjects" (ETAC diplomas), "Science / Pure
+  Science / Technical" (R03/R04), "two (2) science subject" (A511) and field-specific Foundation credits (D4): the
+  schema can express any explicit list, but the sources do not define one. Until a source or owner decision does,
+  such programmes are `incomplete` (`undefined_subject_group` / `missing_information`), never guessed. The owner
+  accepted these as programme-data limitations to be resolved in **M4-3D4A** (2 Dec 2026).
+- **Subjects outside the active catalogue** — Applied Science (historical) and General Science (pending) can only be
+  preserved as `published_references`; the evaluator must report "review required", not a result.
+- **Selection preferences** ("priority Chemistry"), institutional discretion ("minimum" requirements) and SPM
+  certificate award rules beyond D2 are deliberately not rules; they stay in notes or the shared policy.
+- **Non-SPM and international requirements** are recorded (`other_routes`) and never evaluated.
 
 ## 4. Evaluation semantics (deterministic, order-independent)
 
@@ -170,10 +236,16 @@ grade); optional `min_at_grade` (list of `{min_grade, count}`); `requirements` (
    (counting only subjects that are not excluded) → *insufficient information* for that group; otherwise, if the
    group cannot be satisfied → *not met*. For the wildcard, "entered" means all valid subjects entered. If an excluded
    (invalid) subject could have changed the result → *invalid information*.
-9. **Conditions and bridging** never block or satisfy anything academically; a satisfied pathway with either is a
+9. **General policy:** the shared `DIRECT_SPM_GENERAL` policy (BM and Sejarah pass, D2) is ANDed with every SPM
+   pathway; it is never overridden or weakened.
+10. **Published references** (historical Applied Science; unmapped names such as General Science) never satisfy a
+   group. If a group is not satisfied by its listed subjects and the student entered the historical subject, or a
+   candidate subject of an unmapped reference would satisfy it, the group's outcome is *review required* (never
+   *met*, never *not met*).
+11. **Conditions and bridging** never block or satisfy anything academically; a satisfied pathway with either is a
    *conditional* match. Non-SPM routes are listed, never evaluated, and never applied to SPM results.
-10. **Malformed or invalid rules** (failed validation) are never partially evaluated: the programme's rule state becomes
-    *unverified*.
+12. **Malformed or invalid rules** (failed validation) are never partially evaluated: the programme's rule state becomes
+    *unverified* (`rule_state` reason `invalid`).
 
 ## 5. Result states and Top 3
 
@@ -186,6 +258,10 @@ grade); optional `min_at_grade` (list of `{min_grade, count}`); `requirements` (
 | `RULES_UNVERIFIED` | No `eligibility` object (after cut-over), `unverified`, or failed validation |
 | `RULES_INCOMPLETE` | `incomplete` or any `unresolved` entry |
 | `RULES_CONFLICT` | `source_conflict` |
+| `RULES_NO_SPM_PATHWAY` | Valid `verified`/`provisional` object with no SPM pathway (only `other_routes`): the programme is entered through other qualifications; never "academically ineligible" |
+
+Implemented as `eligibility_schema.rule_state()` (data only, no student evaluated); `allows_positive_claim()` is true
+only for `RULES_VERIFIED` and `RULES_PROVISIONAL`.
 
 ### 5.2 Programme outcome (student × programme)
 
@@ -295,7 +371,7 @@ list); (2) the official SPM grading scale document, or approval to rely on the s
 pre-2021 results must be supported and, if so, the corresponding LP subject lists; (4) evidence for Matematik Moden
 (D13).
 
-### 7.3 Implementation status (M4-3D3A, 2 Dec 2026; uncommitted)
+### 7.3 Implementation status (M4-3D3A, 2 Dec 2026; committed locally as `e5347b5`, not pushed)
 
 - **Files:** `backend/data/subjects/spm_subject_catalogue.json` (catalogue), `backend/services/subject_catalogue.py`
   (loader, validator, normaliser, resolver), `backend/tests/test_subject_catalogue.py` (41 tests).
@@ -390,8 +466,8 @@ pending alias's status requires a further owner decision with evidence.
 
 ## 8. Implementation milestones and acceptance criteria
 
-Milestone names (owner, 2 Dec 2026): **M4-3D3A** = phase B (subject catalogue, implemented); **M4-3D3B** = phase C
-(schema and validation); **M4-3D3C** = phase D (evaluator); **M4-3D3D** = phase E (recommendation integration, E3/E4);
+Milestone names (owner, 2 Dec 2026): **M4-3D3A** = phase B (subject catalogue, committed `e5347b5`); **M4-3D3B** =
+phase C (schema and validation, implemented, uncommitted); **M4-3D3C** = phase D (evaluator); **M4-3D3D** = phase E (recommendation integration, E3/E4);
 **M4-3D4A** = phase F (reviewed programme criteria, T101 preparation); **M4-3D4B** = phase G read-only planner extension
 (including U52 and M101 review); **M4-3D4C** = phase G emulator migration and cut-over; **M4-3D5** = phase H; **M4-4** =
 phase I. Each starts only with separate approval.
@@ -401,7 +477,7 @@ phase I. Each starts only with separate approval.
 |---|---|---|---|
 | **A** Design and source research | This document | Owner approval | — (this step) |
 | **B** SPM subject catalogue and normaliser | Catalogue JSON (LP-S21 subjects; approved aliases), loader, validator, normaliser replacing `SUBJECT_ALIASES`; reporting of unknown/invalid entries | No invented codes; every code cites LP-S21; proposed aliases inactive; current baseline and M4-3D1 tests pass (after alias approval); unknown subjects never counted; full suite green | Owner approves the aliases and grade-scale basis |
-| **C** Schema validation | Optional `eligibility` validation in the repository and API | Legacy documents' API output byte-identical; malformed objects → unverified; limits enforced (section 3) | Approval |
+| **C** Schema validation | **Implemented as a standalone validator** (`eligibility_schema.py`), shared policy file and fixtures. Repository/API integration deliberately deferred to the cut-over (phase G): adding it now would change which documents the repository accepts without any benefit | Legacy documents' API output byte-identical (tested: an `eligibility` field is ignored by the repository); malformed objects → unverified; limits enforced (section 3) | Approval |
 | **D** Evaluator | Pure structured evaluator (section 4) with synthetic fixtures; property tests for order-independence and exclusive allocation | All section 9 synthetic cases pass; permuting subjects or rules never changes outcomes; no wiring into recommendations | Approval |
 | **E** E3/E4 and integration | Result states, Top 3 handling (section 5), E3, E4, comparison run (section 6) | Comparison: zero unexpected differences; every expected difference registered; legacy parity for unaffected inputs; provisional labels always present | Approval |
 | **F** Programme rules | Reviewed rule files for all 36 records with sources and states (unresolved where needed) | Every audit finding represented or marked unresolved; D50/D51 identical rules; no invented criteria | Owner review of each file |
