@@ -6,7 +6,7 @@ Firestore `programs/{program_id}` is the authoritative programme database. This 
 data-access layer for the Admin Module (M4 programmes, M5 criteria, M6 preparatory resources) and the
 Student Module (listings, recommendations, preparation plans).
 
-  list_programs(include_archived=False, level=None) -> ProgramListing
+  list_programs(include_archived=False, level=None, include_eligibility=False) -> ProgramListing
   get_program(program_id, include_archived=False)    -> dict (the public programme fields)
 
 Rules:
@@ -25,9 +25,15 @@ Rules:
     none). When present they are validated (a malformed value makes the document invalid, as for any other
     field) and returned after `status`; when absent or null they are left out, so a legacy document's
     output is exactly PUBLIC_FIELDS, unchanged. Values are never invented or defaulted.
+  * Structured eligibility (M4-3D3D): the optional `eligibility` object is NEVER part of the public output. Only
+    the controlled structured recommendation path asks for it (include_eligibility=True); it then receives a deep
+    copy under `eligibility` (None when the document has none). It is not validated here: the eligibility
+    evaluator validates it on every use and treats a missing or invalid object as unverified rules (no legacy
+    fallback). The default output, used by every live caller, is unchanged.
   * There are no write functions. The Admin SDK bypasses Firestore rules, so the absence of write code
     is the safeguard until a separately approved milestone adds audited writes.
 """
+import copy
 import datetime
 import logging
 import re
@@ -214,7 +220,7 @@ def _normalize_catalogue_metadata(data: Dict[str, Any]) -> Dict[str, Any]:
     return present
 
 
-def normalize_program(doc_id: Any, data: Any) -> Dict[str, Any]:
+def normalize_program(doc_id: Any, data: Any, include_eligibility: bool = False) -> Dict[str, Any]:
     """Validate one Firestore document and return its public programme fields, in a fixed order.
 
     Returns PUBLIC_FIELDS, followed by whichever optional CATALOGUE_FIELDS the document has.
@@ -283,7 +289,10 @@ def normalize_program(doc_id: Any, data: Any) -> Dict[str, Any]:
     program["status"] = status
 
     catalogue = _normalize_catalogue_metadata(data)
-    return {**{name: program[name] for name in PUBLIC_FIELDS}, **catalogue}
+    result = {**{name: program[name] for name in PUBLIC_FIELDS}, **catalogue}
+    if include_eligibility:                       # structured recommendation path only (M4-3D3D)
+        result["eligibility"] = copy.deepcopy(data.get("eligibility"))
+    return result
 
 
 def _sort_key(program: Dict[str, Any]) -> Tuple[str, str]:
@@ -304,7 +313,8 @@ def _collection():
         raise ProgramRepositoryUnavailable() from None
 
 
-def list_programs(include_archived: bool = False, level: Optional[str] = None) -> ProgramListing:
+def list_programs(include_archived: bool = False, level: Optional[str] = None,
+                  include_eligibility: bool = False) -> ProgramListing:
     """Valid programmes, ordered by title then programme ID. Archived ones only if requested.
 
     Invalid documents are skipped and their IDs returned in `invalid_ids` (and logged)."""
@@ -322,7 +332,7 @@ def list_programs(include_archived: bool = False, level: Optional[str] = None) -
     for snapshot in snapshots:
         doc_id = getattr(snapshot, "id", None)
         try:
-            program = normalize_program(doc_id, snapshot.to_dict())
+            program = normalize_program(doc_id, snapshot.to_dict(), include_eligibility=include_eligibility)
         except InvalidProgramDocument as exc:
             invalid.append(doc_id if isinstance(doc_id, str) else "<invalid id>")
             logger.warning("Skipping invalid programme document %r: %s", doc_id, exc)

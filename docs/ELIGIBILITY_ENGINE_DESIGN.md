@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **FINAL DESIGN; implementation in progress.** M4-3D3A (SPM subject catalogue and normaliser) committed locally as `e5347b5` (section 7.3). M4-3D3B (eligibility schema version 1 and validation) committed locally as `e75b6ee` (section 3). M4-3D3C (deterministic evaluator) implemented and tested, uncommitted (section 4). Recommendation integration not implemented. Every milestone still needs owner approval under the CLAUDE.md workflow. Final owner decisions: section 0 |
+| Status | **FINAL DESIGN; implementation in progress.** M4-3D3A (SPM subject catalogue and normaliser) committed locally as `e5347b5` (section 7.3). M4-3D3B (eligibility schema version 1 and validation) committed locally as `e75b6ee` (section 3). M4-3D3C (deterministic evaluator) committed locally as `5f519f4` (section 4). M4-3D3D (controlled structured recommendation path with E3/E4, inactive) implemented and tested, uncommitted (sections 5.4 and 5.5). Not activated for live requests. Every milestone still needs owner approval under the CLAUDE.md workflow. Final owner decisions: section 0 |
 | Date | 1 December 2026 |
 | Basis | [PROGRAMME_ELIGIBILITY_AUDIT.md](PROGRAMME_ELIGIBILITY_AUDIT.md); provisional decisions D1–D13; owner decisions D6 and D14 (section 2) |
-| Code baseline | `e75b6ee` (M4-3D3B schema; `recommendation_service.py` unchanged since M4-3D1 `ea288c0`) |
+| Code baseline | `5f519f4` (M4-3D3C evaluator; `recommendation_service.py` unchanged since M4-3D1 `ea288c0`) |
 
 **Every programme example and every test scenario based on programme criteria is ILLUSTRATIVE**: it quotes the
 provisional sources of the audit and is not a verified 2027 requirement (D1).
@@ -364,15 +364,113 @@ provisional, unconditional) → conditional match → otherwise INVALID → INSU
   and the no-admission-guarantee notice.
 - Existing response keys are kept; the new keys are additive. `recommendation_state` gains `RESULTS_INVALID`.
 
-### 5.4 E3 and E4
+### 5.4 E3 and E4 (implemented in the controlled path, M4-3D3D; the live path is unchanged)
 
-- **E3:** `invalid_results` and `unrecognised_results` list each problem entry with the original text and a reason
-  (`unknown_subject`, `invalid_grade`, `conflicting_grades_resolved`, `code_name_mismatch`); a programme blocked only
-  by them is `INVALID_STUDENT_INFORMATION`, never "not entered".
-- **E4:** `assessment_basis`: `measured` (stored answers) | `unavailable` | `default`. Without a measured score: no
-  aptitude sentence; `score_breakdown.assessment` is `null` or explicitly marked default; reason text "No assessment
-  result was available; a neutral value was used for ranking." AI explanations may cite only measured data and entered
-  results, never invented aptitude evidence.
+**E3 — student data.** The controlled path (section 5.5) reports every catalogue/evaluator issue with the original input
+(`student.issues`) and derives `student.readiness`: `invalid_student_input` | `qualification_information_missing` |
+`qualification_unsupported` (no academic evaluation; never "not met") | `correction_required` (any issue except
+`duplicate_subject` and `absent_result`, e.g. unknown subjects, pending aliases, historical subjects, invalid or CEFR
+grades, missing grades, code/name conflicts and **conflicting duplicate grades** — the lower grade is still used for the
+evidence, but the student must resolve the conflict) | `profile_incomplete` (the student has not confirmed the profile
+complete) | `ready`. A confirmed absence (TH) is informational, never an unfinished field; an identical duplicate counts
+once. `recommendation_status` is `final` only when the profile is `ready` **and** a valid intake is selected; otherwise
+`preliminary` (confirmed academic evidence kept, never presented as final). Completeness is never invented:
+`profile_complete` must be stated explicitly (legacy `results` documents have no such field). Student-data exclusions
+(`student_data`) are separate from programme-data exclusions (`programme_data`, listed in `programme_data_issues`).
+
+**E4 — assessment evidence.** Previously (live path, unchanged): `Recommendation.jsx` defaults the score to **85** when
+there is no assessment and sends it as `assessmentScore`; the route trusts that client value and, when it is absent,
+computes it from the stored answers or leaves it `None`; `evaluate_programs` then defaults `None` to **85.0**; and every
+item receives "Assessment metrics show strong aptitude for …" regardless of evidence. The controlled path accepts **no
+numeric score** from the caller, and **only a server-validated assessment is trusted**:
+
+| State | Source | Used in the suitability index? |
+|---|---|---|
+| `server_validated` | A `ServerValidatedAssessment` for this student (score 0–100; zero valid). Created only through an explicit internal boundary — today by tests, in future only by a server-side scoring service | Yes (`score`) |
+| `self_reported` | A complete stored `ai_assessments/{uid}` record of this student: `isCorrect` is computed in the browser | No (`reported_score` shown, never ranked) |
+| `demo` | The same, with `isDemoMode: true` (every current record) | No |
+| `not_attempted` / `incomplete` / `unavailable` | No record; no answers, unanswered items or no completion time; the record could not be read | No |
+| `invalid` | Malformed, unexpected fields, another student's record, an out-of-range or forged trusted object | No |
+
+No stored or client field can designate trust (unknown fields make a record invalid). The assessment score is
+**student-wide, not programme-specific**: under an additive formula a common score cannot differentiate programmes
+(tested: it never reorders candidates), so no programme-specific aptitude is ever claimed. **Future requirement before
+any trusted assessment score is used live:** server-side scoring with authenticated assessment sessions, server-held
+answer keys and validated submitted answers (a separately approved milestone); field-specific assessment evidence is a
+further, separately reviewed improvement.
+
+### 5.5 Controlled structured recommendation path (implemented in M4-3D3D; inactive)
+
+`backend/services/structured_recommendation.py`, `recommend(*, uid, student_input, interests, intended_intake,
+assessment_record, programs=None)`, response contract version 2. **Activation:** none — no route, request handler or live
+service imports it (tested), so no request can enable it; there is no feature flag. The live `/api/assessment/recommend`
+endpoint still uses `recommendation_service.py` unchanged. Programmes come from `program_repository.list_programs(
+include_eligibility=True)` (Firestore only; an opt-in deep copy of the stored `eligibility` object; the default output
+used by every live caller is unchanged) or are injected in the repository's output format; there is no JSON fallback.
+
+**Sequence:** request validation (`uid` from the verified token; interests: list of ≤ 20 short strings; intended intake:
+a valid intake token or none) → `prepare_student` **once** → readiness (E3) → assessment evidence (E4) → for each
+active programme (title, then ID): `evaluate_programme` (rules re-validated; shared BM + Sejarah policy) → intake check →
+placement → suitability index → at most three recommendations and, separately, at most three conditional alternatives.
+
+**Intake matching.** Intake identifiers are the repository's opaque `application_intakes` tokens (pattern shared with the
+eligibility schema), matched **exactly**; nothing is derived from registration dates or months (registration dates are
+not part of the programme record). The exact 2027 token mapping is decided in M4-3D4A.
+
+| Dimension | Values |
+|---|---|
+| Student selection | `selected`; `not_selected` (preliminary browsing only, never a final intake-specific recommendation); `invalid` (request error `intended_intake_invalid`: must be corrected, no evaluation) |
+| Programme availability | `offered`; `not_offered` (excluded); `unconfirmed` (the record lists no intakes: listed separately in `availability_unconfirmed`, never in the Top 3, with a programme-data issue); `not_checked` (no intake selected) |
+| Rule applicability | `confirmed_for_intake` (confirmed applicability listing the intake); `provisional_baseline` (applicability unconfirmed, but the rule documents the intake as its provisional baseline); `covers_other_intake` (confirmed only for other intakes); `baseline_other_intake`; `baseline_not_documented` (unconfirmed, no intake documented); `applicability_conflict` (confirmed for the intake but the programme record does not offer it: excluded, programme-data issue); `intake_not_selected` |
+
+A rule confirmed only for January is **never** downgraded into a provisional July recommendation: `covers_other_intake`,
+`baseline_other_intake` and `baseline_not_documented` place the academic match in `applicability_review` (review
+required, with a programme-data issue). **Claims:** `verified` only when the evaluator's claim is verified, the rule is
+confirmed for the selected intake and the programme is offered for it; `provisional` for a confirmed intake under
+provisional sources, a documented provisional baseline, or preliminary browsing without an intake.
+
+**Gate and placement.** `recommendations`: `VERIFIED_ACADEMIC_MATCH` / `PROVISIONAL_ACADEMIC_MATCH` that are available
+and applicable as above. `conditional_alternatives`: `CONDITIONAL_ACADEMIC_MATCH` under the same rules (conditions and
+bridging retained), never used to fill the Top 3. `availability_unconfirmed` and `applicability_review`: academic
+matches kept with their evidence, never ranked as recommendations. `excluded`: everything else, with outcome, reason
+codes, unmet requirements and category (`student_data`, `programme_data`, `availability`, `other_qualification_routes`).
+Scores never change these decisions.
+
+**Suitability index (final policy).** `S = 0.35 × academic + 0.35 × interest + 0.30 × assessment`, summed over the
+**available** components only: no 50 floor, no 98 ceiling, no interest-linked assessment bonus, no default interest (70)
+or assessment (85), no weight redistribution. Components are validated to 0–100 (zero valid). Academic = the existing
+component on catalogue-confirmed grades (mean legacy grade points, +5 Mathematics A-/A/A+, +4 English A-/A/A+, capped at
+100); interest = the existing rule (98 / 92 / 75 / 58) **only when interests are declared**; assessment = the trusted
+score only. Bases: `academic_interest_assessment` (maximum 100: `match_percentage` = S), `academic_interest` (70),
+`academic_assessment` (65), `academic_only` (35); partial bases set `partial_score` and leave `match_percentage` null.
+Interests and assessment are per student, so every compared candidate has the same basis (`ranking.basis`). Order:
+verified before provisional, then S descending, then title and programme ID. S is a weighted suitability index, **not
+an admission probability or a validated aptitude measurement**. The live formula (`clamp(round(0.35a + 0.35i +
+0.30a′), 50, 98)` with the +5 bonus and the 70/85 defaults) is unchanged in the live path.
+
+**Response contract (version 2, for the future frontend; not implemented in React):** `contract_version`, `mode`
+(`structured_inactive`); `student` (status, errors, qualification, exam year, profile_complete, readiness, every issue
+with original input, `requires_correction`, `informational`, confirmed credit count); `request_errors`;
+`intended_intake` (value, status); `recommendation_status` (`final` | `preliminary` | `not_available`);
+`recommendations` and `conditional_alternatives` (programme ID, title, level, code, institute, `claim`, `conditional`,
+conditions, bridging, `intake` (intended, availability, programme intakes, rule applicability status, rule intakes,
+applicability), `rules` (rule state, schema version, revision, verification, applicability, intakes, general-policy
+version), `evaluation` (outcome, academic outcome, pathway, unmet, uncertainty, reason codes, policy outcome), `score`
+(basis, maximum, complete, value, match_percentage or null, partial_score or null, components), `explanations` (code +
+message)); `availability_unconfirmed`; `applicability_review`; `excluded`; `programme_data_issues` (issue:
+`rules_not_usable` | `application_intakes_missing` | `applicability_review_required` | `applicability_conflict`);
+`assessment` (status, trusted, score or null, reported_score or null, reason, scope `student_wide`, provenance);
+`ranking` (basis, maximum, formula, interpretation, interest basis, assessment basis); `notice` (guidance only, no
+admission guarantee). No email, name or uid is returned.
+
+**Remaining cut-over conditions:** (1) reviewed eligibility objects (with documented intake applicability) and
+`application_intakes` in Firestore (M4-3D4A, M4-3D4B/C), with an intake-token convention based on the 2027 list's intake
+columns (Jan/Feb, July, October), never on registration months (the T101 draft's `2027-02` needs this review); (2) the
+student's qualification, SPM exam year, explicit profile-completeness confirmation and intended intake must be collected
+(absent from current `results` documents and Firestore rules: M4-4 and a separately approved rules change); (3) a route
+that builds the input from the verified uid and stored records (never a client score); (4) server-side assessment
+scoring before any assessment contributes to a live index; (5) the frontend contract (M4-4); (6) the offline comparison
+run against the legacy engine (section 6).
 
 ## 6. Backward compatibility, comparison and cut-over
 
@@ -532,7 +630,7 @@ pending alias's status requires a further owner decision with evidence.
 ## 8. Implementation milestones and acceptance criteria
 
 Milestone names (owner, 2 Dec 2026): **M4-3D3A** = phase B (subject catalogue, committed `e5347b5`); **M4-3D3B** =
-phase C (schema and validation, committed `e75b6ee`); **M4-3D3C** = phase D (evaluator, implemented, uncommitted); **M4-3D3D** = phase E (recommendation integration, E3/E4);
+phase C (schema and validation, committed `e75b6ee`); **M4-3D3C** = phase D (evaluator, committed `5f519f4`); **M4-3D3D** = phase E (controlled recommendation integration, E3/E4: implemented, inactive, uncommitted);
 **M4-3D4A** = phase F (reviewed programme criteria, T101 preparation); **M4-3D4B** = phase G read-only planner extension
 (including U52 and M101 review); **M4-3D4C** = phase G emulator migration and cut-over; **M4-3D5** = phase H; **M4-4** =
 phase I. Each starts only with separate approval.
@@ -544,7 +642,7 @@ phase I. Each starts only with separate approval.
 | **B** SPM subject catalogue and normaliser | Catalogue JSON (LP-S21 subjects; approved aliases), loader, validator, normaliser replacing `SUBJECT_ALIASES`; reporting of unknown/invalid entries | No invented codes; every code cites LP-S21; proposed aliases inactive; current baseline and M4-3D1 tests pass (after alias approval); unknown subjects never counted; full suite green | Owner approves the aliases and grade-scale basis |
 | **C** Schema validation | **Implemented as a standalone validator** (`eligibility_schema.py`), shared policy file and fixtures. Repository/API integration deliberately deferred to the cut-over (phase G): adding it now would change which documents the repository accepts without any benefit | Legacy documents' API output byte-identical (tested: an `eligibility` field is ignored by the repository); malformed objects → unverified; limits enforced (section 3) | Approval |
 | **D** Evaluator | **Implemented (M4-3D3C):** pure structured evaluator (section 4) evaluated against the 13 schema fixtures and synthetic profiles; order-independence, greedy counterexamples and an exhaustive matching oracle | All section 9 synthetic cases pass; permuting subjects or rules never changes outcomes; no wiring into recommendations | Approval |
-| **E** E3/E4 and integration | Result states, Top 3 handling (section 5), E3, E4, comparison run (section 6) | Comparison: zero unexpected differences; every expected difference registered; legacy parity for unaffected inputs; provisional labels always present | Approval |
+| **E** E3/E4 and integration | **Implemented (M4-3D3D) as a controlled, inactive path** (sections 5.4, 5.5): result states, Top 3, conditional alternatives, intake matching, E3, E4. The comparison run (section 6) needs reviewed rule files and is deferred to the cut-over | Comparison: zero unexpected differences; every expected difference registered; legacy parity for unaffected inputs; provisional labels always present | Approval |
 | **F** Programme rules | Reviewed rule files for all 36 records with sources and states (unresolved where needed) | Every audit finding represented or marked unresolved; D50/D51 identical rules; no invented criteria | Owner review of each file |
 | **G** Planner extension and emulator migration | Read-only plan for `eligibility` (+ 2027 catalogue), then owner-approved emulator write and read-only verification; cut-over | IDs and references unchanged; preconditions; diff reviewed; legacy evaluator removed | Owner approval of the dry run, then of the write |
 | **H** Recommendation accuracy validation | Scenario review against the rule files and sources | Owner-reviewed scenario set; no false eligibility in the reviewed set | Owner sign-off |
