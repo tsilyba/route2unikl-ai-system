@@ -529,8 +529,12 @@ SCIENCE_ARTS = "unikl_msi_foundation_science_arts"
 M101_ID = "unikl_miat_diploma_aeroplane_maintenance"
 T101_ID = "unikl_mestech_diploma_nursing"
 READ_TIME = "2026-12-01T00:00:00+00:00"
-UNRESOLVED_T101_FIELDS = ["min_requirements_text", "short_description", "knowledge_context", "link",
-                          "alternative_pathway_ids", "preparatory_guideline"]
+# M4-3D4A.3: every T101 field is resolved and approved FOR PREPARATION ONLY; these statuses stay outside the
+# planner's confirmed set, so the draft keeps blocking creation (with its DRAFT marker and open owner items).
+PREPARATION_T101_FIELDS = ["major_category", "pathway_category", "specialisation", "min_spm_credits", "min_math_grade",
+                           "min_bm_grade", "min_bi_grade", "requires_science", "min_requirements_text",
+                           "short_description", "knowledge_context", "link", "alternative_pathway_ids",
+                           "preparatory_guideline"]
 
 
 class PlanFakeSnapshot:
@@ -848,17 +852,25 @@ class PlannerT101Tests(unittest.TestCase):
     def test_the_current_draft_blocks_t101(self):
         blockers, document = self.assess(real_t101_draft())
         self.assertIsNone(document)
-        text = "\n".join(blockers)
-        self.assertIn("DRAFT - NOT FOR IMPORT", text)
-        self.assertIn("unresolved fields: " + ", ".join(UNRESOLVED_T101_FIELDS), text)
-        self.assertIn("fields awaiting owner confirmation", text)
-        self.assertIn("open question(s) for the owner", text)
+        self.assertEqual(blockers, [
+            "the draft is marked DRAFT - NOT FOR IMPORT",
+            "fields awaiting owner confirmation: " + ", ".join(PREPARATION_T101_FIELDS),
+            "catalogue metadata awaiting owner confirmation: application_intakes",
+            "4 open question(s) for the owner",
+        ], "four independent blockers; no field is unresolved any more")
 
     def test_the_draft_file_itself_is_still_not_for_import(self):
         draft = real_t101_draft()
         self.assertEqual(draft["DRAFT_STATUS"], "DRAFT — NOT FOR IMPORT")
-        for name in UNRESOLVED_T101_FIELDS:
-            self.assertIsNone(draft["programme_fields"][name]["value"], name)
+        for name in PREPARATION_T101_FIELDS:
+            field = draft["programme_fields"][name]
+            self.assertIsNotNone(field["value"], name)
+            self.assertEqual(field["status"], "approved_for_preparation", name)
+            self.assertNotIn(field["status"], planner.CONFIRMED_STATUSES, name)
+        intakes = draft["catalogue_metadata"]["application_intakes"]
+        self.assertEqual((intakes["value"], intakes["status"]), (["2027-JAN-FEB", "2027-JUL"], "approved_for_preparation"))
+        self.assertTrue(draft["creation_blockers"])
+        self.assertTrue(draft["open_questions_for_owner"])
 
     def test_missing_malformed_or_partial_drafts_block_t101(self):
         self.assertEqual(self.assess(None), (["the T101 draft record was not found"], None))
@@ -896,7 +908,7 @@ class PlannerT101Tests(unittest.TestCase):
         program = repository.normalize_program(T101_ID, document)
         self.assertEqual((program["programme_code"], program["institute"], program["status"]),
                          ("T101", "MESTECH", "active"))
-        self.assertEqual(program["application_intakes"], ["2027-02", "2027-07"])
+        self.assertEqual(program["application_intakes"], ["2027-JAN-FEB", "2027-JUL"])
 
 
 class PlannerPlanTests(unittest.TestCase):
@@ -1125,7 +1137,7 @@ class PlannerRunTests(EnvTestCase):
                          "document IDs changed: 0; deletions: 0",
                          "Planned state: 34 active, 1 archived, 35 documents (full 2027 target: 35 active, "
                          "1 archived, 36 documents)",
-                         "Conflicts: 0", "T101 blocking conditions: 5",
+                         "Conflicts: 0", "T101 blocking conditions: 4",
                          "Migration without T101 (updates and archive only): no conflicts",
                          "FULL MIGRATION: BLOCKED"):
             self.assertIn(expected, text)

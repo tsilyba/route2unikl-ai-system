@@ -58,6 +58,26 @@ outside what the system evaluates.
 | Aliases | **36 of the 38 proposed English aliases are active** (section 7.4) as **project-approved aliases** (exact matching only; not official English subject names): the 35 recommended plus **Science → Sains (1511)**. Supporting evidence for Science: an SPM registration notice of **4 February 2020** cited by the owner as an official Lembaga Peperiksaan document listing 1511 as Science (`LP-REG20`; historical, for this alias only; it does not establish current official English names; not independently inspected here because the hosting site's TLS certificate had expired and no archived copy exists). **Pending automatic recognition:** General Science → Sains (1511) and Arabic Language → Bahasa Arab (2361): offered as suggestions requiring student confirmation, or accepted together with the same subject's code; a generic or ambiguous name never overrides a conflicting code. Science, Additional Science, Sports Science, Computer Science, Home Science and Applied Science remain distinct identities; recognising a subject never establishes programme-specific science eligibility |
 | Applied Science | Historical SPM subject **Applied Science, code 4581** (UiTM subject database, SPM subject group 39, where it is marked as disabled; `UITM-SG39`, a university database, not an LP document). **Final examination year unverified.** Recorded under `historical_subjects`, outside the active 2021-onwards catalogue (still **95** subjects); not in the subject selector; not mapped to Sains or Sains Tambahan; no examination-year applicability invented. An entered Applied Science result receives `historical_subject` (**review required**: neither automatic eligibility nor ineligibility). The FYP scope is not extended to historical qualifications. Applied Science stays in published programme requirement text (e.g. T101) |
 
+**Programme-data decisions (owner, 2 Dec 2026; applied in M4-3D4A.2).** Recorded in full in
+[PROGRAMME_CRITERIA_2027_REVIEW.md](PROGRAMME_CRITERIA_2027_REVIEW.md) sections 7 and 9; applied only to the
+preparation artefact `backend/data/catalogue/reviewed/unikl_programmes_2027_reviewed.PREPARATION_NOT_FOR_IMPORT.json`
+(NOT FOR IMPORT). They are project interpretations, not independently verified university requirements.
+
+| Decision | Content |
+|---|---|
+| INT-1 | Intake tokens follow the 2027 list's intake columns: `2027-JAN-FEB`, `2027-JUL`, `2027-OCT`; never derived from registration dates, which are kept separately |
+| INT-2 | Resolved by rendering the 2027 list: the October cells of D50, R05, D05 and T05 are blacked out (not offered); October is offered only by U03. Counts: Jan/Feb 14, July 35, October 1 |
+| INT-3 | T101: `2027-JAN-FEB` (registration 2 Jan 2027) and `2027-JUL` (3 Jul 2027) |
+| APP-1 | Every reviewed rule: `applicability: unconfirmed` for its own L27 intakes; no rule is `verified` until UniKL confirms 2027 applicability |
+| ETAC-1, ETAC-2 | "Natural sciences" = Fizik, Kimia, Biologi, Sains, Sains Tambahan; "technical based subjects" = Lukisan Kejuruteraan, Pengajian Kejuruteraan Mekanikal / Awam / Elektrik dan Elektronik, Reka Cipta, Grafik Komunikasi Teknikal; project interpretations, not exhaustive official lists |
+| ETAC-3 to ETAC-5 | The Diploma PDF rule (Mathematics credit + one natural-science or technical credit) applies to the ETAC diplomas, including those whose pages say "Natural Sciences"; S06 adds the page's three-credit minimum; S01 and C04 use the PDF rule with their pages unavailable |
+| MIMET-1 | R03, R04 "Science / Pure Science / Technical" = the five natural sciences + the six technical subjects |
+| MIMET-2 | The ordinary pathway is evaluated automatically; the published Mathematics-pass bridging route is disputed, recorded for admissions review and never recommended automatically |
+| A511-1 | A511 "two science subjects" = two of the five natural sciences, with a Mathematics credit and an English pass |
+| FDN-1 | U50, C50, H50 remain `incomplete` (field-specific credits, D4) |
+| GS-1 | For D01, D04, D06, T05 and T101, published "General Science" is satisfied by Sains (1511); the global alias stays pending |
+| T101 metadata | **DU011(W)** is UniKL's registration number with the Ministry of Higher Education (an institutional, not programme, identifier); the programme duration is taken from the poster caption; only official MESTECH URLs; no syllabus, placements or learning outcomes invented |
+
 **Runtime sources.** Firestore is the authoritative runtime programme catalogue; the local programme JSON files are
 migration inputs, seed data, documentation and test fixtures only. The SPM subject catalogue is version-controlled
 local JSON. Remaining JSON runtime dependencies to remove in approved later work: `backend/services/rag_orchestrator.py`
@@ -211,6 +231,25 @@ credit), and no grade below a pass can be expressed, so nothing can weaken it.
   wording of R03's bridging route (P14), which the `R03-BRIDGING` fixture only illustrates; the programme-specific
   General Science versus Sains (1511) mapping; the historical Applied Science references; and the complete T101
   programme record.
+  **Resolved by owner decision in M4-3D4A.2** (ETAC-1/2, MIMET-1, A511-1, GS-1; section 0); D4 remains `incomplete`
+  (FDN-1).
+- **Review-only pathways (MIMET-2; schema limitation, not data):** version 1 cannot mark an SPM pathway whose
+  satisfaction should yield *review required*. R03/R04's disputed Mathematics-pass bridging route is therefore recorded
+  verbatim in `other_routes` (not evaluated), and a student who meets only that route receives *academic requirements
+  not met* for the ordinary pathway. A future, separately approved schema and evaluator change (for example a
+  review-only pathway flag) is required before such students can receive *review required*; until then the
+  recommendation layer must show `other_routes` and must not present the outcome as definitive ineligibility.
+  **M4-3D4A.3 findings (live activation blockers):** `structured_recommendation.recommend()` does not pass
+  `other_routes` into its response, so such a student is listed under `excluded` (`student_data`,
+  `ACADEMIC_NOT_MET`) with no machine-readable review marker; likewise a student relying on a recognised subject
+  outside a non-exhaustive interpretation list (ETAC, MIMET, A511) gets only `ACADEMIC_NOT_MET` (the "may warrant
+  admissions review" signal is free text). No data-only workaround is acceptable (an unmapped published reference
+  would attach a false explanation; free text is never parsed). Proposed smallest correction, for separate approval
+  ([PROGRAMME_CRITERIA_2027_REVIEW.md](PROGRAMME_CRITERIA_2027_REVIEW.md) section 10): an optional
+  `admissions_review_only` pathway object (met → *review required*, reason `ADMISSIONS_REVIEW_ROUTE`, evaluated
+  independently of the ordinary pathway), an optional group flag `non_exhaustive` (explanatory reason
+  `SUBJECT_LIST_NOT_EXHAUSTIVE`, outcome unchanged), and an unranked `admissions_review` list plus `other_routes` on
+  excluded items in the recommendation response.
 - **Subjects outside the active catalogue** — Applied Science (historical) and General Science (pending) can only be
   preserved as `published_references`; the evaluator must report "review required", not a result.
 - **Selection preferences** ("priority Chemistry"), institutional discretion ("minimum" requirements) and SPM
@@ -415,7 +454,8 @@ placement → suitability index → at most three recommendations and, separatel
 
 **Intake matching.** Intake identifiers are the repository's opaque `application_intakes` tokens (pattern shared with the
 eligibility schema), matched **exactly**; nothing is derived from registration dates or months (registration dates are
-not part of the programme record). The exact 2027 token mapping is decided in M4-3D4A.
+not part of the programme record). The 2027 token mapping was decided in M4-3D4A.2 (INT-1: `2027-JAN-FEB`, `2027-JUL`,
+`2027-OCT`; section 0).
 
 | Dimension | Values |
 |---|---|
@@ -465,12 +505,15 @@ admission guarantee). No email, name or uid is returned.
 
 **Remaining cut-over conditions:** (1) reviewed eligibility objects (with documented intake applicability) and
 `application_intakes` in Firestore (M4-3D4A, M4-3D4B/C), with an intake-token convention based on the 2027 list's intake
-columns (Jan/Feb, July, October), never on registration months (the T101 draft's `2027-02` needs this review); (2) the
+columns (Jan/Feb, July, October), never on registration months (decided in M4-3D4A.2; the T101 draft was reconciled in
+M4-3D4A.3); (2) the
 student's qualification, SPM exam year, explicit profile-completeness confirmation and intended intake must be collected
 (absent from current `results` documents and Firestore rules: M4-4 and a separately approved rules change); (3) a route
 that builds the input from the verified uid and stored records (never a client score); (4) server-side assessment
 scoring before any assessment contributes to a live index; (5) the frontend contract (M4-4); (6) the offline comparison
-run against the legacy engine (section 6).
+run against the legacy engine (section 6); (7) a machine-readable admissions-review outcome for review-only routes
+and non-exhaustive subject lists, with `other_routes` in the response (M4-3D4A.3 findings, section 3); (8) an
+approved mechanism that keeps T101 out of the legacy recommender until activation.
 
 ## 6. Backward compatibility, comparison and cut-over
 

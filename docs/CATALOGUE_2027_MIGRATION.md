@@ -106,11 +106,41 @@ entry-requirements PDF lists Diploma in Nursing under UniKL RCMP only.
 | Programme URL | **No campus-specific programme URL has been verified** | None |
 | D05 | D05's eligibility rules and programme descriptions must **not** be copied | — |
 
-**Still unresolved (T101 stays NOT FOR IMPORT):** Additional Mathematics substitution; medical screening;
-the official MESTECH requirement wording; `short_description`, `knowledge_context`, `link`,
-`alternative_pathway_ids` and `preparatory_guideline`; owner approval of the editorial categories. These
-decisions are recorded here only: the draft file has not been edited, so its field statuses and open questions
-are unchanged and the Phase B2 planner continues to report T101 as blocked (section 4.7).
+**Corrections (owner, 2 Dec 2026; M4-3D4A.1/A.2) — these supersede the Phase B1/B2 rows above:**
+
+| Topic | Corrected decision | Source |
+|---|---|---|
+| Application intakes | **Jan/Feb 2027** (registration 2 Jan 2027) and **July 2027** (registration 3 Jul 2027), tokens `2027-JAN-FEB` and `2027-JUL` (INT-1, INT-3). The earlier "February 2027" (`2027-02`) derived a month from the list and is **superseded**; the January poster states the first advertised intake, not the complete availability | 2027 list (page 1 rendered and visually inspected); poster |
+| January 2027 | The poster's January 2027 intake is the Jan/Feb intake column above (no longer a separate poster-only statement) | Poster; 2027 list |
+| Requirements | Poster wording (five credits; Bahasa Melayu, Mathematics, one science, two other subjects; English pass; Nursing Board condition) — the poster is now inspected directly (owner original, SHA-256 `85dea053…f34f`) | Poster |
+| Additional Mathematics | **Approved** (owner addition, not on the poster) | Owner decision |
+| Medical screening | **Approved**: equivalent to RCMP Nursing; a non-academic condition; no medical data collected | Owner decision |
+| General Science | Read as Sains (1511) for T101 (GS-1, programme-level); Applied Science stays a historical reference | Owner decision |
+| Programme URL | No dedicated T101 page exists; `https://mestech.unikl.edu.my/home/apply/` **approved for preparation (M4-3D4A.3)**, labelled as the UniKL MESTECH **general admissions** page (it does not list T101). The repository contract accepts any `https` link and has no link-type field; interfaces must label it accurately before T101 is shown | MESTECH pages (read 2 Dec 2026); owner |
+| Descriptions, categories | Factual description and knowledge context from the poster and list only; health categories reused from existing records; alternatives and resources empty — **approved for preparation (M4-3D4A.3)** | Reviewed artefact; owner |
+| DU011(W), duration | DU011(W) = UniKL's MOHE registration certification number (owner), not the programme code; three years from the promotional caption only | Owner; caption |
+
+The proposed T101 record and its structured eligibility object are in the reviewed preparation artefact
+`backend/data/catalogue/reviewed/unikl_programmes_2027_reviewed.PREPARATION_NOT_FOR_IMPORT.json` (read by no
+code). **M4-3D4A.3 (2 Dec 2026):** the owner approved every proposed field **for preparation**, and the draft file
+was reconciled with the artefact (same values; intakes `2027-JAN-FEB` / `2027-JUL`; the `2027-02` value is gone).
+**T101 stays NOT FOR IMPORT** and the planner keeps reporting four independent blockers: the `DRAFT_STATUS` marker;
+14 fields and the intakes with status `approved_for_preparation` (outside the confirmed statuses); four open owner
+items. Remaining creation requirements: (1) an approved mechanism that keeps T101 out of the live legacy recommender
+until structured recommendations are active; (2) accurate interface labelling of the general admissions link; (3) the
+owner's acceptance of the draft for import in M4-3D4B (marker removed, statuses confirmed); (4) approval of the
+migration that creates it (M4-3D4C). T101 stays a **blocked CREATE** in the plan; no unsupported catalogue status is
+used to hide it.
+
+**Legacy-field preservation (owner-approved transitional policy, M4-3D4A.3).** The 34 existing documents keep their
+document IDs and every existing field: the legacy eligibility fields (`min_spm_credits`, `min_math_grade`,
+`min_bm_grade`, `min_bi_grade`, `requires_science`, `min_requirements_text`), resources, progression pathways and
+relationships, and the RAG `knowledge_context` (no correction approved). The migration **adds** the structured
+`eligibility` object and the approved 2027 metadata and applies only approved corrections (M101 title). Legacy flags
+are never derived from, or overwritten by, structured eligibility and are never deleted; they stay temporarily
+necessary for the live legacy recommender and must not be treated as the authoritative eligibility representation.
+The archive remains an explicitly authorised `status` change, never a deletion. Recorded in the artefact
+(`migration_policy`).
 
 Field requirements for import:
 
@@ -180,6 +210,8 @@ The Phase B2 planner enforces this: it reads the draft and reports T101 as block
 `DRAFT_STATUS` marker, any of the 18 fields is null, any field or catalogue metadata is not `approved`,
 `derived` or `verified`, any open question remains, its identity differs from the manifest, or the completed
 record would fail the Phase A repository validation. A blocked T101 is never part of the planned writes.
+Since M4-3D4A.3 the draft has no null field; it is blocked by the marker, the `approved_for_preparation` statuses
+and four open owner items (section 3).
 
 ### 4.5 Archiving Science and Arts
 
@@ -281,7 +313,10 @@ Each step is a separate milestone with its own approval, tests and verification.
 4. **Owner-approved emulator run**: dry run reviewed, then `--apply` on `demo-route2unikl` only; read-only
    post-check; owner verifies the programme pages.
 5. **T101**: after the section 3 data is verified, add it to the manifest's data and create it with the same
-   script.
+   script. **M4-3D4A.3:** fields approved for preparation and the draft reconciled; creation stays blocked (section 3).
+   **M4-3D4B (next, separately approved):** extend the read-only planner to add the reviewed `eligibility` objects and
+   `application_intakes` from the reviewed artefact to the 34 updates, legacy fields preserved, and to keep T101 as a
+   blocked create; **M4-3D4C:** owner-approved emulator execution.
 6. **Phase B schema**: make the new fields required once every document has them.
 7. **Later, separately approved**: M4-4 frontend (remove JSON fallbacks), ChromaDB re-index, and any
    production change (owner-authorised only).
