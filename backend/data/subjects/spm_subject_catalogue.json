@@ -1,0 +1,2449 @@
+{
+  "catalogue": "SPM subject catalogue",
+  "catalogue_version": 1,
+  "qualification": "SPM",
+  "coverage": {
+    "from_exam_year": 2021,
+    "to_exam_year": null,
+    "note": "Direct-SPM eligibility from SPM 2021 onwards. Subject codes and Malay names verified for SPM from 2021 (LP-S21), confirmed for 2026 (LP-JWP26); per-year verification of every subject is not claimed. Earlier SPM years and official English names are not covered. Historical subjects (historical_subjects) are recognised only to require review; they are never active subjects."
+  },
+  "categories_note": "Categories are editorial descriptions for browsing and review. They are NOT used to decide eligibility; eligibility rules list explicit subject IDs.",
+  "sources": {
+    "LP-S21": {
+      "title": "Lembaga Peperiksaan, KPM: Perubahan Syarat Mata Pelajaran Peperiksaan Sijil Pelajaran Malaysia (SPM) Mulai Tahun 2021, Lampiran 1",
+      "reference": "KPM 600-7/1/1 Jld. 12, 29 May 2022",
+      "url": "https://lp.moe.gov.my/files/spm/2022/SKM_458e22053115120.pdf",
+      "applies_to": "SPM from 2021",
+      "accessed": "2026-12-01",
+      "note": "Scanned document; codes and names transcribed and cross-checked against LP-JWP26 where present."
+    },
+    "LP-JWP26": {
+      "title": "Lembaga Peperiksaan: Jadual Waktu Peperiksaan Sijil Pelajaran Malaysia 2026 (LP/SPM/2026)",
+      "url": "https://lp.moe.gov.my/files/JWP/2026/JWP%20SPM%202026%2018%20OGOS%202026.pdf",
+      "applies_to": "SPM 2026",
+      "accessed": "2026-12-01"
+    },
+    "LP-KMJ25": {
+      "title": "Lembaga Peperiksaan: KMJ SPM 2025",
+      "url": "https://lp.moe.gov.my/index.php/kmj-spm/1453-kmj-spm-2025",
+      "applies_to": "SPM 2025",
+      "accessed": "2026-12-01"
+    },
+    "LP-SS1-22": {
+      "title": "Lembaga Peperiksaan: Surat Siaran Bil. 1 Tahun 2022, Pernyataan Keputusan Mata Pelajaran Bahasa Inggeris bagi Peperiksaan SPM Mulai Tahun 2021",
+      "reference": "KPM.100-1/3/2 Jld. 5 (54), 14 June 2022",
+      "applies_to": "SPM from 2021",
+      "accessed": "2026-12-01",
+      "note": "English (1119) results also report a CEFR level; CEFR is not an SPM grade."
+    },
+    "OWNER-M4-3D1": {
+      "title": "Project owner: alias table approved with commit ea288c0 (M4-3D1)",
+      "note": "Owner-approved, not an official examination source."
+    },
+    "OWNER-D13": {
+      "title": "Project owner decision D13 (2 Dec 2026): Matematik Moden and Modern Mathematics are aliases of Mathematics",
+      "note": "Owner-approved, not an official examination source."
+    },
+    "OWNER-T101": {
+      "title": "Project owner decision for T101 (2 Dec 2026): Additional Science is an accepted science subject",
+      "note": "Owner-approved English name for Sains Tambahan; not an official examination source."
+    },
+    "OWNER-EN-ALIASES": {
+      "title": "Project owner approval (2 Dec 2026, M4-3D3A close-out): 36 project-approved English aliases",
+      "note": "Project normalisation aliases for exact matching; not official English subject names."
+    },
+    "LP-REG20": {
+      "title": "SPM registration notice (Surat Hebahan, tarikh daftar) of 4 February 2020, hosted on spikedah.moe.gov.my; described by the project owner as an official Lembaga Peperiksaan registration document",
+      "url": "https://spikedah.moe.gov.my/images/files/Surat_Hebahan/2020/04022020_tarikh_daftar.pdf",
+      "applies_to": "SPM 2020 registration (historical)",
+      "note": "Cited by the project owner as listing subject code 1511 as Science (date as given by the file name). Not independently inspected: on 2 Dec 2026 the site's TLS certificate had expired and no archived copy was found. Supports the English alias of 1511 only; it does not establish current official English names."
+    },
+    "UITM-SG39": {
+      "title": "UiTM subject database, SPM subject group 39 (Fizik / Kimia / Biologi / Sains / Sains Tambahan / Applied Science / ...)",
+      "url": "https://a.uitm.edu.my/SubjectGroup/show/39",
+      "accessed": "2026-12-02",
+      "note": "Lists '4581 - Applied Science' with the marker the database uses for disabled subjects; shows no examination years. A university database, not a Lembaga Peperiksaan document."
+    },
+    "PROPOSED-EN": {
+      "title": "Project translation (pending)",
+      "note": "Pending automatic recognition. Used only to suggest corrections, or accepted together with the same subject's code; never recognises a subject by itself."
+    },
+    "ABSENT-STATUS": {
+      "title": "Absent status (Tidak Hadir)",
+      "note": "LP-JWP26 states that a candidate who does not sit a paper is treated as TIDAK HADIR for that subject. 'TH' is the abbreviation commonly used for it on results; the abbreviation itself was not verified against an LP document. Absent is never a grade."
+    },
+    "GRADE-SCALE": {
+      "title": "SPM grade scale used by the application since M4-3B",
+      "note": "A+ to G with credit at C and pass at E. Consistent with secondary sources (e.g. The Star, 3 Oct 2009, introduction of A+); no Lembaga Peperiksaan grading document was obtained."
+    }
+  },
+  "grade_scale": {
+    "grades": [
+      "A+",
+      "A",
+      "A-",
+      "B+",
+      "B",
+      "C+",
+      "C",
+      "D",
+      "E",
+      "G"
+    ],
+    "credit_minimum": "C",
+    "pass_minimum": "E",
+    "source": "GRADE-SCALE",
+    "absent_markers": [
+      "TH",
+      "TIDAK HADIR"
+    ],
+    "absent_source": "ABSENT-STATUS",
+    "cefr_levels": [
+      "PRE A1",
+      "A1",
+      "A2",
+      "B1",
+      "B2",
+      "C1",
+      "C2"
+    ],
+    "cefr_source": "LP-SS1-22"
+  },
+  "subjects": [
+    {
+      "id": "BAHASA_MELAYU",
+      "name_ms": "Bahasa Melayu",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "1103",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26",
+            "LP-KMJ25"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Bahasa Malaysia",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "BM",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Malay Language",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BAHASA_INGGERIS",
+      "name_ms": "Bahasa Inggeris",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "1119",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26",
+            "LP-KMJ25"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "English",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "English Language",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "BI",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENDIDIKAN_ISLAM",
+      "name_ms": "Pendidikan Islam",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "1223",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Islamic Education",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENDIDIKAN_MORAL",
+      "name_ms": "Pendidikan Moral",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "1225",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Moral Education",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SEJARAH",
+      "name_ms": "Sejarah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "1249",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26",
+            "LP-KMJ25"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "History",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        }
+      ],
+      "categories": [
+        "humanities"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MATEMATIK",
+      "name_ms": "Matematik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "1449",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26",
+            "LP-KMJ25"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Mathematics",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Maths",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Math",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Matematik Moden",
+          "status": "owner_approved",
+          "source": "OWNER-D13"
+        },
+        {
+          "text": "Modern Mathematics",
+          "status": "owner_approved",
+          "source": "OWNER-D13"
+        }
+      ],
+      "categories": [
+        "mathematics"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SAINS",
+      "name_ms": "Sains",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "1511",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26",
+            "LP-KMJ25"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Science",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES",
+          "evidence": [
+            "LP-REG20"
+          ]
+        },
+        {
+          "text": "General Science",
+          "status": "proposed",
+          "source": "PROPOSED-EN"
+        }
+      ],
+      "categories": [
+        "science"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KESUSASTERAAN_INGGERIS",
+      "name_ms": "Kesusasteraan Inggeris",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2206",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Literature in English",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        },
+        {
+          "text": "English Literature",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "literature"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KESUSASTERAAN_MELAYU_KOMUNIKATIF",
+      "name_ms": "Kesusasteraan Melayu Komunikatif",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2216",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Communicative Malay Literature",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "literature"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "GEOGRAFI",
+      "name_ms": "Geografi",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2280",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Geography",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "humanities"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BAHASA_ARAB",
+      "name_ms": "Bahasa Arab",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2361",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Arabic Language",
+          "status": "proposed",
+          "source": "PROPOSED-EN"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENDIDIKAN_SENI_VISUAL",
+      "name_ms": "Pendidikan Seni Visual",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2611",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Visual Arts Education",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENDIDIKAN_MUZIK",
+      "name_ms": "Pendidikan Muzik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2621",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Music Education",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "LUKISAN",
+      "name_ms": "Lukisan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2711",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SEJARAH_DAN_PENGURUSAN_SENI",
+      "name_ms": "Sejarah dan Pengurusan Seni",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2712",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SENI_HALUS_2D",
+      "name_ms": "Seni Halus 2D",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2713",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SENI_HALUS_3D",
+      "name_ms": "Seni Halus 3D",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2714",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "REKA_BENTUK_GRAFIK",
+      "name_ms": "Reka bentuk Grafik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2715",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MULTIMEDIA_KREATIF",
+      "name_ms": "Multimedia Kreatif",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2716",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "REKA_BENTUK_KRAF",
+      "name_ms": "Reka Bentuk Kraf",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2717",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "REKA_BENTUK_INDUSTRI",
+      "name_ms": "Reka Bentuk Industri",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2718",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PRODUKSI_SENI_PERSEMBAHAN",
+      "name_ms": "Produksi Seni Persembahan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2721",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "ALAT_MUZIK_UTAMA",
+      "name_ms": "Alat Muzik Utama",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2722",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MUZIK_KOMPUTER",
+      "name_ms": "Muzik Komputer",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2723",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "AURAL_DAN_TEORI",
+      "name_ms": "Aural dan Teori",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2724",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "TARIAN",
+      "name_ms": "Tarian",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2731",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KOREOGRAFI_TARI",
+      "name_ms": "Koreografi Tari",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2732",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "APRESIASI_TARI",
+      "name_ms": "Apresiasi Tari",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2733",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "LAKONAN",
+      "name_ms": "Lakonan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2741",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENULISAN_SKRIP",
+      "name_ms": "Penulisan Skrip",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2742",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SINOGRAFI",
+      "name_ms": "Sinografi",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "2743",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "arts"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MATEMATIK_TAMBAHAN",
+      "name_ms": "Matematik Tambahan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3472",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26",
+            "LP-KMJ25"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Additional Mathematics",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Additional Maths",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Add Math",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Add Maths",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Add. Math",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "Add. Maths",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "AddMath",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        },
+        {
+          "text": "AddMaths",
+          "status": "owner_approved",
+          "source": "OWNER-M4-3D1"
+        }
+      ],
+      "categories": [
+        "mathematics"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PERTANIAN",
+      "name_ms": "Pertanian",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3729",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Agriculture",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "agriculture"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENGAJIAN_KEUSAHAWANAN",
+      "name_ms": "Pengajian Keusahawanan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3754",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Entrepreneurship Studies",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "business"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PRINSIP_PERAKAUNAN",
+      "name_ms": "Prinsip Perakaunan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3756",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Principles of Accounting",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        },
+        {
+          "text": "Accounting",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "business"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "LUKISAN_KEJURUTERAAN",
+      "name_ms": "Lukisan Kejuruteraan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3759",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Engineering Drawing",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "technical"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENGAJIAN_KEJURUTERAAN_MEKANIKAL",
+      "name_ms": "Pengajian Kejuruteraan Mekanikal",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3760",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Mechanical Engineering Studies",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "technical"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENGAJIAN_KEJURUTERAAN_AWAM",
+      "name_ms": "Pengajian Kejuruteraan Awam",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3761",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Civil Engineering Studies",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "technical"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENGAJIAN_KEJURUTERAAN_ELEKTRIK_DAN_ELEKTRONIK",
+      "name_ms": "Pengajian Kejuruteraan Elektrik dan Elektronik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3762",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Electrical and Electronic Engineering Studies",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "technical"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "REKA_CIPTA",
+      "name_ms": "Reka Cipta",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3763",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Invention",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "technical"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PERNIAGAAN",
+      "name_ms": "Perniagaan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3766",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Business",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "business"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "EKONOMI",
+      "name_ms": "Ekonomi",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3767",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Economics",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "business"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "ASAS_KELESTARIAN",
+      "name_ms": "Asas Kelestarian",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3768",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "sustainability"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SAINS_RUMAH_TANGGA",
+      "name_ms": "Sains Rumah Tangga",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3769",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Home Science",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "home_science"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SAINS_KOMPUTER",
+      "name_ms": "Sains Komputer",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3770",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Computer Science",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "computing"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "GRAFIK_KOMUNIKASI_TEKNIKAL",
+      "name_ms": "Grafik Komunikasi Teknikal",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "3771",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Technical Communication Graphics",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "technical"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "FIZIK",
+      "name_ms": "Fizik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "4531",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Physics",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "science"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KIMIA",
+      "name_ms": "Kimia",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "4541",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26",
+            "LP-KMJ25"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Chemistry",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "science"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BIOLOGI",
+      "name_ms": "Biologi",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "4551",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Biology",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "science"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SAINS_TAMBAHAN",
+      "name_ms": "Sains Tambahan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "4561",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Additional Science",
+          "status": "owner_approved",
+          "source": "OWNER-T101"
+        }
+      ],
+      "categories": [
+        "science"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "SAINS_SUKAN",
+      "name_ms": "Sains Sukan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "4572",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Sports Science",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "sports_science"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "TASAWWUR_ISLAM",
+      "name_ms": "Tasawwur Islam",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5226",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENDIDIKAN_AL_QURAN_DAN_AL_SUNNAH",
+      "name_ms": "Pendidikan Al-Quran dan Al-Sunnah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5227",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENDIDIKAN_SYARIAH_ISLAMIAH",
+      "name_ms": "Pendidikan Syari'ah Islamiah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5228",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "HIFZ_AL_QURAN",
+      "name_ms": "Hifz Al-Quran",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5301",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MAHARAT_AL_QURAN",
+      "name_ms": "Maharat Al Quran",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5302",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "TURATH_AL_QURAN_DAN_AL_SUNNAH",
+      "name_ms": "Turath Al-Quran dan Al-Sunnah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5303",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "TURATH_DIRASAT_ISLAMIAH",
+      "name_ms": "Turath Dirasat Islamiah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5304",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "TURATH_BAHASA_ARAB",
+      "name_ms": "Turath Bahasa Arab",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5305",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "USUL_AL_DIN",
+      "name_ms": "Usul Al-Din",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5401",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "AL_SYARIAH",
+      "name_ms": "Al-Syariah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5402",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "AL_LUGHAH_AL_ARABIAH_AL_MUASIRAH",
+      "name_ms": "Al-Lughah Al-Arabiah Al-Mu'asirah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5403",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MANAHIJ_AL_ULUM_AL_ISLAMIAH",
+      "name_ms": "Manahij Al-'Ulum Al-Islamiah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5404",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "AL_ADAB_WA_AL_BALAGHAH",
+      "name_ms": "Al-Adab Wa Al-Balaghah",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "5405",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BAHASA_CINA",
+      "name_ms": "Bahasa Cina",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "6351",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26",
+            "LP-KMJ25"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Chinese Language",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BAHASA_TAMIL",
+      "name_ms": "Bahasa Tamil",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "6354",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Tamil Language",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BAHASA_IBAN",
+      "name_ms": "Bahasa Iban",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "6356",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Iban Language",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BAHASA_KADAZANDUSUN",
+      "name_ms": "Bahasa Kadazandusun",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "6357",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Kadazandusun Language",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BAHASA_SEMAI",
+      "name_ms": "Bahasa Semai",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "6358",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Semai Language",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PEMBINAAN_DOMESTIK",
+      "name_ms": "Pembinaan Domestik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7101",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KERJA_PAIP_DOMESTIK",
+      "name_ms": "Kerja Paip Domestik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7103",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENDAWAIAN_DOMESTIK",
+      "name_ms": "Pendawaian Domestik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7104",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KIMPALAN_ARKA_DAN_GAS",
+      "name_ms": "Kimpalan Arka dan Gas",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7105",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MENSERVIS_AUTOMOBIL",
+      "name_ms": "Menservis Automobil",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7106",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MENSERVIS_MOTOSIKAL",
+      "name_ms": "Menservis Motosikal",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7107",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MENSERVIS_PERALATAN_PENYEJUKAN_DAN_PENYAMANAN_UDARA",
+      "name_ms": "Menservis Peralatan Penyejukan dan Penyamanan Udara",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7108",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "MENSERVIS_PERALATAN_ELEKTRIK_DOMESTIK",
+      "name_ms": "Menservis Peralatan Elektrik Domestik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7109",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PEMBUATAN_PERABOT",
+      "name_ms": "Pembuatan Perabot",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7110",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "REKAAN_DAN_JAHITAN_PAKAIAN",
+      "name_ms": "Rekaan dan Jahitan Pakaian",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7201",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KATERING_DAN_PENYAJIAN",
+      "name_ms": "Katering dan Penyajian",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7202",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PEMPROSESAN_MAKANAN",
+      "name_ms": "Pemprosesan Makanan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7203",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "ASUHAN_DAN_PENDIDIKAN_AWAL_KANAK_KANAK",
+      "name_ms": "Asuhan dan Pendidikan Awal Kanak-Kanak",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7205",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PENJAGAAN_MUKA_DAN_PENGGAYAAN_RAMBUT",
+      "name_ms": "Penjagaan Muka dan Penggayaan Rambut",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7207",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "GERONTOLOGI_ASAS_DAN_GERIATRIK",
+      "name_ms": "Gerontologi Asas dan Geriatrik",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7208",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "LANDSKAP_DAN_NURSERI",
+      "name_ms": "Landskap dan Nurseri",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7301",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "AKUAKULTUR_DAN_HAIWAN_REKREASI",
+      "name_ms": "Akuakultur dan Haiwan Rekreasi",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7302",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "TANAMAN_MAKANAN",
+      "name_ms": "Tanaman Makanan",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7303",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PRODUKSI_MULTIMEDIA",
+      "name_ms": "Produksi Multimedia",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7403",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "PRODUKSI_REKA_TANDA",
+      "name_ms": "Produksi Reka Tanda",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7405",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "HIASAN_DALAMAN",
+      "name_ms": "Hiasan Dalaman",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7406",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "REKA_BENTUK_GRAFIK_DIGITAL",
+      "name_ms": "Reka Bentuk Grafik Digital",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "7407",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "vocational"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KESUSASTERAAN_CINA",
+      "name_ms": "Kesusasteraan Cina",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "9216",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Chinese Literature",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "literature"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "KESUSASTERAAN_TAMIL",
+      "name_ms": "Kesusasteraan Tamil",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "9217",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Tamil Literature",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "literature"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BIBLE_KNOWLEDGE",
+      "name_ms": "Bible Knowledge",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "9221",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [],
+      "categories": [
+        "religious_moral"
+      ],
+      "status": "verified"
+    },
+    {
+      "id": "BAHASA_PUNJABI",
+      "name_ms": "Bahasa Punjabi",
+      "name_en": null,
+      "codes": [
+        {
+          "code": "9378",
+          "from_exam_year": 2021,
+          "to_exam_year": null,
+          "sources": [
+            "LP-S21",
+            "LP-JWP26"
+          ]
+        }
+      ],
+      "aliases": [
+        {
+          "text": "Punjabi Language",
+          "status": "owner_approved",
+          "source": "OWNER-EN-ALIASES"
+        }
+      ],
+      "categories": [
+        "language"
+      ],
+      "status": "verified"
+    }
+  ],
+  "historical_subjects": [
+    {
+      "id": "APPLIED_SCIENCE_HISTORICAL",
+      "name": "Applied Science",
+      "codes": [
+        {
+          "code": "4581",
+          "from_exam_year": null,
+          "to_exam_year": null,
+          "sources": [
+            "UITM-SG39"
+          ]
+        }
+      ],
+      "status": "historical_unverified",
+      "note": "Historical SPM subject (code 4581). Final examination year unverified. Not part of the active 2021-onwards catalogue; not mapped to Sains or Sains Tambahan. Entries are recognised only to require review."
+    }
+  ]
+}
