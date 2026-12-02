@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **FINAL DESIGN; implementation in progress.** M4-3D3A (SPM subject catalogue and normaliser) committed locally as `e5347b5` (section 7.3). M4-3D3B (eligibility schema version 1 and validation) implemented and tested, uncommitted (section 3). Evaluator and integration not implemented. Every milestone still needs owner approval under the CLAUDE.md workflow. Final owner decisions: section 0 |
+| Status | **FINAL DESIGN; implementation in progress.** M4-3D3A (SPM subject catalogue and normaliser) committed locally as `e5347b5` (section 7.3). M4-3D3B (eligibility schema version 1 and validation) committed locally as `e75b6ee` (section 3). M4-3D3C (deterministic evaluator) implemented and tested, uncommitted (section 4). Recommendation integration not implemented. Every milestone still needs owner approval under the CLAUDE.md workflow. Final owner decisions: section 0 |
 | Date | 1 December 2026 |
 | Basis | [PROGRAMME_ELIGIBILITY_AUDIT.md](PROGRAMME_ELIGIBILITY_AUDIT.md); provisional decisions D1–D13; owner decisions D6 and D14 (section 2) |
-| Code baseline | `e5347b5` (M4-3D3A subject catalogue; `recommendation_service.py` unchanged since M4-3D1 `ea288c0`) |
+| Code baseline | `e75b6ee` (M4-3D3B schema; `recommendation_service.py` unchanged since M4-3D1 `ea288c0`) |
 
 **Every programme example and every test scenario based on programme criteria is ILLUSTRATIVE**: it quotes the
 provisional sources of the audit and is not a verified 2027 requirement (D1).
@@ -207,45 +207,105 @@ credit), and no grade below a pass can be expressed, so nothing can weaken it.
   Science / Technical" (R03/R04), "two (2) science subject" (A511) and field-specific Foundation credits (D4): the
   schema can express any explicit list, but the sources do not define one. Until a source or owner decision does,
   such programmes are `incomplete` (`undefined_subject_group` / `missing_information`), never guessed. The owner
-  accepted these as programme-data limitations to be resolved in **M4-3D4A** (2 Dec 2026).
+  accepted these as programme-data limitations to be resolved in **M4-3D4A** (2 Dec 2026), together with the exact
+  wording of R03's bridging route (P14), which the `R03-BRIDGING` fixture only illustrates; the programme-specific
+  General Science versus Sains (1511) mapping; the historical Applied Science references; and the complete T101
+  programme record.
 - **Subjects outside the active catalogue** — Applied Science (historical) and General Science (pending) can only be
   preserved as `published_references`; the evaluator must report "review required", not a result.
 - **Selection preferences** ("priority Chemistry"), institutional discretion ("minimum" requirements) and SPM
   certificate award rules beyond D2 are deliberately not rules; they stay in notes or the shared policy.
 - **Non-SPM and international requirements** are recorded (`other_routes`) and never evaluated.
 
-## 4. Evaluation semantics (deterministic, order-independent)
+## 4. Evaluation semantics (implemented in M4-3D3C: deterministic, order-independent)
 
-1. **Student results:** catalogue normalisation (section 7); one resolved grade per subject (lowest recognised grade on
-   conflict; any invalid entry excludes the subject, M4-3D1); unknown subjects never count (D12).
-2. **Grade comparison:** by the catalogue's ordinal scale (A+ > A > A- > B+ > B > C+ > C > D > E > G). A+ and A are
-   distinct ordinals (unlike the legacy points table, where both score 100).
-3. **Pathway** satisfied ⇔ `min_credits` ∧ every `min_at_grade` ∧ every requirement item. **Programme** academically
-   satisfied ⇔ any SPM pathway satisfied.
-4. **Any-of:** satisfied if at least one alternative is satisfied together with the pathway's other items.
-5. **Independent requirements** (`min_credits`, `min_at_grade`, non-exclusive groups) are evaluated separately; a subject
-   may count towards several of them (e.g. a Mathematics credit counts for both the Mathematics group and the total).
-6. **Exclusive allocation:** all exclusive groups in the chosen combination of any-of alternatives must be satisfiable
-   **simultaneously with distinct subjects**. Each group contributes `count` slots; a subject can fill a slot if it is in
-   the group's list (or the wildcard) and meets its `min_grade`. The engine computes a **maximum bipartite matching**
-   (augmenting paths) between qualifying subjects and slots; satisfied ⇔ every slot is filled. This is exact and
-   independent of subject and rule order (no greedy allocation). Any-of combinations are enumerated (at most
-   4 × 4 per pathway in practice).
-7. **Explicit substitution** only through group membership (e.g. Additional Mathematics in a Mathematics group).
-8. **Missing vs not met (per group):** if the student entered fewer valid subjects from the group's list than `count`
-   (counting only subjects that are not excluded) → *insufficient information* for that group; otherwise, if the
-   group cannot be satisfied → *not met*. For the wildcard, "entered" means all valid subjects entered. If an excluded
-   (invalid) subject could have changed the result → *invalid information*.
-9. **General policy:** the shared `DIRECT_SPM_GENERAL` policy (BM and Sejarah pass, D2) is ANDed with every SPM
-   pathway; it is never overridden or weakened.
-10. **Published references** (historical Applied Science; unmapped names such as General Science) never satisfy a
-   group. If a group is not satisfied by its listed subjects and the student entered the historical subject, or a
-   candidate subject of an unmapped reference would satisfy it, the group's outcome is *review required* (never
-   *met*, never *not met*).
-11. **Conditions and bridging** never block or satisfy anything academically; a satisfied pathway with either is a
-   *conditional* match. Non-SPM routes are listed, never evaluated, and never applied to SPM results.
-12. **Malformed or invalid rules** (failed validation) are never partially evaluated: the programme's rule state becomes
-    *unverified* (`rule_state` reason `invalid`).
+Implemented by `backend/services/eligibility_evaluator.py`: a pure function of (eligibility object, student
+results) with no AI, network, Firestore or environment access, not yet used by recommendations, routes or the
+repository. The shared policy is always the policy file and the catalogue is always the M4-3D3A catalogue; neither
+can be supplied by a caller.
+
+**Input contract.** `prepare_student({qualification, exam_year, results, profile_complete})` → an immutable, sealed
+`PreparedStudent` (it cannot be constructed or altered by a caller, so a fabricated "normalised" profile is
+impossible). Unknown fields — including any medical or condition data — make the input invalid. `results` (≤ 30
+entries of `{subject, grade}`) are normalised only by the catalogue (exact matching, one grade per subject, lowest on
+conflict, the seven grade statuses). `profile_complete: true` means a subject not entered was not taken;
+`false` means results may still be missing. `evaluate_programme(eligibility, student)` re-validates the eligibility
+object every time; `evaluate_programmes` prepares the student once for several programmes (no ranking).
+
+**Evaluation sequence.**
+
+1. **Student scope** (identical for every programme, so it comes first): malformed input → *invalid student
+   information*; missing qualification or exam year → *insufficient student information*; a qualification other than
+   SPM, or SPM before 2021 → *qualification unsupported* (an alternative route, never "not met").
+2. **Rules:** an unavailable shared policy, a missing or invalid object (including unsupported versions and an omitted
+   or altered policy reference) → *requirements unverified*, never partially evaluated; then `source_conflict` →
+   *conflict*; `unverified` → *unverified*; `incomplete` → *incomplete*; no SPM pathway → *pathway unsupported*.
+   For valid rules the academic evaluation still runs (e.g. U50's published minimum is reported) but no claim is
+   made.
+3. **Academic evaluation** per SPM pathway, ANDed with the shared policy groups (BM and Sejarah pass), on the
+   **confirmed profile**: recognised subjects with valid grades only. Unknown, unrecognised, pending-alias, conflicting,
+   absent (TH), missing-grade, invalid-grade, CEFR and historical entries never count. Grade comparison uses the
+   catalogue's ordinal scale (A+ > A > … > G; A+ and A distinct).
+   - `min_credits` / `min_at_grade` count distinct subjects; non-exclusive groups count qualifying subjects
+     independently (a Mathematics credit satisfies a Mathematics group and counts towards `min_credits`).
+   - Exclusive groups of the chosen any-of alternatives are filled by an **exact maximum bipartite matching**
+     (Kuhn's augmenting paths; a free subject is tried before re-routing, most-constrained slots first — affecting
+     only which subject the explanation names). A subject fills at most one exclusive slot; a slot accepts only a
+     subject in its list (or any subject for `*`) at or above its minimum grade. Every combination of alternatives
+     (≤ 4³) is tried; satisfied if any combination is.
+   - **Missing, invalid or review-dependent information.** If the confirmed profile does not satisfy the pathway, it
+     is re-checked with every unknown resolved in the student's favour: *missing* = missing grades and, for an
+     incomplete profile, every subject not entered (at A+); *invalid* = invalid/CEFR grades (at A+) and unrecognised
+     entries (each "could be" any subject not otherwise entered, at its entered grade); *review* = historical subjects
+     (only where a requirement names them, plus wildcard and counts) and the candidate subjects of unmapped published
+     references (e.g. Sains for "General Science"). Still unsatisfied → **not met** (definitive). Otherwise the
+     outcome is *invalid information* if the invalid unknowns alone could satisfy it, else *insufficient
+     information* if the missing ones could, else *review required*. Absent (TH) is a confirmed non-result: an absent
+     compulsory subject is not met, never unknown. This replaces the earlier per-group approximation and is exact for
+     the confirmed profile; it is conservative for unknowns (it may report uncertainty, never a false match).
+4. **Conditions and bridging** never satisfy or block anything academically: a satisfied pathway with either is
+   *met with conditions*. They are reported, never inferred (no medical, colour-vision or interview data is accepted).
+5. **Best pathway:** met > met with conditions or bridging > invalid > insufficient > review > not met; ties: no
+   bridging first, then fewer conditions, then pathway ID (never declaration order). A successful pathway is never
+   rejected because another alternative fails, and an unused alternative's historical reference never blocks it.
+6. **Claim:** only VERIFIED or PROVISIONAL rules (section 5.1) with a met pathway give a positive claim:
+   `positive_claim` `verified` (verified sources **and** confirmed intake) or `provisional`; `conditional` true when
+   conditions or bridging apply. Intake applicability is always reported separately.
+
+**Scope of a claim and obligations of future callers (owner verification, 2 Dec 2026).**
+
+- **Intake.** The evaluator takes no student intake. `positive_claim: verified` means verified sources **and**
+  applicability confirmed **only for the intakes in `rules.intakes`**; it is never a claim for any other intake.
+  Verified rules with unconfirmed applicability, and provisional rules with confirmed applicability, are
+  `provisional`. **M4-3D3D must match the student's intended intake explicitly**: if the intake is not listed, or no
+  intake is selected, the claim may only be presented as provisional (or with the covered intakes named).
+- **Hypothetical grades** (the favourable re-check) only decide between not met and invalid / insufficient / review.
+  They never enter credit counts, evidence, the confirmed profile or a claim, and one uncertain entry is one
+  hypothetical subject. Tested: removing every uncertain entry never removes a claim.
+- **Issues are always reported.** A match can coexist with recorded input issues (e.g. an unknown subject or Applied
+  Science that the confirmed grades did not need). M4-3D3D must show every `student.issues` entry and must not treat
+  a profile that still needs correction (any issue other than `duplicate_subject` / `conflicting_grades`) as final.
+- **Sejarah / BM states:** pass → met; G or TH (absent) → not met; not taken in a complete profile → not met;
+  missing grade or omitted from an incomplete profile → insufficient information; invalid grade → invalid
+  information.
+- **No assessment score** (or any non-result field) is accepted as input, so it cannot influence eligibility.
+- **The sealed profile** is an internal Python correctness guard, not a security boundary; API callers must build
+  profiles from request data with `prepare_student`.
+
+**Output** (a JSON-serialisable dict, deterministic order): `evaluator_version`; `outcome` (section 5.2);
+`positive_claim` (`verified` | `provisional` | null); `conditional`; `academic_outcome` (`met` | `met_conditional` |
+`invalid_information` | `insufficient_information` | `review_required` | `not_met` | `not_evaluated`);
+`selected_pathway`; `reasons` (stable `code`, message, optional `refs`); `student` (scope status, exam year, profile
+completeness, confirmed credit count and subjects, every normalisation issue with the original input); `rules` (rule
+state and reason, schema version, revision, verification and applicability status, intakes, validation errors);
+`general_policy` (ID, version, outcome, per-requirement evidence); `pathways` (each with outcome, uncertainty
+categories, unmet requirement IDs, `min_credits`/`min_at_grade` evidence, per-requirement evidence with the subjects
+used, the selected any-of alternative, the exclusive allocation, conditions and bridging); `conditions`, `bridging`
+and `uncertainty` of the selected pathway; `other_routes` (information only). No ranking or assessment score.
+
+**Complexity.** Bounded by the schema limits: ≤ 4 pathways × ≤ 64 combinations × ≤ 5 profile scenarios; a matching
+of ≤ 160 slots (8 exclusive groups × count 20) against ≤ about 125 holdings. Measured: the 13 fixtures with an
+incomplete profile (the largest scenario) evaluate in about 40 ms in total.
 
 ## 5. Result states and Top 3
 
@@ -271,14 +331,19 @@ only for `RULES_VERIFIED` and `RULES_PROVISIONAL`.
 | `PROVISIONAL_ACADEMIC_MATCH` | Academic rules met under PROVISIONAL rules; no conditions or bridging | Only labelled: "matches the published requirements; 2027 requirements not yet confirmed" |
 | `CONDITIONAL_ACADEMIC_MATCH` | Academic rules met (verified or provisional), but conditions or bridging apply | Only labelled, with the conditions; never as unconditional |
 | `ACADEMIC_REQUIREMENTS_NOT_MET` | Every SPM pathway fails with valid input | No |
-| `INSUFFICIENT_STUDENT_INFORMATION` | No pathway failed definitively; a needed result is missing | No |
-| `INVALID_STUDENT_INFORMATION` | A needed subject was excluded as invalid, unknown or unresolvable | No |
-| `REQUIREMENTS_UNVERIFIED_OR_INCOMPLETE` | Rule state UNVERIFIED or INCOMPLETE | No ("requirements being confirmed") |
+| `INSUFFICIENT_STUDENT_INFORMATION` | No pathway failed definitively; a needed result is missing (missing grade, profile incomplete) or the qualification/exam year is missing | No |
+| `INVALID_STUDENT_INFORMATION` | Malformed input, or an invalid grade or unrecognised subject could change the outcome | No |
+| `REVIEW_REQUIRED` | Only a historical subject or an unmapped published reference (e.g. General Science → Sains) could change the outcome | No ("needs review") |
+| `QUALIFICATION_UNSUPPORTED` | Not SPM, or SPM before 2021: outside the evaluated scope, never a failed requirement | No ("alternative route") |
+| `REQUIREMENTS_UNVERIFIED` | Rules missing, invalid, unverified, or the shared policy unavailable | No ("requirements being confirmed") |
+| `REQUIREMENTS_INCOMPLETE` | Rule state INCOMPLETE (academic evidence still reported) | No ("requirements being confirmed") |
 | `REQUIREMENTS_CONFLICT` | Rule state CONFLICT | No ("official sources differ") |
 | `PATHWAY_UNSUPPORTED` | No SPM pathway (only other qualifications) | No ("entry through other qualifications") |
 
-Precedence: rule states first (CONFLICT, then UNVERIFIED/INCOMPLETE: never a positive claim); then the best SPM pathway
-outcome: match (verified or provisional, unconditional) → conditional match → otherwise INVALID → INSUFFICIENT → NOT MET.
+Precedence (implemented): student scope first (invalid input, missing qualification information, unsupported
+qualification or year — the same for every programme); then rule states (unverified/invalid/missing, CONFLICT,
+UNVERIFIED, INCOMPLETE, no SPM pathway: never a positive claim); then the best SPM pathway outcome: match (verified or
+provisional, unconditional) → conditional match → otherwise INVALID → INSUFFICIENT → REVIEW → NOT MET.
 
 ### 5.3 Top 3 and response
 
@@ -467,7 +532,7 @@ pending alias's status requires a further owner decision with evidence.
 ## 8. Implementation milestones and acceptance criteria
 
 Milestone names (owner, 2 Dec 2026): **M4-3D3A** = phase B (subject catalogue, committed `e5347b5`); **M4-3D3B** =
-phase C (schema and validation, implemented, uncommitted); **M4-3D3C** = phase D (evaluator); **M4-3D3D** = phase E (recommendation integration, E3/E4);
+phase C (schema and validation, committed `e75b6ee`); **M4-3D3C** = phase D (evaluator, implemented, uncommitted); **M4-3D3D** = phase E (recommendation integration, E3/E4);
 **M4-3D4A** = phase F (reviewed programme criteria, T101 preparation); **M4-3D4B** = phase G read-only planner extension
 (including U52 and M101 review); **M4-3D4C** = phase G emulator migration and cut-over; **M4-3D5** = phase H; **M4-4** =
 phase I. Each starts only with separate approval.
@@ -478,7 +543,7 @@ phase I. Each starts only with separate approval.
 | **A** Design and source research | This document | Owner approval | — (this step) |
 | **B** SPM subject catalogue and normaliser | Catalogue JSON (LP-S21 subjects; approved aliases), loader, validator, normaliser replacing `SUBJECT_ALIASES`; reporting of unknown/invalid entries | No invented codes; every code cites LP-S21; proposed aliases inactive; current baseline and M4-3D1 tests pass (after alias approval); unknown subjects never counted; full suite green | Owner approves the aliases and grade-scale basis |
 | **C** Schema validation | **Implemented as a standalone validator** (`eligibility_schema.py`), shared policy file and fixtures. Repository/API integration deliberately deferred to the cut-over (phase G): adding it now would change which documents the repository accepts without any benefit | Legacy documents' API output byte-identical (tested: an `eligibility` field is ignored by the repository); malformed objects → unverified; limits enforced (section 3) | Approval |
-| **D** Evaluator | Pure structured evaluator (section 4) with synthetic fixtures; property tests for order-independence and exclusive allocation | All section 9 synthetic cases pass; permuting subjects or rules never changes outcomes; no wiring into recommendations | Approval |
+| **D** Evaluator | **Implemented (M4-3D3C):** pure structured evaluator (section 4) evaluated against the 13 schema fixtures and synthetic profiles; order-independence, greedy counterexamples and an exhaustive matching oracle | All section 9 synthetic cases pass; permuting subjects or rules never changes outcomes; no wiring into recommendations | Approval |
 | **E** E3/E4 and integration | Result states, Top 3 handling (section 5), E3, E4, comparison run (section 6) | Comparison: zero unexpected differences; every expected difference registered; legacy parity for unaffected inputs; provisional labels always present | Approval |
 | **F** Programme rules | Reviewed rule files for all 36 records with sources and states (unresolved where needed) | Every audit finding represented or marked unresolved; D50/D51 identical rules; no invented criteria | Owner review of each file |
 | **G** Planner extension and emulator migration | Read-only plan for `eligibility` (+ 2027 catalogue), then owner-approved emulator write and read-only verification; cut-over | IDs and references unchanged; preconditions; diff reviewed; legacy evaluator removed | Owner approval of the dry run, then of the write |
