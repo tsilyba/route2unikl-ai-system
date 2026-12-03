@@ -60,7 +60,7 @@ from services import eligibility_schema as schema  # noqa: E402
 from services import firestore_storage as storage  # noqa: E402
 from services import program_repository as repository  # noqa: E402
 
-EXECUTOR_VERSION = "M4-3D4C-R1"
+EXECUTOR_VERSION = "M4-3D4C-R1.1"
 REPOSITORY_ROOT = BACKEND_DIR.parent
 REQUIRED_PROJECT_ID = planner.REQUIRED_PROJECT_ID
 REQUIRED_FIRESTORE_HOST = planner.REQUIRED_FIRESTORE_HOST
@@ -104,6 +104,7 @@ class ApprovedPlan(NamedTuple):
     planner_version: str
     source_checkpoint: str
     update_times: Mapping[str, str]
+    expected_post_fingerprint: Optional[str] = None   # when set, the rebuilt expected post-state must match it
 
 
 BASELINE_UPDATE_TIMES = MappingProxyType({doc_id: _BASELINE_UPDATE_TIME for doc_id in _BASELINE_IDS})
@@ -122,17 +123,31 @@ REJECTED_PLAN = ApprovedPlan(
     planner_version="M4-3D4B.1",
     source_checkpoint="1774de4ec1cbefe67f9c29482f7b6369d49def0f",
     update_times=BASELINE_UPDATE_TIMES,
+    expected_post_fingerprint="37c8d15065949dd5c6dcc11fb848c496fbba6baefc81be66c710511123c0ce70",
 )
 REJECTED_REASON = ("rejected by Firestore on 3 Dec 2026 (M4-3D4C.2: InvalidArgument, nested arrays in T07's "
                    "eligibility); it must never be executed again")
 REJECTED_IDENTIFIERS = frozenset({REJECTED_PLAN.plan_fingerprint, REJECTED_PLAN.plan_file_sha256,
                                   REJECTED_PLAN.operation_set_fingerprint})
 
-# NO plan is currently approved. The corrected M4-3D4C-R1 plan awaits explicit owner approval; until an approved
-# ApprovedPlan is set here in a separately reviewed change, every mode (offline, check, execute) refuses.
-APPROVED: Optional[ApprovedPlan] = None
-NO_APPROVAL = ("no migration plan is currently approved: the M4-3D4B plan was " + REJECTED_REASON +
-               ", and the corrected M4-3D4C-R1 plan awaits explicit owner approval")
+# The corrected M4-3D4C-R1 plan, APPROVED BY THE OWNER FOR EXECUTOR BINDING on 3 Dec 2026 (T07 revision 2; read-only
+# dry run against the original baseline). Binding is not authorisation to run: --execute still requires the approved
+# plan fingerprint, --confirm-project and a backup directory, and the owner's separate authorisation of the run.
+# source_checkpoint is the remediation commit that produced the corrected artefact, manifest and planner.
+APPROVED: Optional[ApprovedPlan] = ApprovedPlan(
+    plan_fingerprint="589add11f94b18e036a747f10560b3c52498dd9497003067eb76abb60600af01",
+    plan_file_sha256="a7da96266a886797bc7ec0b42a761d141032d378a7c9ceb25e6eadaf2f85dc64",
+    reviewed_fingerprint="ed9ede0f160db2272d5792ecfbf9147eaebcaaba76e2627d3ada0e81fac9cef3",
+    manifest_fingerprint="a87f5cc94875a94171d6595d4090ec9cf20be6942528b97ff576eaa02064e229",
+    baseline_content_fingerprint="47ed9e182d2417438335e45e532e95f4dc9d52184a8a97bea3d51c12516983d7",
+    baseline_version_fingerprint="25f7c86d96cf1c3cf3d264eb32267102b85f8a44a0273e8af3750ae036eaeb17",
+    operation_set_fingerprint="24cf1d1c71358439d7f751d86482fc323389d5edf6c28203ed97b28355c1b5b6",
+    planner_version="M4-3D4B.2",
+    source_checkpoint="61676fda1c9fbf37398b485cd316d28f447446d7",
+    update_times=BASELINE_UPDATE_TIMES,
+    expected_post_fingerprint="b2c34399923a680a18e767c2a281029a58d8157892133fc450c344ac577f9fd8",
+)
+NO_APPROVAL = ("no migration plan is approved for this executor: the M4-3D4B plan was " + REJECTED_REASON)
 
 # Outcomes and database states (machine-readable).
 VALIDATION_REJECTED = "validation_rejected"
@@ -302,6 +317,8 @@ def validate_plan(raw: bytes, sources: Sources, approved: Optional[ApprovedPlan]
     post_fingerprint = planner.snapshot({doc_id: planner.StoredDocument(data, None)
                                          for doc_id, data in expected_post.items()}).content_fingerprint
     validated = ValidatedPlan(saved, writes, baseline, expected_post, post_fingerprint)
+    if approved.expected_post_fingerprint is not None and post_fingerprint != approved.expected_post_fingerprint:
+        reasons.append("the expected post-migration state differs from the approved expected post-state fingerprint")
     reasons.extend(storage_problems(validated))   # M4-3D4C-R1: refuse anything Firestore would reject
     if reasons:
         raise ExecutorRefused(VALIDATION_REJECTED, reasons)

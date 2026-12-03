@@ -265,19 +265,35 @@ def documented_replacement():
 
 
 class ApprovalBindingTests(unittest.TestCase):
-    def test_no_plan_is_approved_and_every_mode_refuses(self):
-        self.assertIsNone(ex.APPROVED)
+    def test_the_executor_is_bound_to_exactly_the_documented_approved_replacement(self):
+        documented = documented_replacement()
+        approved = ex.APPROVED
+        for name, value in documented.items():
+            self.assertEqual(getattr(approved, name), value, name)
+        self.assertEqual(approved.planner_version, planner.PLANNER_VERSION)
+        self.assertEqual(dict(approved.update_times), dict(ex.BASELINE_UPDATE_TIMES))
+        self.assertEqual(len(approved.update_times), 35)
+        self.assertRegex(approved.source_checkpoint, r"^[0-9a-f]{40}$")
+        self.assertIn(approved.source_checkpoint, (BACKEND_DIR.parent / "docs" / "CATALOGUE_2027_MIGRATION.md")
+                      .read_text(encoding="utf-8"))
+        self.assertIs(ex._approval(approved), approved, "the binding never names the rejected plan")
+        self.assertNotEqual(approved.plan_fingerprint, ex.REJECTED_PLAN.plan_fingerprint)
+
+    def test_without_any_approval_every_mode_refuses(self):
         for mode in ("offline", "check", "execute"):
             with self.subTest(mode=mode), mock.patch.dict(os.environ, EMULATOR_ENV, clear=True):
                 record = ex.execute(Path("unused.json"), mode=mode, approve="x", confirm_project="demo-route2unikl",
                                     backup_dir=Path("unused"), deps=ex.Dependencies(
                                         mock.Mock(side_effect=AssertionError("connect")),
-                                        mock.Mock(side_effect=AssertionError("sources")), lambda: None))
+                                        mock.Mock(side_effect=AssertionError("sources")), lambda: None), approved=None)
                 self.assertEqual(record["outcome"], ex.VALIDATION_REJECTED)
                 self.assertEqual(record["reasons"], [ex.NO_APPROVAL])
                 self.assertIsNone(record["approved_plan_fingerprint"])
-        output = []
-        self.assertEqual(ex.run(["--plan", "unused.json", "--offline"], out=output.append), ex.EXIT_REFUSED)
+
+    def test_a_wrong_expected_post_state_is_refused(self):
+        with self.assertRaises(ex.ExecutorRefused) as context:
+            ex.validate_plan(RAW, SOURCES, APPROVAL._replace(expected_post_fingerprint="e" * 64))
+        self.assertIn("expected post-state fingerprint", " ".join(context.exception.reasons))
 
     def test_the_rejected_plan_can_never_be_approved_or_executed(self):
         rejected = ex.REJECTED_PLAN
@@ -333,6 +349,37 @@ class ApprovalBindingTests(unittest.TestCase):
         approval = bound(test_only_approval())[0]._replace(plan_file_sha256=documented["plan_file_sha256"])
         validated = ex.validate_plan(raw, SOURCES, approval)
         self.assertEqual(len(validated.writes), 35)
+
+    @unittest.skipUnless(R1_EVIDENCE_PLAN.is_file(), "the saved M4-3D4C-R1 evidence is not on this machine")
+    def test_the_saved_corrected_plan_passes_offline_with_the_real_binding(self):
+        validated = ex.validate_plan(R1_EVIDENCE_PLAN.read_bytes(), SOURCES)
+        self.assertEqual(validated.expected_post_fingerprint, ex.APPROVED.expected_post_fingerprint)
+        kinds = [op.kind for op in validated.writes]
+        self.assertEqual((kinds.count("UPDATE"), kinds.count("ARCHIVE"), len(kinds)), (34, 1, 35))
+        self.assertNotIn(ex.T101_ID, [op.program_id for op in validated.writes])
+        output = []
+        with mock.patch.dict(os.environ, {}, clear=True):
+            code = ex.run(["--plan", str(R1_EVIDENCE_PLAN), "--offline"],
+                          deps=ex.Dependencies(mock.Mock(side_effect=AssertionError("connect")), ex.load_sources,
+                                               lambda: None), out=output.append)
+        record = json.loads(output[0])
+        self.assertEqual((code, record["outcome"], record["plan"]["expected_post_fingerprint"]),
+                         (ex.EXIT_OK, ex.CHECK_PASSED, ex.APPROVED.expected_post_fingerprint))
+
+    @unittest.skipUnless(R1_EVIDENCE_PLAN.is_file(), "the saved M4-3D4C-R1 evidence is not on this machine")
+    def test_a_modified_replacement_plan_or_wrong_approval_is_refused(self):
+        raw = R1_EVIDENCE_PLAN.read_bytes()
+        for changed in (raw.replace(b'"updates": 34', b'"updates": 35'), raw + b" ", raw.replace(b"\r\n", b"\n")):
+            with self.subTest(size=len(changed)):
+                with self.assertRaises(ex.ExecutorRefused):
+                    ex.validate_plan(changed, SOURCES)
+        with mock.patch.dict(os.environ, EMULATOR_ENV, clear=True):
+            for approve in ("0" * 64, ex.REJECTED_PLAN.plan_fingerprint, ex.APPROVED.plan_fingerprint.upper()):
+                record = ex.execute(R1_EVIDENCE_PLAN, mode="execute", approve=approve, confirm_project="demo-route2unikl",
+                                    backup_dir=Path(TEMP_ROOT), deps=ex.Dependencies(
+                                        mock.Mock(side_effect=AssertionError("connect")), ex.load_sources, lambda: None))
+                self.assertEqual(record["outcome"], ex.VALIDATION_REJECTED, approve)
+                self.assertTrue(any("approve-plan-fingerprint" in r for r in record["reasons"]))
 
     def test_the_synthetic_plan_validates(self):
         validated = ex.validate_plan(RAW, SOURCES, APPROVAL)

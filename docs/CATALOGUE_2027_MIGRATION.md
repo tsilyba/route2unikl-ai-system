@@ -429,8 +429,9 @@ separate module, [backend/scripts/execute_catalogue_2027_emulator.py](../backend
 - `--plan PLAN --execute --approve-plan-fingerprint <fingerprint> --confirm-project demo-route2unikl --backup-dir
   <absolute directory outside the repository>`: the only write path.
 
-**Command that would eventually execute the migration — NOT AUTHORISED TO RUN YET** (only after the owner approves
-M4-3D4C.2 and the preconditions below are met):
+**Command that would execute the migration retry — NOT AUTHORISED TO RUN YET** (the corrected plan, section 4.11;
+only after the owner separately authorises one retry and the preconditions below are met; the M4-3D4B plan is
+rejected permanently):
 
 ```powershell
 # NOT AUTHORISED TO RUN YET. From backend/, in a new PowerShell window, with competing programme writers stopped.
@@ -439,9 +440,9 @@ $env:ROUTE2UNIKL_EMULATOR_PROJECT_ID = 'demo-route2unikl'
 $env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
 $env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
 .venv\Scripts\python.exe -m scripts.execute_catalogue_2027_emulator `
-    --plan <evidence folder>\M4-3D4B\m4-3d4b_emulator_plan.json --execute `
-    --approve-plan-fingerprint bbddbf73340f03cc209d7c0990f4962dece3b5a2bea23de6bc193145a467863e `
-    --confirm-project demo-route2unikl --backup-dir <evidence folder>\M4-3D4C
+    --plan <evidence folder>\M4-3D4C-R1\m4-3d4c-r1_emulator_plan.json --execute `
+    --approve-plan-fingerprint 589add11f94b18e036a747f10560b3c52498dd9497003067eb76abb60600af01 `
+    --confirm-project demo-route2unikl --backup-dir <evidence folder>\M4-3D4C-R2
 ```
 
 **Execution sequence** (each step fail-closed; nothing is written before step 5):
@@ -607,8 +608,9 @@ invalid nested entity"*, caused by *"Nested arrays are not allowed"*.
 
 ### 4.11 M4-3D4C-R1 Firestore storage remediation (3 Dec 2026): corrected plan AWAITING OWNER APPROVAL
 
-**Status:** remediation implemented and tested offline. A strictly read-only dry run has been done. **Nothing has been
-written, the migration has not been retried, and the corrected plan is NOT approved and NOT executable.**
+**Status:** remediation committed as `61676fda1c9fbf37398b485cd316d28f447446d7`. A strictly read-only dry run has been done. The corrected
+plan was **approved by the owner for executor binding** and is bound in the executor (next commit). **Nothing has
+been written, the migration has not been retried, and the retry is NOT authorised.**
 
 **The rejected plan stays rejected.**
 
@@ -616,8 +618,8 @@ written, the migration has not been retried, and the corrected plan is NOT appro
   4.10). It must never be executed again, and its evidence is kept unchanged.
 - The executor now carries it only as `REJECTED_PLAN`. Any plan file, plan fingerprint, operation set or approval that
   names it is refused.
-- No plan is approved (`APPROVED = None`), so every executor mode (`--offline`, the default check, `--execute`) refuses
-  until a reviewed change sets an approval.
+- Until the binding commit, no plan was approved (`APPROVED = None`) and every mode refused. Since then `APPROVED`
+  holds only the corrected plan below; without an approval every mode still refuses.
 - The database was already at the original baseline, so the backup was **not** restored.
 
 **Root cause:** T07's eligibility had an array of arrays (`any_of`) at
@@ -695,10 +697,11 @@ and read-only reconciliation are unchanged.
 - Evidence: a `migration-evidence/M4-3D4C-R1/` folder next to the working tree, holding the plan, the summary,
   `EVIDENCE.txt` and the proposed binding. The M4-3D4B and M4-3D4C evidence is unchanged.
 
-**Proposed replacement approval binding: NOT APPROVED, awaiting the owner's explicit review.** To approve it, a
-separately reviewed change would set the executor's `APPROVED` to an `ApprovedPlan` with exactly these values, planner
-version `M4-3D4B.2`, the 35 baseline update times (`BASELINE_UPDATE_TIMES`), and the commit that contains this
-remediation as the source checkpoint:
+**Replacement approval binding: APPROVED by the owner for executor binding (3 Dec 2026) and BOUND in the executor.**
+The executor's `APPROVED` holds exactly these values, planner version `M4-3D4B.2`, the 35 baseline update times
+(`BASELINE_UPDATE_TIMES`), the expected post-state fingerprint (now also enforced), and the remediation commit
+`61676fda1c9fbf37398b485cd316d28f447446d7` as the source checkpoint. Executor version `M4-3D4C-R1.1`. **Binding is not authorisation to
+run:** the retry needs the owner's separate authorisation and the explicit `--execute` arguments.
 
 <!-- M4-3D4C-R1 PROPOSED REPLACEMENT BINDING -->
 - `plan_fingerprint`: `589add11f94b18e036a747f10560b3c52498dd9497003067eb76abb60600af01`
@@ -711,8 +714,10 @@ remediation as the source checkpoint:
 - `expected_post_fingerprint`: `b2c34399923a680a18e767c2a281029a58d8157892133fc450c344ac577f9fd8`
 <!-- END PROPOSED BINDING -->
 
-Tests prove that the committed sources reproduce exactly these values, using a test-only binding. There is no bypass
-and no accept-any-plan option.
+Tests prove that the committed sources reproduce exactly these values and that the executor holds exactly these
+values. The saved corrected plan passes `--offline` with the real binding (`check_passed`, expected post-state
+`b2c34399…9fd8`). A modified plan, a wrong approval fingerprint, a wrong expected post-state and the rejected
+M4-3D4B plan are refused. There is no bypass and no accept-any-plan option.
 
 ### 4.8 Keeping the old and new views consistent
 
