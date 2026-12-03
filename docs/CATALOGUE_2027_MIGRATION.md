@@ -783,6 +783,118 @@ record (`6bbe610e7b90102801532049ac2bb2c9a1a45c1ae95e879961944f499102957d`), the
   - owner verification.
 - **Not done:** no production or staging change; no ChromaDB re-index; the runtime JSON is unchanged.
 
+### 4.13 M4-3D5 read-only validation of the migrated emulator catalogue (3 Dec 2026): PASSED, NOT COMMITTED
+
+The R2 documentation is committed as `ddbe2d593cced038b993c8bdd0ca17065fbc9363`. M4-3D5 checked the migrated catalogue in the
+running local emulator, reading the actual Firestore documents (never the reviewed JSON artefact) with synthetic SPM
+profiles only. It wrote nothing, activated no endpoint and called no AI provider.
+
+**Module:** `backend/integration_tests/test_migrated_catalogue_emulator.py` (emulator integration package; refuses to
+run unless the emulator variables and a `demo-` project are set). Result: **15 tests, `OK`**. Run it with:
+
+```powershell
+# From backend/, against the already running local emulator (demo-route2unikl). Read-only.
+$env:ROUTE2UNIKL_FIREBASE_MODE = 'emulator'
+$env:ROUTE2UNIKL_EMULATOR_PROJECT_ID = 'demo-route2unikl'
+$env:GCLOUD_PROJECT = 'demo-route2unikl'
+$env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+.venv\Scripts\python.exe -u -m unittest integration_tests.test_migrated_catalogue_emulator -v
+```
+
+**Database integrity**
+
+| | Content | Update times | Documents |
+|---|---|---|---|
+| Before | `b2c34399923a680a18e767c2a281029a58d8157892133fc450c344ac577f9fd8` | `d78bb5458b5b80d4d5059c8132605b5099837c2a65e27553583b8f7c580ea82b` | 35 (34 active, 1 archived) |
+| After | identical | identical | identical |
+
+The module uses only `stream()` reads, and a source test proves it contains no write call. **Zero database writes.**
+
+**What was checked (all passed):**
+
+- **Stored state:** 34 schema- and storage-valid eligibility objects (31 provisional, 3 incomplete: U50, C50, H50);
+  the stored rules equal the reviewed artefact; T07 is revision 2; intakes Jan/Feb 13, July 34, October 1 (U03 only).
+- **Repository retrieval** (`services/program_repository.py` against the emulator):
+  - the default listing gives 34 active programmes, without `eligibility`;
+  - the legacy public fields equal the stored ones;
+  - `include_eligibility=True` exposes the rules;
+  - `include_archived=True` gives 35;
+  - `get_program` returns M101 (new title and code) and U52 (MIDI identity);
+  - T101 and the archived programme raise `ProgramNotFound`;
+  - D50 and D51 are separate documents;
+  - no unknown field reaches the public output.
+- **Programme rules:** all 161 hand-written scenarios of the reviewed catalogue give the expected outcome on the
+  **stored** rules. The targeted checks:
+  - D50/D51 grade B;
+  - T07's three pathways, plus the Biology grade-G failure;
+  - D01/D04, D05 (conditional), D06/T05, R03/R04 (conditional), A511, U03 (the only October programme), M101 and U52;
+  - U50/C50/H50 never recommended (incomplete).
+- **Recommendation matrix (18 synthetic profiles):** in every case the actual eligible set and the
+  `recommendation_status` equal the hand-written expectation. In every case:
+  - Top 3 at most three; conditional alternatives listed separately; nothing incomplete or archived;
+  - the claim stays provisional; IDs, titles and institutes match Firestore;
+  - every recommended programme offers the selected intake; ranking is deterministic.
+
+| Profile | Eligible | Top 3 | Conditional | Status |
+|---|---|---|---|---|
+| Strong science, July | 31 | A04, C06, C04 | T07, D05, R04 | final |
+| Strong science, Jan/Feb | 12 | Q02, R05, B02 | D05, R03 | final |
+| Strong science, October | 1 | U03 | — | final |
+| Business/arts, July | 9 | A04, Q02, A01 | — | final |
+| Computing interest, July | 9 | A52, A01, R05 | — | final |
+| Engineering, July | 17 | C06, C04, A01 | — | final |
+| Maths + Physics only, July / October | 10 / 1 | C06, C04, B02 / U03 | — | final |
+| No credits; failed BM; failed Sejarah | 0 | — | — | final |
+| Incomplete profile; invalid BM grade; conflicting duplicate Mathematics | 0 | — | — | preliminary |
+| SVM; SPM 2019; invalid intake | 0 | — | — | not_available |
+| No intake selected | 31 | as strong science, July | as strong science, July | preliminary |
+
+- **Untrusted assessments:** none, demo, self-reported, malformed and unavailable assessments never add an
+  assessment score.
+- **Legacy recommender:** still works on the migrated documents and exposes no `eligibility`.
+
+**Recommendation-quality findings (existing design, not migration defects; for M4-4):**
+
+1. **Alphabetical Top 3 when nothing distinguishes programmes.** The academic component is student-wide, so with no
+   interests and no trusted assessment every eligible programme gets the same score, and the tie-break (title) decides
+   the Top 3 (for example, "Diploma in Animation" first for a strong science student).
+2. **Coarse interest matching** (`evaluate_interest_match`): the real interest cards
+   (`frontend/src/pages/user/ProfileIngestion.jsx`) send exact category names, which score 98 for that category. A STEM
+   keyword crossover then gives 75 to nearly every other technical category, including Health & Medical Sciences
+   ("science"). For example, a Computing interest ranks R05 Maritime Management third. Free text that is not a category
+   name (for example, "Business") matches nothing and leaves a tie.
+3. **Recommendation for M4-4:** require at least one interest card, or show an unranked eligible list when there is no
+   distinguishing signal; review the interest matcher; use only server-validated assessments.
+
+**Known limitations (unchanged, already documented):**
+
+- R03 MIMET bridging: reported as `ACADEMIC_REQUIREMENTS_NOT_MET`, with the disputed bridging route kept in
+  `other_routes`. It is an unresolved alternative pathway, not a definitive ineligibility.
+- Non-exhaustive subject groups; `other_routes` is not in the `recommend()` response.
+- T101 is blocked.
+- Qualification, exam year, profile completeness and intake are not collected yet.
+- E3/E4 remain in the live path; the runtime JSON and `rag_orchestrator.py` programme IDs are still used.
+
+**No new defect was found.**
+
+**Emulator persistence:**
+
+- `firebase.json` has no import or export settings.
+- The running emulator was started with the documented `--only auth,firestore --project demo-route2unikl`, without
+  `--import` or `--export-on-exit`.
+- **The migrated catalogue therefore exists only in memory** and is lost when the emulator stops.
+- Options, each needing separate approval:
+  - `firebase emulators:export`. It also exports Auth users and the other collections, so it needs approval as a data
+    export.
+  - A later restart with `--import`/`--export-on-exit`.
+  - Reconstruction from a programmes-only snapshot of the migrated state. Repeating the M4-2 import and the R2
+    executor does **not** work as-is: the executor is bound to the original import's update times and refuses a
+    re-imported baseline as divergent (stale).
+
+**Evidence:** `migration-evidence/M4-3D5/` outside the repository (validation run and recommendation matrix with
+before/after fingerprints). Earlier evidence is unchanged.
+
 ### 4.8 Keeping the old and new views consistent
 
 The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),
@@ -823,7 +935,8 @@ Each step is a separate milestone with its own approval, tests and verification.
    T07's eligibility, and nothing was applied; a corrected, re-approved plan is needed. **M4-3D4C-R1 (3 Dec 2026;
    section 4.11):** T07 corrected, storage validation added, corrected plan approved and bound; the rejected plan can
    never execute. **M4-3D4C-R2 (3 Dec 2026; section 4.12):** the corrected migration was committed once and verified
-   in the emulator (`committed_verified`, `expected_post_state`).
+   in the emulator (`committed_verified`, `expected_post_state`). **M4-3D5 (3 Dec 2026; section 4.13):** read-only
+   validation of the migrated emulator catalogue passed with the database unchanged.
 6. **Phase B schema**: make the new fields required once every document has them.
 7. **Later, separately approved**: M4-4 frontend (remove JSON fallbacks), ChromaDB re-index, and any
    production change (owner-authorised only).
