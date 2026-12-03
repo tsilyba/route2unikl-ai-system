@@ -45,6 +45,7 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from core import firebase as core_firebase  # noqa: E402
+from services import firestore_storage  # noqa: E402
 from services import program_repository as repository  # noqa: E402
 
 REQUIRED_PROJECT_ID = "demo-route2unikl"
@@ -149,6 +150,10 @@ def preflight(records: Any) -> Preflight:
         if document != expected:
             # For example a resource with fields beyond title, platform, subject and link: never drop data.
             errors.append(f"{label}: would not be stored unchanged (unexpected nested fields)")
+            continue
+        storage_problems = firestore_storage.document_issues(document, program_id)
+        if storage_problems:  # M4-3D4C-R1: never attempt a write Firestore would reject
+            errors.extend(firestore_storage.describe(storage_problems, f"{label}: not storable in Firestore"))
             continue
         seen.append(program_id)
         if program_id not in documents:

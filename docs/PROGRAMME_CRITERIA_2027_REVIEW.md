@@ -362,6 +362,12 @@ creation blocker (the current pages label programme links "View Details", "Learn
   admission requirements; applicability is unconfirmed for every intake; schema validity alone establishes nothing
   about source correctness.
 
+> **M4-3D4C-R1 (3 Dec 2026):** T07's rule is now **revision 2**. Its three science alternatives are three complete
+> SPM pathways instead of a nested-array any-of, which Firestore cannot store. This is a storage representation
+> only: the published requirements, the interpretations and the provisional status are unchanged. Logical
+> equivalence and the one documented explanatory difference are covered in
+> [CATALOGUE_2027_MIGRATION.md](CATALOGUE_2027_MIGRATION.md) section 4.11.
+
 | Code | Institute | Level | Intakes | Rule status | Validation caveats |
 |---|---|---|---|---|---|
 | U50 | MIDI | Foundation | JAN-FEB, JUL | incomplete | incomplete: field-specific additional credits undefined (D4, FDN-1) |

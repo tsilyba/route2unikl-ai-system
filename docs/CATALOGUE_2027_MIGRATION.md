@@ -395,7 +395,8 @@ stays create-only and is not changed. The execution step would:
 
 ### 4.9 M4-3D4C.1 executor (implemented and tested offline; NOT run)
 
-**Status (3 Dec 2026): implemented, offline-tested; no emulator or Firestore access; no write has ever been made.** A
+**Status (3 Dec 2026): implemented and offline-tested; committed as `5052568`. Its first and only authorised run
+(M4-3D4C.2, section 4.10) was rejected by the emulator, and nothing was applied.** A
 separate module, [backend/scripts/execute_catalogue_2027_emulator.py](../backend/scripts/execute_catalogue_2027_emulator.py)
 (version `M4-3D4C.1`). The planner gained no execution mode.
 
@@ -551,6 +552,168 @@ needed (unknown outcome, failed verification, or a divergent state after a write
 
 T101 stays blocked. Structured recommendations stay inactive.
 
+### 4.10 M4-3D4C.2 authorised emulator run (3 Dec 2026): COMMIT REJECTED, NOTHING APPLIED
+
+The owner authorised one execution of the approved plan against the local emulator (34 updates, the status-only
+archive, one atomic commit attempt). The committed executor (`5052568`) was used unchanged.
+
+| Step | Result |
+|---|---|
+| Prerequisites | HEAD `5052568`; executor, planner, manifest, reviewed artefact, T101 draft and runtime JSON identical to the committed blobs; saved M4-3D4B evidence byte-identical; only the emulator processes running (no backend, Vite, Emulator UI, importer, seeder or other writer); new backup folder outside the repository; no earlier attempt |
+| Offline check | `check_passed` (34 updates, 1 archive, 0 creates, 0 deletions); expected post-state content fingerprint `37c8d15065949dd5c6dcc11fb848c496fbba6baefc81be66c710511123c0ce70` |
+| Read-only baseline check | `check_passed`, `original_baseline` (35 approved active documents, no T101, approved content and update-time fingerprints) |
+| Backup | Written outside the repository and verified by read-back before the commit; offline re-verification: 35 documents, content `47ed9e18…6983d7` and update times `25f7c86d…eaeb17` equal the approved baseline; file SHA-256 `4e1dcfb12bcd5703c67057f30aa2a88b79cc51471c2b8b958f6ca4c2ad6c70cd` |
+| Commit | **Exactly one** batch commit of 35 field-level updates with update-time preconditions: **rejected, `InvalidArgument`** |
+| Reconciliation | Read-only, immediately after: `original_baseline`; update times unchanged (`2026-12-01T01:27:42.837264+00:00`); a later read-only check gave `check_passed`, `original_baseline`, with output byte-identical to the pre-execution check |
+| Outcome | `commit_rejected`; **database unchanged**; no retry, no rollback, no other write |
+
+**Cause (genuine data defect).** The emulator log for the commit (03:22:29Z) says *"Property eligibility contains an
+invalid nested entity"*, caused by *"Nested arrays are not allowed"*.
+
+- **Where:** T07's reviewed eligibility (`pathways[0].requirements[1].any_of`) stores its three science alternatives
+  as an **array of arrays**. This is the schema version 1 `any_of` shape, and it is the only such value among the 35
+  objects.
+- **Why the whole batch failed:** Firestore cannot store an array directly inside an array, and the batch is atomic.
+- **Why it wasn't caught earlier:** the Firestore client library does not check this, and the offline tests and fakes
+  could not detect a server-side storage rule.
+- **The approved plan as it stands:** it can never succeed. It must not be retried.
+
+**Remediation options (not implemented; each needs separate review and approval):**
+
+1. **Data-only fix for T07 (smallest).** Express T07's three science alternatives as three separate SPM pathways (each
+   carrying the complete five-credit rule) instead of one `any_of` requirement, as eligibility revision 2.
+   - This is semantically equivalent: the evaluator already selects the best of several pathways.
+   - The academic requirements do not change, and the T07 expected-outcome tests would be re-run.
+   - It changes the reviewed artefact's fingerprint, so it needs:
+     - a re-bound manifest;
+     - a new read-only plan and dry run;
+     - updated executor approval constants;
+     - a new owner approval and a new run.
+2. **Prevention, recommended with either fix.** A Firestore storability check (no array directly inside an array;
+   valid map keys) in the reviewed-artefact validation and in the executor's pre-commit checks, so the problem is found
+   offline. The executor's record should also keep the server's error message, not only its type.
+3. **Durable schema fix (larger).** Change the stored shape of `any_of` (each alternative as an object holding its
+   groups) in a schema version change with evaluator and test updates. As it stands, the schema version 1 `any_of`
+   shape cannot be stored in Firestore at all.
+
+**State after M4-3D4C.2:**
+
+- **Catalogue unchanged:** `programs` still holds the approved baseline (35 active, 0 archived, no T101, no structured
+  eligibility, no 2027 metadata), and the 2027 catalogue is **not** migrated.
+- **Evidence:** the backup, execution record, check outputs, log excerpt and an evidence summary are kept outside the
+  repository, next to the M4-3D4B evidence.
+- **Unchanged blockers:** T101 stays blocked, structured recommendations stay inactive, and E3/E4 stay open in the live
+  application.
+
+### 4.11 M4-3D4C-R1 Firestore storage remediation (3 Dec 2026): corrected plan AWAITING OWNER APPROVAL
+
+**Status:** remediation implemented and tested offline. A strictly read-only dry run has been done. **Nothing has been
+written, the migration has not been retried, and the corrected plan is NOT approved and NOT executable.**
+
+**The rejected plan stays rejected.**
+
+- The M4-3D4B plan (`bbddbf73340f03cc209d7c0990f4962dece3b5a2bea23de6bc193145a467863e`) failed in M4-3D4C.2 (section
+  4.10). It must never be executed again, and its evidence is kept unchanged.
+- The executor now carries it only as `REJECTED_PLAN`. Any plan file, plan fingerprint, operation set or approval that
+  names it is refused.
+- No plan is approved (`APPROVED = None`), so every executor mode (`--offline`, the default check, `--execute`) refuses
+  until a reviewed change sets an approval.
+- The database was already at the original baseline, so the backup was **not** restored.
+
+**Root cause:** T07's eligibility had an array of arrays (`any_of`) at
+`eligibility.pathways[0].requirements[1].any_of[0..2]`. Firestore refuses it: *"Nested arrays are not allowed"*.
+
+**Correction (T07 only, revision 1 → 2).**
+
+- **What changed:** the single pathway `T07-SPM` with a "Science subjects" any-of became three complete pathways:
+  - `T07-SPM-BIO-CHEM`: Biology or Chemistry credit;
+  - `T07-SPM-PHYSICS-BIOLOGY`: Physics credit, and Biology pass as a non-exclusive group, exactly as before;
+  - `T07-SPM-SCIENCE`: Sains credit, with the General Science and Applied Science references.
+- **What each pathway keeps unchanged:** the Bahasa Melayu credit, the Mathematics or Additional Mathematics credit
+  (with its substitution), the two other distinct credits, the English pass, five credits minimum, the medical
+  condition, sources, interpretations, the provisional verification and the unconfirmed applicability.
+- **Scope:** this is a storage representation correction, not a new academic requirement. The other 34 rule objects
+  are byte-identical: undoing the three documented changes reproduces the original artefact fingerprint
+  `f594a3dd…42a2b6`.
+
+**Logical equivalence**, checked with the existing evaluator in `tests/test_t07_storage_equivalence.py`:
+
+- **25 hand-written boundary cases:** identical decisions and explanation codes. They cover:
+  - Biology, Chemistry, and Physics with Biology D, E, G or missing;
+  - Sains, and the Additional Mathematics substitution;
+  - four versus five credits, and a Biology pass that never counts as a credit slot;
+  - the BM, English and Sejarah boundaries;
+  - the historical Applied Science, the pending General Science alias, and invalid grades;
+  - an incomplete profile, and unsupported qualifications.
+- **Duplicates, intake applicability and recommendation buckets:** identical.
+- **4,000 clean, complete generated profiles:** fully identical.
+- **6,000 noisy generated profiles:** no eligibility decision differs; matches, definitive *not met*, positive claims,
+  conditions and bridging are always equal.
+- **Documented difference:** a rare case (133 of 20,000 noisy profiles in the analysis) where a profile with **both**
+  an invalid grade **and** missing data switches from *insufficient information* to *invalid information*. Both are
+  "cannot decide yet" outcomes in the same recommendation bucket.
+  - Cause: the evaluator reports, within one pathway, the data problem that alone could unlock it, but across pathways
+    it ranks *invalid* above *insufficient*.
+  - Pathway IDs and the explanatory detail of the selected pathway differ by design.
+  - Changing this would need an evaluator change (not in scope).
+
+**Owner decision (3 Dec 2026):** the diagnostic difference is **accepted as a documented limitation**. It cannot produce an inappropriate positive recommendation: the recommendation layer recommends only the three match outcomes, and both *invalid information* and *insufficient information* are excluded and require student correction. Diagnostic consistency is a future **M4-4 student-validation** consideration, not a migration blocker. The evaluator and schema stay unchanged. The replacement plan was approved for executor binding (a separate commit); the migration itself is still not authorised.
+
+**Firestore storage validation** (`backend/services/firestore_storage.py`, separate from the academic schema).
+
+- **What it checks:**
+  - arrays directly inside arrays, at any depth, with exact field paths (arrays inside maps inside arrays are allowed);
+  - supported value types for programme data, and the 64-bit integer range;
+  - field names: not empty, not `__…__`, at most 1,500 bytes;
+  - string and bytes sizes, a nesting depth of at most 20, and the documented document-size formula.
+- **Not covered:** index-entry limits, rate limits and document-ID rules.
+- **Where it is applied:**
+  - every reviewed rule and the T101 proposed document (planner refusal before connecting);
+  - every update payload and projected document (a blocking planner conflict, never "safe");
+  - every executor payload and the whole expected post-state, both before connecting and again before the batch is
+    built;
+  - each queued update;
+  - the importer's preflight.
+
+**Server error evidence.** A rejected commit now records the exception type, the server status code (for example
+`INVALID_ARGUMENT`) and the server message. The message has credential-like values redacted and control characters
+removed, and is limited to 500 characters. The classification, the single attempt, the absence of retry and rollback,
+and read-only reconciliation are unchanged.
+
+**Read-only dry run** (corrected planner `M4-3D4B.2`, 3 Dec 2026; only the emulator processes running):
+
+- 35 documents read (35 active). Content `47ed9e18…6983d7` and update times `25f7c86d…eaeb17` were unchanged before and
+  after, and equal to the original baseline.
+- Operations: 34 UPDATE (M101 title; T07 revision 2), 1 ARCHIVE, 1 CREATE T101 blocked (four blockers), 0 deletions,
+  0 conflicts, 0 drift, 0 storage problems.
+- The saved plan equals the plan rebuilt from the committed sources.
+- Expected post-state:
+  - 35 documents (34 active, 1 archived);
+  - 34 valid eligibility objects: 31 provisional, 3 incomplete, 0 verified;
+  - active intakes Jan/Feb 13, July 34, October 1 (U03 only);
+  - T101 absent.
+- Evidence: a `migration-evidence/M4-3D4C-R1/` folder next to the working tree, holding the plan, the summary,
+  `EVIDENCE.txt` and the proposed binding. The M4-3D4B and M4-3D4C evidence is unchanged.
+
+**Proposed replacement approval binding: NOT APPROVED, awaiting the owner's explicit review.** To approve it, a
+separately reviewed change would set the executor's `APPROVED` to an `ApprovedPlan` with exactly these values, planner
+version `M4-3D4B.2`, the 35 baseline update times (`BASELINE_UPDATE_TIMES`), and the commit that contains this
+remediation as the source checkpoint:
+
+<!-- M4-3D4C-R1 PROPOSED REPLACEMENT BINDING -->
+- `plan_fingerprint`: `589add11f94b18e036a747f10560b3c52498dd9497003067eb76abb60600af01`
+- `plan_file_sha256`: `a7da96266a886797bc7ec0b42a761d141032d378a7c9ceb25e6eadaf2f85dc64`
+- `reviewed_fingerprint`: `ed9ede0f160db2272d5792ecfbf9147eaebcaaba76e2627d3ada0e81fac9cef3`
+- `manifest_fingerprint`: `a87f5cc94875a94171d6595d4090ec9cf20be6942528b97ff576eaa02064e229`
+- `baseline_content_fingerprint`: `47ed9e182d2417438335e45e532e95f4dc9d52184a8a97bea3d51c12516983d7`
+- `baseline_version_fingerprint`: `25f7c86d96cf1c3cf3d264eb32267102b85f8a44a0273e8af3750ae036eaeb17`
+- `operation_set_fingerprint`: `24cf1d1c71358439d7f751d86482fc323389d5edf6c28203ed97b28355c1b5b6`
+- `expected_post_fingerprint`: `b2c34399923a680a18e767c2a281029a58d8157892133fc450c344ac577f9fd8`
+<!-- END PROPOSED BINDING -->
+
+Tests prove that the committed sources reproduce exactly these values, using a test-only binding. There is no bypass
+and no accept-any-plan option.
+
 ### 4.8 Keeping the old and new views consistent
 
 The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),
@@ -587,7 +750,10 @@ Each step is a separate milestone with its own approval, tests and verification.
    **M4-3D4B (done, read-only, 2 Dec 2026; section 4.7):** extend the read-only planner to add the reviewed `eligibility` objects and
    `application_intakes` from the reviewed artefact to the 34 updates, legacy fields preserved, and to keep T101 as a
    blocked create; **M4-3D4C.1 (done offline, 3 Dec 2026; section 4.9):** separate executor implemented and tested,
-   not run; **M4-3D4C.2:** owner-approved emulator execution.
+   not run; **M4-3D4C.2 (3 Dec 2026; section 4.10):** the authorised run was rejected because of nested arrays in
+   T07's eligibility, and nothing was applied; a corrected, re-approved plan is needed. **M4-3D4C-R1 (3 Dec 2026;
+   section 4.11):** T07 corrected, storage validation added, corrected plan dry-run read-only and awaiting owner
+   approval; the rejected plan can never execute.
 6. **Phase B schema**: make the new fields required once every document has them.
 7. **Later, separately approved**: M4-4 frontend (remove JSON fallbacks), ChromaDB re-index, and any
    production change (owner-authorised only).

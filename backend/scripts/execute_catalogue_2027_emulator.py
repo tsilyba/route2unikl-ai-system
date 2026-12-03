@@ -45,6 +45,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from types import MappingProxyType
@@ -56,9 +57,10 @@ if str(BACKEND_DIR) not in sys.path:
 
 from scripts import migrate_catalogue_2027_emulator as planner  # noqa: E402
 from services import eligibility_schema as schema  # noqa: E402
+from services import firestore_storage as storage  # noqa: E402
 from services import program_repository as repository  # noqa: E402
 
-EXECUTOR_VERSION = "M4-3D4C.1"
+EXECUTOR_VERSION = "M4-3D4C-R1"
 REPOSITORY_ROOT = BACKEND_DIR.parent
 REQUIRED_PROJECT_ID = planner.REQUIRED_PROJECT_ID
 REQUIRED_FIRESTORE_HOST = planner.REQUIRED_FIRESTORE_HOST
@@ -104,7 +106,12 @@ class ApprovedPlan(NamedTuple):
     update_times: Mapping[str, str]
 
 
-APPROVED = ApprovedPlan(
+BASELINE_UPDATE_TIMES = MappingProxyType({doc_id: _BASELINE_UPDATE_TIME for doc_id in _BASELINE_IDS})
+
+# The M4-3D4B plan approved for M4-3D4C.2. Firestore REJECTED its commit on 3 Dec 2026 (InvalidArgument: "Nested arrays
+# are not allowed" in T07's eligibility); nothing was applied. It must never be executed again: it is kept only so
+# that it, or any approval naming it, is refused explicitly.
+REJECTED_PLAN = ApprovedPlan(
     plan_fingerprint="bbddbf73340f03cc209d7c0990f4962dece3b5a2bea23de6bc193145a467863e",
     plan_file_sha256="c7ff3ad2db210d7487155bc0e9fc86dab7921377fca356d50126b3675fb9e7b3",
     reviewed_fingerprint="f594a3dd4ea09c0afecb9dc5c07d3f048ed10667dc9e10e9145eab819f42a2b6",
@@ -114,8 +121,18 @@ APPROVED = ApprovedPlan(
     operation_set_fingerprint="44aceb0e9cb96884975b5d0cf1ba9c7e812261fd59e1372e58c0d989fa69410a",
     planner_version="M4-3D4B.1",
     source_checkpoint="1774de4ec1cbefe67f9c29482f7b6369d49def0f",
-    update_times=MappingProxyType({doc_id: _BASELINE_UPDATE_TIME for doc_id in _BASELINE_IDS}),
+    update_times=BASELINE_UPDATE_TIMES,
 )
+REJECTED_REASON = ("rejected by Firestore on 3 Dec 2026 (M4-3D4C.2: InvalidArgument, nested arrays in T07's "
+                   "eligibility); it must never be executed again")
+REJECTED_IDENTIFIERS = frozenset({REJECTED_PLAN.plan_fingerprint, REJECTED_PLAN.plan_file_sha256,
+                                  REJECTED_PLAN.operation_set_fingerprint})
+
+# NO plan is currently approved. The corrected M4-3D4C-R1 plan awaits explicit owner approval; until an approved
+# ApprovedPlan is set here in a separately reviewed change, every mode (offline, check, execute) refuses.
+APPROVED: Optional[ApprovedPlan] = None
+NO_APPROVAL = ("no migration plan is currently approved: the M4-3D4B plan was " + REJECTED_REASON +
+               ", and the corrected M4-3D4C-R1 plan awaits explicit owner approval")
 
 # Outcomes and database states (machine-readable).
 VALIDATION_REJECTED = "validation_rejected"
@@ -192,9 +209,10 @@ def _json_normal(value: Any) -> Any:
 
 
 # -------------------------------------------------------------------------------------------- plan validation
-def rebuild_approved_plan(sources: Sources, approved: ApprovedPlan = APPROVED):
+def rebuild_approved_plan(sources: Sources, approved: Optional[ApprovedPlan] = APPROVED):
     """The approved plan rebuilt from the committed sources and the approved baseline update times, with the
     planner's own functions. Returns (plan, plan document, baseline documents)."""
+    approved = _approval(approved)
     errors = planner.validate_manifest(sources.manifest)
     if errors:
         raise ExecutorRefused(VALIDATION_REJECTED, ["the committed manifest is not valid"] + errors[:5])
@@ -224,9 +242,33 @@ def rebuild_approved_plan(sources: Sources, approved: ApprovedPlan = APPROVED):
     return plan, _json_normal(document), {doc_id: stored.data for doc_id, stored in documents.items()}
 
 
-def validate_plan(raw: bytes, sources: Sources, approved: ApprovedPlan = APPROVED) -> ValidatedPlan:
+def _approval(approved: Optional[ApprovedPlan]) -> ApprovedPlan:
+    """The approval to use; refuses when none exists or when it names the rejected plan."""
+    if approved is None:
+        raise ExecutorRefused(VALIDATION_REJECTED, [NO_APPROVAL])
+    if {approved.plan_fingerprint, approved.plan_file_sha256, approved.operation_set_fingerprint} & REJECTED_IDENTIFIERS:
+        raise ExecutorRefused(VALIDATION_REJECTED, ["the approval names the M4-3D4B plan, which was " + REJECTED_REASON])
+    return approved
+
+
+def storage_problems(validated: "ValidatedPlan") -> List[str]:
+    """Firestore storage problems of every update payload and of the whole expected post-migration collection."""
+    problems: List[str] = []
+    for operation in validated.writes:
+        label = f"{operation.program_id} ({operation.programme_code or 'archive'}) not storable in Firestore"
+        problems.extend(storage.describe(storage.fields_issues(dict(operation.changes)), f"{label}, update payload"))
+    for doc_id in sorted(validated.expected_post):
+        problems.extend(storage.describe(storage.document_issues(validated.expected_post[doc_id], doc_id),
+                                         f"{doc_id} not storable in Firestore, expected post-state"))
+    return problems
+
+
+def validate_plan(raw: bytes, sources: Sources, approved: Optional[ApprovedPlan] = APPROVED) -> ValidatedPlan:
     """Every check that needs no database. Raises ExecutorRefused(VALIDATION_REJECTED) on any failure."""
+    approved = _approval(approved)
     reasons: List[str] = []
+    if hashlib.sha256(raw).hexdigest() in REJECTED_IDENTIFIERS:
+        raise ExecutorRefused(VALIDATION_REJECTED, ["this is the M4-3D4B plan file, which was " + REJECTED_REASON])
     if hashlib.sha256(raw).hexdigest() != approved.plan_file_sha256:
         reasons.append("the plan file is not the approved file (raw SHA-256 differs)")
     try:
@@ -236,6 +278,8 @@ def validate_plan(raw: bytes, sources: Sources, approved: ApprovedPlan = APPROVE
     if not isinstance(saved, dict) or saved.get("planner_version") != approved.planner_version:
         raise ExecutorRefused(VALIDATION_REJECTED, reasons + ["the plan is not an approved planner plan"])
 
+    if saved.get("plan_fingerprint") in REJECTED_IDENTIFIERS:
+        raise ExecutorRefused(VALIDATION_REJECTED, ["this is the M4-3D4B plan, which was " + REJECTED_REASON])
     substantive = {key: value for key, value in saved.items() if key != "plan_fingerprint"}
     if planner.fingerprint(substantive) != saved.get("plan_fingerprint"):
         reasons.append("the plan's own fingerprint does not match its content")
@@ -251,16 +295,17 @@ def validate_plan(raw: bytes, sources: Sources, approved: ApprovedPlan = APPROVE
 
     writes = tuple(planner.transaction_operations(plan))
     reasons.extend(_check_operations(plan, writes, saved, sources, approved))
-    if reasons:
-        raise ExecutorRefused(VALIDATION_REJECTED, reasons)
-
     expected_post = {doc_id: copy.deepcopy(data) for doc_id, data in baseline.items()}
     for operation in writes:
         for name, value in operation.changes:
             expected_post[operation.program_id][name] = copy.deepcopy(value)
     post_fingerprint = planner.snapshot({doc_id: planner.StoredDocument(data, None)
                                          for doc_id, data in expected_post.items()}).content_fingerprint
-    return ValidatedPlan(saved, writes, baseline, expected_post, post_fingerprint)
+    validated = ValidatedPlan(saved, writes, baseline, expected_post, post_fingerprint)
+    reasons.extend(storage_problems(validated))   # M4-3D4C-R1: refuse anything Firestore would reject
+    if reasons:
+        raise ExecutorRefused(VALIDATION_REJECTED, reasons)
+    return validated
 
 
 def _check_operations(plan, writes, saved, sources: Sources, approved: ApprovedPlan) -> List[str]:
@@ -330,7 +375,9 @@ def verify_client(db: Any) -> None:
                                                     "demo-route2unikl at 127.0.0.1:8080"])
 
 
-def check_approval(fingerprint_value: Optional[str], project: Optional[str], approved: ApprovedPlan = APPROVED) -> None:
+def check_approval(fingerprint_value: Optional[str], project: Optional[str],
+                   approved: Optional[ApprovedPlan] = APPROVED) -> None:
+    approved = _approval(approved)
     if fingerprint_value != approved.plan_fingerprint:
         raise ExecutorRefused(VALIDATION_REJECTED, ["--approve-plan-fingerprint must be the approved plan fingerprint"])
     if project != REQUIRED_PROJECT_ID:
@@ -352,7 +399,7 @@ def _stored(fresh: Dict[str, FreshDocument]) -> Dict[str, planner.StoredDocument
 
 
 def classify_state(fresh: Dict[str, FreshDocument], validated: ValidatedPlan,
-                   approved: ApprovedPlan = APPROVED) -> Tuple[str, List[str]]:
+                   approved: Optional[ApprovedPlan] = APPROVED) -> Tuple[str, List[str]]:
     """Compare a complete read with the approved baseline and the expected post-state (never counts alone)."""
     reasons: List[str] = []
     ids = set(fresh)
@@ -391,7 +438,7 @@ def _precise(fresh: Dict[str, FreshDocument]) -> bool:
 
 
 def verify_fresh_baseline(fresh: Dict[str, FreshDocument], validated: ValidatedPlan, sources: Sources,
-                          approved: ApprovedPlan = APPROVED) -> None:
+                          approved: Optional[ApprovedPlan] = APPROVED) -> None:
     """Raise ExecutorRefused(STALE_PLAN) unless the database is EXACTLY the approved baseline (identities, contents,
     update times) and the planner, run on this fresh read, produces exactly the approved operations."""
     state, reasons = classify_state(fresh, validated, approved)
@@ -495,7 +542,7 @@ def _inside_repository(path: Path) -> bool:
 
 
 def backup_document(fresh: Dict[str, FreshDocument], validated: ValidatedPlan, created_at: str,
-                    approved: ApprovedPlan = APPROVED) -> Dict[str, Any]:
+                    approved: Optional[ApprovedPlan] = APPROVED) -> Dict[str, Any]:
     snap = planner.snapshot(_stored(fresh))
     return {
         "backup_format": "route2unikl-programs-backup/1",
@@ -535,7 +582,7 @@ def _write_new_file(path: Path, text: str) -> None:
 
 
 def write_backup(directory: Path, fresh: Dict[str, FreshDocument], validated: ValidatedPlan,
-                 clock: Callable[[], datetime.datetime], approved: ApprovedPlan = APPROVED) -> Path:
+                 clock: Callable[[], datetime.datetime], approved: Optional[ApprovedPlan] = APPROVED) -> Path:
     """Write the backup outside the repository and verify it by reading it back. Raises BackupError."""
     if not directory.is_absolute() or _inside_repository(directory):
         raise BackupError("the backup directory must be an absolute path outside the Git working tree")
@@ -550,7 +597,7 @@ def write_backup(directory: Path, fresh: Dict[str, FreshDocument], validated: Va
     return path
 
 
-def verify_backup(path: Path, fresh: Dict[str, FreshDocument], approved: ApprovedPlan = APPROVED) -> None:
+def verify_backup(path: Path, fresh: Dict[str, FreshDocument], approved: Optional[ApprovedPlan] = APPROVED) -> None:
     try:
         stored = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -589,7 +636,7 @@ def build_batch(db: Any, validated: ValidatedPlan, fresh: Dict[str, FreshDocumen
 
 
 def validate_batch(batch: Any, queued: Sequence[QueuedUpdate], validated: ValidatedPlan,
-                   fresh: Dict[str, FreshDocument], approved: ApprovedPlan = APPROVED) -> List[str]:
+                   fresh: Dict[str, FreshDocument], approved: Optional[ApprovedPlan] = APPROVED) -> List[str]:
     """Every reason the queued batch must not be committed (empty if it matches the approved operations exactly)."""
     reasons: List[str] = []
     expected = {op.program_id: dict(op.changes) for op in validated.writes}
@@ -600,6 +647,8 @@ def validate_batch(batch: Any, queued: Sequence[QueuedUpdate], validated: Valida
     for item in queued:
         if item.doc_id not in expected or item.fields != expected[item.doc_id]:
             reasons.append(f"{item.doc_id}: queued fields differ from the approved changes")
+        reasons.extend(storage.describe(storage.fields_issues(item.fields),
+                                        f"{item.doc_id} not storable in Firestore, queued update"))
         if item.precondition is None or item.precondition is not fresh[item.doc_id].update_time \
                 or fresh[item.doc_id].update_time_text != approved.update_times.get(item.doc_id):
             reasons.append(f"{item.doc_id}: missing or unapproved update-time precondition")
@@ -622,14 +671,35 @@ def validate_batch(batch: Any, queued: Sequence[QueuedUpdate], validated: Valida
     return reasons
 
 
-def commit_once(batch: Any) -> Tuple[str, Any, Optional[str]]:
-    """Commit exactly once with SDK retries disabled. Returns (status, write results, error type), status in
-    'committed', 'rejected' (the server certainly applied nothing), 'unknown' (timeout, lost acknowledgement, other)."""
+MAX_ERROR_MESSAGE = 500
+_SECRET_PATTERN = re.compile(r"(?i)\b(bearer|authorization|token|api[_-]?key|secret|password|credential\w*)\b"
+                             r"(\s*[:=]\s*|\s+)\S+")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def safe_error(exc: BaseException) -> Dict[str, Optional[str]]:
+    """The exception type, the server status code (when available) and a sanitised, bounded server message.
+    Credential-like values are redacted, control characters removed and the text truncated."""
+    status = getattr(exc, "grpc_status_code", None)
+    code = getattr(status, "name", None) or (str(getattr(exc, "code", "")) or None)
+    message = getattr(exc, "message", None)
+    if not isinstance(message, str) or not message:
+        message = str(exc)
+    message = _SECRET_PATTERN.sub(lambda m: f"{m.group(1)}{m.group(2)}[redacted]", _CONTROL.sub(" ", message)).strip()
+    if len(message) > MAX_ERROR_MESSAGE:
+        message = message[:MAX_ERROR_MESSAGE] + " [truncated]"
+    return {"type": type(exc).__name__, "code": code, "message": message or None}
+
+
+def commit_once(batch: Any) -> Tuple[str, Any, Optional[Dict[str, Optional[str]]]]:
+    """Commit exactly once with SDK retries disabled. Returns (status, write results, error details or None), status
+    'committed', 'rejected' (the server certainly applied nothing) or 'unknown' (timeout, lost acknowledgement, other).
+    The classification depends on the exception type only; the details are evidence, never control flow."""
     try:
         results = batch.commit(retry=None, timeout=COMMIT_TIMEOUT_SECONDS)
     except Exception as exc:  # classified, never retried
         name = type(exc).__name__
-        return ("rejected" if name in _DEFINITIVE_REJECTIONS else "unknown"), None, name
+        return ("rejected" if name in _DEFINITIVE_REJECTIONS else "unknown"), None, safe_error(exc)
     return "committed", results, None
 
 
@@ -675,14 +745,19 @@ DEFAULT_DEPENDENCIES = Dependencies(planner.connect, load_sources,
 
 def _record(outcome: str, state: str, reasons: Sequence[str], **extra: Any) -> Dict[str, Any]:
     return {"executor_version": EXECUTOR_VERSION, "outcome": outcome, "database_state": state,
-            "reasons": list(reasons), "approved_plan_fingerprint": extra.pop("approved_fp", APPROVED.plan_fingerprint),
+            "reasons": list(reasons), "approved_plan_fingerprint": extra.pop("approved_fp", None),
             "writes_attempted": extra.pop("writes_attempted", False), **extra}
 
 
 def execute(plan_path: Path, *, mode: str, approve: Optional[str] = None, confirm_project: Optional[str] = None,
             backup_dir: Optional[Path] = None, deps: Dependencies = DEFAULT_DEPENDENCIES,
-            approved: ApprovedPlan = APPROVED) -> Dict[str, Any]:
+            approved: Optional[ApprovedPlan] = APPROVED) -> Dict[str, Any]:
     """mode: 'offline' (files only), 'check' (read-only database check) or 'execute' (the only write path)."""
+    try:
+        approved = _approval(approved)   # refuses before anything else when no plan is approved
+    except ExecutorRefused as exc:
+        return _record(exc.outcome, STATE_NOT_READ, exc.reasons, approved_fp=None)
+
     def _rec(outcome: str, state: str, reasons: Sequence[str], **extra: Any) -> Dict[str, Any]:
         return _record(outcome, state, reasons, approved_fp=approved.plan_fingerprint, **extra)
 
@@ -739,6 +814,9 @@ def execute(plan_path: Path, *, mode: str, approve: Optional[str] = None, confir
 
     # 5. build and validate the single batch; final re-read immediately before the commit
     try:
+        problems = storage_problems(validated)    # never construct a batch Firestore would reject
+        if problems:
+            raise ExecutorRefused(VALIDATION_REJECTED, problems)
         batch, queued = build_batch(db, validated, fresh)
         problems = validate_batch(batch, queued, validated, fresh, approved)
         if problems:
@@ -754,7 +832,8 @@ def execute(plan_path: Path, *, mode: str, approve: Optional[str] = None, confir
 
     # 6. ONE commit, never retried
     status, results, error = commit_once(batch)
-    summary["commit"] = {"status": status, "error_type": error,
+    summary["commit"] = {"status": status, "error_type": error and error["type"], "error_code": error and error["code"],
+                         "error_message": error and error["message"],
                          "write_results": [planner._timestamp(getattr(r, "update_time", None)) for r in results or []]}
 
     # 7. read-only verification / reconciliation (no writes, no rollback)
@@ -777,7 +856,7 @@ def execute(plan_path: Path, *, mode: str, approve: Optional[str] = None, confir
 
 
 def _keep(directory: Optional[Path], record: Dict[str, Any], deps: Dependencies,
-          approved: ApprovedPlan = APPROVED) -> Dict[str, Any]:
+          approved: Optional[ApprovedPlan] = APPROVED) -> Dict[str, Any]:
     """Preserve the execution record next to the backup (never overwritten). Failure to save is reported."""
     if directory is None:
         return record

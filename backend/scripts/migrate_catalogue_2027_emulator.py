@@ -65,9 +65,12 @@ if str(BACKEND_DIR) not in sys.path:
 
 from core import firebase as core_firebase  # noqa: E402
 from services import eligibility_schema as schema  # noqa: E402
+from services import firestore_storage as storage  # noqa: E402
 from services import program_repository as repository  # noqa: E402
 
-PLANNER_VERSION = "M4-3D4B.1"
+# M4-3D4B.2 (M4-3D4C-R1): Firestore storage-compatibility checks of every reviewed rule, the T101 proposal and every
+# projected document and update payload (a non-storable operation is a blocking conflict, never "safe").
+PLANNER_VERSION = "M4-3D4B.2"
 REQUIRED_PROJECT_ID = "demo-route2unikl"
 REQUIRED_FIRESTORE_HOST = "127.0.0.1:8080"
 REQUIRED_AUTH_HOST = "127.0.0.1:9099"
@@ -470,6 +473,8 @@ def validate_reviewed(reviewed: Any, manifest: Dict[str, Any]) -> List[str]:
                 or not all(isinstance(value, str) and _ISO_DATE_RE.fullmatch(value) for value in dates.values())):
             errors.append(f"reviewed: {code} registration_dates must map each intake (and only its intakes) to a date")
         errors.extend(_validate_reviewed_rule(code, programme["eligibility"], intakes, validation.get(code), states))
+        errors.extend(storage.describe(storage.value_issues(programme["eligibility"], "eligibility"),
+                                       f"reviewed: {code} ({programme['program_id']}) not storable in Firestore"))
 
     if dict(intake_counts) != {token: count for token, count in EXPECTED_INTAKE_COUNTS.items() if count}:
         errors.append("reviewed: intake counts must be Jan/Feb 14, July 35, October 1")
@@ -499,6 +504,10 @@ def validate_reviewed(reviewed: Any, manifest: Dict[str, Any]) -> List[str]:
             or fields.get("program_id") != t101_entry(manifest)["program_id"]
             or t101 is None or fields.get("application_intakes") != t101.get("catalogue_metadata", {}).get("application_intakes")):
         errors.append("reviewed: the T101 record proposal must stay NOT FOR IMPORT and match T101's identity and intakes")
+    if isinstance(fields, dict) and t101 is not None:
+        proposed = {**fields, "eligibility": t101.get("eligibility")}
+        errors.extend(storage.describe(storage.document_issues(proposed, str(fields.get("program_id"))),
+                                       "reviewed: T101 proposed document not storable in Firestore"))
     return errors
 
 
@@ -688,6 +697,9 @@ def build_plan(manifest: Dict[str, Any], reviewed: Dict[str, Any], documents: Di
             if doc_id in documents:
                 conflicts.append(f"{doc_id}: already exists; {entry['programme_code']} must be created, never overwritten")
             changes = tuple(sorted(t101_document.items())) if t101_document is not None else ()
+            if t101_document is not None:
+                conflicts.extend(storage.describe(storage.document_issues(t101_document, doc_id),
+                                                  f"{doc_id} (T101) not storable in Firestore, proposed document"))
             operations.append(Operation(OP_CREATE, doc_id, entry["programme_code"], changes, None,
                                         CREATE_PRECONDITION, tuple(t101_blockers), rule=rule_summary(rule)))
             if t101_document is not None and doc_id not in documents:
@@ -800,6 +812,9 @@ def _plan_existing(entry: Dict[str, Any], stored: StoredDocument, program: Dict[
     preserved = tuple(sorted(name for name in data if name not in changed))
     if any(projected[name] != data[name] for name in preserved) or not set(data) <= set(projected):
         issues.append(f"{doc_id}: the planned update would not preserve every existing field")
+    label = f"{doc_id} ({entry['programme_code']}) not storable in Firestore"
+    issues.extend(storage.describe(storage.fields_issues(dict(changes)), f"{label}, update payload"))
+    issues.extend(storage.describe(storage.document_issues(projected, doc_id), f"{label}, projected document"))
     future = program
     try:
         future = repository.normalize_program(doc_id, projected)

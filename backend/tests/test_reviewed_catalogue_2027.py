@@ -463,7 +463,8 @@ class RuleContentTests(unittest.TestCase):
         self.assertEqual(with_english, {"A511", "D50", "D51", "D01", "D04", "D06", "T05", "T07", "D05", "T101", "R03", "R04"})
 
     def test_conditions_and_the_disputed_bridging_route(self):
-        kinds = {p["programme_code"]: sorted(c["kind"] for pw in p["eligibility"]["pathways"] for c in pw["conditions"])
+        # every pathway of a programme carries the same conditions (T07: three pathways since revision 2, M4-3D4C-R1)
+        kinds = {p["programme_code"]: sorted({c["kind"] for pw in p["eligibility"]["pathways"] for c in pw["conditions"]})
                  for p in DATA["programmes"]}
         self.assertEqual({c: k for c, k in kinds.items() if k}, {"R03": ["colour_vision"], "R04": ["colour_vision"],
                                                                   "T07": ["medical"], "D05": ["medical"],

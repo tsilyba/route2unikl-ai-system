@@ -70,9 +70,31 @@ def plan_bytes(document) -> bytes:
     return (json.dumps(document, indent=2, ensure_ascii=True) + "\n").encode("ascii")
 
 
+def test_only_approval(sources=None, update_times=None):
+    """A TEST-ONLY binding to the current committed sources (no plan is approved in the executor itself)."""
+    sources = sources or SOURCES
+    return ex.ApprovedPlan(
+        plan_fingerprint="0" * 64, plan_file_sha256="0" * 64,
+        reviewed_fingerprint=planner.fingerprint(sources.reviewed), manifest_fingerprint=planner.fingerprint(sources.manifest),
+        baseline_content_fingerprint=ex.REJECTED_PLAN.baseline_content_fingerprint,
+        baseline_version_fingerprint="0" * 64, operation_set_fingerprint="0" * 64,
+        planner_version=planner.PLANNER_VERSION, source_checkpoint="test-only",
+        update_times=update_times or ex.BASELINE_UPDATE_TIMES)
+
+
+def bound(partial, sources=None):
+    """Complete a test-only approval from the plan rebuilt with it: (approval, raw plan file, plan document)."""
+    _, document, _ = ex.rebuild_approved_plan(sources or SOURCES, partial)
+    raw = plan_bytes(document)
+    return partial._replace(plan_fingerprint=document["plan_fingerprint"], plan_file_sha256=sha256(raw),
+                            baseline_version_fingerprint=document["snapshot"]["before"]["version_fingerprint"],
+                            operation_set_fingerprint=document["execution_preconditions"]["operation_set_fingerprint"]), \
+        raw, document
+
+
 def synthetic_approval(update_text=BASE_TIME.isoformat()):
     """(approval, raw plan file, plan document) for synthetic baseline update times."""
-    partial = ex.APPROVED._replace(update_times=MappingProxyType({doc_id: update_text for doc_id in ex.APPROVED.update_times}))
+    partial = test_only_approval(update_times=MappingProxyType({doc_id: update_text for doc_id in ex.BASELINE_UPDATE_TIMES}))
     _, document, _ = ex.rebuild_approved_plan(SOURCES, partial)
     raw = plan_bytes(document)
     approval = partial._replace(plan_fingerprint=document["plan_fingerprint"], plan_file_sha256=sha256(raw),
@@ -229,31 +251,87 @@ class ExecutorTestCase(unittest.TestCase):
 
 
 # ===================================================================================== approval and evidence
-class ApprovalBindingTests(unittest.TestCase):
-    def test_the_committed_sources_reproduce_the_approved_plan(self):
-        plan, document, baseline = ex.rebuild_approved_plan(SOURCES)
-        self.assertEqual(document["plan_fingerprint"], ex.APPROVED.plan_fingerprint)
-        self.assertEqual(document["execution_preconditions"]["operation_set_fingerprint"],
-                         ex.APPROVED.operation_set_fingerprint)
-        self.assertEqual(document["snapshot"]["before"]["content_fingerprint"], ex.APPROVED.baseline_content_fingerprint)
-        self.assertEqual(document["snapshot"]["before"]["version_fingerprint"], ex.APPROVED.baseline_version_fingerprint)
-        self.assertEqual(document["inputs"]["reviewed_catalogue"]["fingerprint_sha256"], ex.APPROVED.reviewed_fingerprint)
-        self.assertEqual(document["inputs"]["manifest"]["fingerprint_sha256"], ex.APPROVED.manifest_fingerprint)
-        self.assertEqual(len(ex.APPROVED.update_times), 35)
-        self.assertEqual(sorted(ex.APPROVED.update_times), document["execution_preconditions"]["expected_document_ids"])
+R1_EVIDENCE_PLAN = BACKEND_DIR.parent.parent / "migration-evidence" / "M4-3D4C-R1" / "m4-3d4c-r1_emulator_plan.json"
 
-    def test_the_approved_values_match_the_committed_documentation(self):
-        for name in ("PROJECT_STATUS.md", "CATALOGUE_2027_MIGRATION.md"):
-            text = (BACKEND_DIR.parent / "docs" / name).read_text(encoding="utf-8")
-            for value in (ex.APPROVED.plan_fingerprint, ex.APPROVED.reviewed_fingerprint, ex.APPROVED.manifest_fingerprint,
-                          ex.APPROVED.baseline_content_fingerprint, ex.APPROVED.baseline_version_fingerprint,
-                          ex.APPROVED.operation_set_fingerprint, ex.APPROVED.plan_file_sha256):
-                self.assertIn(value, text, name)
-        self.assertEqual(ex.APPROVED.planner_version, planner.PLANNER_VERSION)
+
+def documented_replacement():
+    """The replacement binding exactly as documented for the owner's review (M4-3D4C-R1), or None if absent."""
+    text = (BACKEND_DIR.parent / "docs" / "CATALOGUE_2027_MIGRATION.md").read_text(encoding="utf-8")
+    import re
+    block = re.search(r"<!-- M4-3D4C-R1 PROPOSED REPLACEMENT BINDING -->(.*?)<!-- END PROPOSED BINDING -->", text, re.S)
+    if not block:
+        return None
+    return dict(re.findall(r"`(\w+)`: `([0-9a-f]{64})`", block.group(1)))
+
+
+class ApprovalBindingTests(unittest.TestCase):
+    def test_no_plan_is_approved_and_every_mode_refuses(self):
+        self.assertIsNone(ex.APPROVED)
+        for mode in ("offline", "check", "execute"):
+            with self.subTest(mode=mode), mock.patch.dict(os.environ, EMULATOR_ENV, clear=True):
+                record = ex.execute(Path("unused.json"), mode=mode, approve="x", confirm_project="demo-route2unikl",
+                                    backup_dir=Path("unused"), deps=ex.Dependencies(
+                                        mock.Mock(side_effect=AssertionError("connect")),
+                                        mock.Mock(side_effect=AssertionError("sources")), lambda: None))
+                self.assertEqual(record["outcome"], ex.VALIDATION_REJECTED)
+                self.assertEqual(record["reasons"], [ex.NO_APPROVAL])
+                self.assertIsNone(record["approved_plan_fingerprint"])
+        output = []
+        self.assertEqual(ex.run(["--plan", "unused.json", "--offline"], out=output.append), ex.EXIT_REFUSED)
+
+    def test_the_rejected_plan_can_never_be_approved_or_executed(self):
+        rejected = ex.REJECTED_PLAN
+        for approval in (rejected, test_only_approval()._replace(plan_fingerprint=rejected.plan_fingerprint),
+                         test_only_approval()._replace(plan_file_sha256=rejected.plan_file_sha256),
+                         test_only_approval()._replace(operation_set_fingerprint=rejected.operation_set_fingerprint)):
+            with self.subTest(approval=approval.plan_fingerprint[:8]):
+                with self.assertRaises(ex.ExecutorRefused) as context:
+                    ex.validate_plan(b"{}", SOURCES, approval)
+                self.assertIn("rejected by Firestore", context.exception.reasons[0])
+        document = copy.deepcopy(DOCUMENT)
+        document["plan_fingerprint"] = rejected.plan_fingerprint
+        with self.assertRaises(ex.ExecutorRefused) as context:
+            ex.validate_plan(plan_bytes(document), SOURCES, APPROVAL._replace(plan_file_sha256=sha256(plan_bytes(document))))
+        self.assertIn("M4-3D4B plan, which was rejected", context.exception.reasons[0])
 
     @unittest.skipUnless(EVIDENCE_PLAN.is_file(), "the saved M4-3D4B evidence is not on this machine")
-    def test_the_saved_evidence_file_validates_against_the_approval(self):
-        validated = ex.validate_plan(EVIDENCE_PLAN.read_bytes(), SOURCES)
+    def test_the_saved_rejected_plan_file_is_refused_even_with_a_matching_approval(self):
+        raw = EVIDENCE_PLAN.read_bytes()
+        self.assertEqual(sha256(raw), ex.REJECTED_PLAN.plan_file_sha256)
+        with self.assertRaises(ex.ExecutorRefused) as context:
+            ex.validate_plan(raw, SOURCES, APPROVAL)
+        self.assertIn("M4-3D4B plan file", context.exception.reasons[0])
+
+    def test_the_rejected_values_match_the_committed_documentation(self):
+        for name in ("PROJECT_STATUS.md", "CATALOGUE_2027_MIGRATION.md"):
+            text = (BACKEND_DIR.parent / "docs" / name).read_text(encoding="utf-8")
+            for value in (ex.REJECTED_PLAN.plan_fingerprint, ex.REJECTED_PLAN.reviewed_fingerprint,
+                          ex.REJECTED_PLAN.manifest_fingerprint, ex.REJECTED_PLAN.baseline_content_fingerprint,
+                          ex.REJECTED_PLAN.baseline_version_fingerprint, ex.REJECTED_PLAN.operation_set_fingerprint,
+                          ex.REJECTED_PLAN.plan_file_sha256):
+                self.assertIn(value, text, name)
+
+    def test_the_committed_sources_reproduce_the_documented_replacement_plan(self):
+        documented = documented_replacement()
+        self.assertIsNotNone(documented, "the proposed replacement binding is documented for review")
+        approval, raw, document = bound(test_only_approval())
+        self.assertEqual(document["plan_fingerprint"], documented["plan_fingerprint"])
+        self.assertEqual(approval.operation_set_fingerprint, documented["operation_set_fingerprint"])
+        self.assertEqual(approval.reviewed_fingerprint, documented["reviewed_fingerprint"])
+        self.assertEqual(approval.manifest_fingerprint, documented["manifest_fingerprint"])
+        self.assertEqual(approval.baseline_content_fingerprint, documented["baseline_content_fingerprint"])
+        self.assertEqual(approval.baseline_version_fingerprint, documented["baseline_version_fingerprint"])
+        validated = ex.validate_plan(raw, SOURCES, approval)
+        self.assertEqual(validated.expected_post_fingerprint, documented["expected_post_fingerprint"])
+        self.assertNotEqual(document["plan_fingerprint"], ex.REJECTED_PLAN.plan_fingerprint)
+
+    @unittest.skipUnless(R1_EVIDENCE_PLAN.is_file(), "the saved M4-3D4C-R1 evidence is not on this machine")
+    def test_the_saved_replacement_plan_validates_with_a_test_only_binding(self):
+        documented = documented_replacement()
+        raw = R1_EVIDENCE_PLAN.read_bytes()
+        self.assertEqual(sha256(raw), documented["plan_file_sha256"])
+        approval = bound(test_only_approval())[0]._replace(plan_file_sha256=documented["plan_file_sha256"])
+        validated = ex.validate_plan(raw, SOURCES, approval)
         self.assertEqual(len(validated.writes), 35)
 
     def test_the_synthetic_plan_validates(self):
@@ -382,7 +460,7 @@ class EnvironmentAndAuthorisationTests(ExecutorTestCase):
 
     def test_explicit_matching_approval_is_required(self):
         for overrides, expected in (({"approve": None}, "approve-plan-fingerprint"),
-                                    ({"approve": ex.APPROVED.plan_fingerprint}, "approve-plan-fingerprint"),
+                                    ({"approve": ex.REJECTED_PLAN.plan_fingerprint}, "approve-plan-fingerprint"),
                                     ({"approve": "0" * 64}, "approve-plan-fingerprint"),
                                     ({"confirm_project": None}, "confirm-project"),
                                     ({"confirm_project": "route2unikl"}, "confirm-project"),
@@ -777,6 +855,98 @@ class SdkBatchTests(ExecutorTestCase):
             with self.subTest(error=type(error).__name__):
                 self.assertEqual(ex.commit_once(batch)[0], status)
                 batch.commit.assert_called_once_with(retry=None, timeout=ex.COMMIT_TIMEOUT_SECONDS)
+
+
+# ===================================================================== Firestore storage refusal (M4-3D4C-R1)
+ORIGINAL_T07 = json.loads((BACKEND_DIR / "tests" / "fixtures" / "t07_eligibility_revision1_nested_arrays.json")
+                          .read_text(encoding="utf-8"))["eligibility"]
+
+
+def sources_with_original_t07():
+    """The committed sources with T07's ORIGINAL (nested-array) rule and a manifest re-bound to that artefact."""
+    reviewed = copy.deepcopy(SOURCES.reviewed)
+    next(p for p in reviewed["programmes"] if p["programme_code"] == "T07")["eligibility"] = copy.deepcopy(ORIGINAL_T07)
+    manifest = copy.deepcopy(SOURCES.manifest)
+    manifest["reviewed_catalogue"]["fingerprint_sha256"] = planner.fingerprint(reviewed)
+    return SOURCES._replace(reviewed=reviewed, manifest=manifest)
+
+
+class StorageRefusalTests(ExecutorTestCase):
+    def test_a_plan_with_a_nested_array_is_refused_before_any_database_access(self):
+        sources = sources_with_original_t07()
+        with self.assertRaises(ex.ExecutorRefused) as context:
+            ex.rebuild_approved_plan(sources, test_only_approval(sources))
+        self.assertTrue(any("eligibility.pathways[0].requirements[1].any_of[0]" in r for r in context.exception.reasons),
+                        context.exception.reasons)
+
+    def test_the_executor_refuses_even_if_the_planner_guard_were_bypassed(self):
+        sources = sources_with_original_t07()
+        synthetic = MappingProxyType({doc_id: BASE_TIME.isoformat() for doc_id in ex.BASELINE_UPDATE_TIMES})
+        # (with the REAL baseline update times this would be the rejected operation set itself, refused even earlier)
+        with mock.patch.object(planner, "validate_reviewed", return_value=[]):
+            approval, raw, _ = bound(test_only_approval(sources, synthetic), sources)
+            self.plan_path.write_bytes(raw)
+            db = FakeDb()
+            record = self.run_execute(db, approval=approval, deps=self.deps(db, sources))
+        self.assertEqual(record["outcome"], ex.VALIDATION_REJECTED)
+        self.assertTrue(any("unikl_mestech_diploma_medical_health_sciences (T07) not storable in Firestore, update payload: "
+                            "eligibility.pathways[0].requirements[1].any_of[0]" in r for r in record["reasons"]),
+                        record["reasons"])
+        self.assertEqual((db.streams, db.batches, db.commit_calls), (0, [], []))
+
+    def test_an_incompatible_queued_payload_is_refused_before_the_commit(self):
+        db = FakeDb()
+        real_build = ex.build_batch
+
+        def inject(db_, validated, fresh):
+            batch, queued = real_build(db_, validated, fresh)
+            queued[0] = queued[0]._replace(fields={**queued[0].fields, "eligibility": {"any_of": [[1], [2]]}})
+            return batch, queued
+        with mock.patch.object(ex, "build_batch", inject):
+            record = self.run_execute(db)
+        self.assertEqual(record["outcome"], ex.VALIDATION_REJECTED)
+        self.assertTrue(any("queued update: eligibility.any_of[0]" in r for r in record["reasons"]), record["reasons"])
+        self.assertEqual(db.commit_calls, [])
+
+    def test_the_corrected_plan_has_no_storage_problem(self):
+        validated = ex.validate_plan(RAW, SOURCES, APPROVAL)
+        self.assertEqual(ex.storage_problems(validated), [])
+
+
+class ServerErrorReportingTests(ExecutorTestCase):
+    def test_a_rejected_commit_records_the_server_code_and_message(self):
+        db = FakeDb()
+        db.before_commit = lambda fake: (_ for _ in ()).throw(api_exceptions.InvalidArgument(
+            "Property eligibility contains an invalid nested entity. Nested arrays are not allowed"))
+        record = self.run_execute(db)
+        self.assertEqual((record["outcome"], record["database_state"]), (ex.COMMIT_REJECTED, ex.STATE_ORIGINAL_BASELINE))
+        commit = record["commit"]
+        self.assertEqual((commit["status"], commit["error_type"], commit["error_code"]),
+                         ("rejected", "InvalidArgument", "INVALID_ARGUMENT"))
+        self.assertIn("Nested arrays are not allowed", commit["error_message"])
+        self.assertEqual(len(db.commit_calls), 1, "never retried")
+        stored = json.loads(next(self.backups.glob("execution-record-*.json")).read_text(encoding="utf-8"))
+        self.assertEqual(stored["commit"]["error_code"], "INVALID_ARGUMENT")
+
+    def test_error_text_is_sanitised_and_bounded(self):
+        error = ex.safe_error(api_exceptions.Unauthenticated(
+            "Bearer abc.def.ghi rejected\nwith token=SECRETVALUE and api_key: AIzaSyXYZ\x07 " + "x" * 900))
+        self.assertEqual((error["type"], error["code"]), ("Unauthenticated", "UNAUTHENTICATED"))
+        for secret in ("abc.def.ghi", "SECRETVALUE", "AIzaSyXYZ", "\n", "\x07"):
+            self.assertNotIn(secret, error["message"])
+        self.assertIn("[redacted]", error["message"])
+        self.assertTrue(error["message"].endswith("[truncated]"))
+        self.assertLessEqual(len(error["message"]), ex.MAX_ERROR_MESSAGE + len(" [truncated]"))
+        plain = ex.safe_error(TimeoutError("deadline"))
+        self.assertEqual((plain["type"], plain["code"], plain["message"]), ("TimeoutError", None, "deadline"))
+
+    def test_details_never_change_the_classification(self):
+        for error, status in ((api_exceptions.InvalidArgument("x"), "rejected"), (api_exceptions.DeadlineExceeded("x"), "unknown")):
+            batch = mock.Mock()
+            batch.commit.side_effect = error
+            result = ex.commit_once(batch)
+            self.assertEqual((result[0], result[2]["type"]), (status, type(error).__name__))
+            batch.commit.assert_called_once_with(retry=None, timeout=ex.COMMIT_TIMEOUT_SECONDS)
 
 
 # ============================================================================================= compatibility

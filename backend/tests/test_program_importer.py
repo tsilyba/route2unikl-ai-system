@@ -1449,7 +1449,7 @@ class PlannerRunTests(EnvTestCase):
         self.assertEqual(db.docs, before, "nothing changed")
         text = "\n".join(output)
         for expected in ("read-only: nothing will be written; write execution is disabled",
-                         "Planner: M4-3D4B.1; plan fingerprint ",
+                         f"Planner: {planner.PLANNER_VERSION}; plan fingerprint ",
                          "Target: Firestore emulator 127.0.0.1:8080, project demo-route2unikl",
                          "35 programmes (Foundation 9, Diploma 26), 1 proposed archive",
                          "rules 32 provisional, 3 incomplete, 0 verified; intakes 2027-JAN-FEB 14, 2027-JUL 35, 2027-OCT 1",
@@ -1476,7 +1476,7 @@ class PlannerRunTests(EnvTestCase):
         db = PlanFakeFirestore(legacy_documents())
         code, plan = self.json_plan(db)
         self.assertEqual(code, planner.EXIT_BLOCKED)
-        self.assertEqual(plan["planner_version"], "M4-3D4B.1")
+        self.assertEqual(plan["planner_version"], planner.PLANNER_VERSION)
         self.assertEqual(plan["summary"], {"documents_read": 35, "updates": 34, "archives": 1, "creates": 1,
                                            "blocked_creates": 1, "no_change": 0, "deletions": 0,
                                            "document_ids_changed": 0, "conflicts": 0, "drift": 0,

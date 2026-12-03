@@ -503,6 +503,14 @@ message)); `availability_unconfirmed`; `applicability_review`; `excluded`; `prog
 `ranking` (basis, maximum, formula, interpretation, interest basis, assessment basis); `notice` (guidance only, no
 admission guarantee). No email, name or uid is returned.
 
+**Firestore storage (M4-3D4C-R1).** The schema version 1 `any_of` shape (a list of alternatives, each a list of
+groups) is an array of arrays, which **Firestore cannot store** (M4-3D4C.2 rejection). Until a separately approved
+schema change gives `any_of` a storable shape, rule objects destined for Firestore must express alternatives as
+separate pathways (as T07 revision 2 does), and every stored object passes `services/firestore_storage.py`. Note
+the evaluator nuance: within one pathway it reports the data problem that alone could satisfy it, while across
+pathways it ranks *invalid* above *insufficient* information, so the two representations can differ in that
+"cannot decide yet" classification for profiles with several data problems (never in an eligibility decision).
+
 **Remaining cut-over conditions:** (1) reviewed eligibility objects (with documented intake applicability) and
 `application_intakes` in Firestore (M4-3D4A, M4-3D4B/C), with an intake-token convention based on the 2027 list's intake
 columns (Jan/Feb, July, October), never on registration months (decided in M4-3D4A.2; the T101 draft was reconciled in

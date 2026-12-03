@@ -6478,7 +6478,7 @@
       },
       "eligibility": {
         "schema_version": 1,
-        "revision": 1,
+        "revision": 2,
         "scope": {
           "qualification": "SPM",
           "from_exam_year": 2021
@@ -6543,8 +6543,8 @@
         ],
         "pathways": [
           {
-            "id": "T07-SPM",
-            "label": "Five credits: Bahasa Melayu, a science subject, Mathematics or Additional Mathematics, two other subjects; pass in English",
+            "id": "T07-SPM-BIO-CHEM",
+            "label": "Five credits: Bahasa Melayu, Biology or Chemistry credit, Mathematics or Additional Mathematics, two other subjects; pass in English",
             "requirements": [
               {
                 "id": "T07-BM",
@@ -6557,68 +6557,206 @@
                 "label": "Bahasa Melayu credit"
               },
               {
-                "id": "T07-SCIENCE",
-                "label": "Science subjects",
-                "any_of": [
-                  [
-                    {
-                      "id": "T07-BIO-CHEM",
-                      "subjects": [
-                        "BIOLOGI",
-                        "KIMIA"
-                      ],
-                      "min_grade": "C",
-                      "count": 1,
-                      "exclusive": true,
-                      "label": "Biology or Chemistry credit"
-                    }
-                  ],
-                  [
-                    {
-                      "id": "T07-PHYSICS",
-                      "subjects": [
-                        "FIZIK"
-                      ],
-                      "min_grade": "C",
-                      "count": 1,
-                      "exclusive": true,
-                      "label": "Physics credit"
-                    },
-                    {
-                      "id": "T07-BIOLOGY-PASS",
-                      "subjects": [
-                        "BIOLOGI"
-                      ],
-                      "min_grade": "E",
-                      "count": 1,
-                      "exclusive": false,
-                      "label": "Pass in Biology"
-                    }
-                  ],
-                  [
-                    {
-                      "id": "T07-GENERAL",
-                      "subjects": [
-                        "SAINS"
-                      ],
-                      "min_grade": "C",
-                      "count": 1,
-                      "exclusive": true,
-                      "label": "Science/General Science/Applied Science credit",
-                      "published_references": [
-                        {
-                          "text": "General Science",
-                          "status": "unmapped",
-                          "note": "Published wording ('Science/General Science'); Sains (1511) is listed as 'Science'."
-                        },
-                        {
-                          "text": "Applied Science",
-                          "status": "historical",
-                          "historical_subject_id": "APPLIED_SCIENCE_HISTORICAL"
-                        }
-                      ]
-                    }
-                  ]
+                "id": "T07-BIO-CHEM",
+                "subjects": [
+                  "BIOLOGI",
+                  "KIMIA"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Biology or Chemistry credit"
+              },
+              {
+                "id": "T07-MATH",
+                "subjects": [
+                  "MATEMATIK",
+                  "MATEMATIK_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics or Additional Mathematics credit",
+                "substitutions": [
+                  {
+                    "subject_id": "MATEMATIK_TAMBAHAN",
+                    "replaces": "MATEMATIK",
+                    "source_ids": [
+                      "SD",
+                      "P12"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "T07-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Two credits from any other subjects"
+              },
+              {
+                "id": "T07-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ],
+            "conditions": [
+              {
+                "id": "T07-MEDICAL",
+                "kind": "medical",
+                "source_ids": [
+                  "SD"
+                ],
+                "text": "Must be certified medically fit by a registered medical practitioner recognised by the institution (confirmed by the institution; not assessed by Route2UniKL)."
+              }
+            ],
+            "source_ids": [
+              "SD"
+            ],
+            "interpretation_ids": [
+              "OWNER-D11"
+            ],
+            "min_credits": 5,
+            "notes": "SD Medical Assistant standard (D11); P12's different wording is superseded. Revision 2 storage representation: science alternative 1 of 3 of the former single pathway's 'Science subjects' any-of (Firestore cannot store nested arrays); every other requirement, condition and source is unchanged. Not a new academic requirement."
+          },
+          {
+            "id": "T07-SPM-PHYSICS-BIOLOGY",
+            "label": "Five credits: Bahasa Melayu, Physics credit with a pass in Biology, Mathematics or Additional Mathematics, two other subjects; pass in English",
+            "requirements": [
+              {
+                "id": "T07-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "T07-PHYSICS",
+                "subjects": [
+                  "FIZIK"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Physics credit"
+              },
+              {
+                "id": "T07-BIOLOGY-PASS",
+                "subjects": [
+                  "BIOLOGI"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in Biology"
+              },
+              {
+                "id": "T07-MATH",
+                "subjects": [
+                  "MATEMATIK",
+                  "MATEMATIK_TAMBAHAN"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Mathematics or Additional Mathematics credit",
+                "substitutions": [
+                  {
+                    "subject_id": "MATEMATIK_TAMBAHAN",
+                    "replaces": "MATEMATIK",
+                    "source_ids": [
+                      "SD",
+                      "P12"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "T07-OTHER",
+                "subjects": [
+                  "*"
+                ],
+                "min_grade": "C",
+                "count": 2,
+                "exclusive": true,
+                "label": "Two credits from any other subjects"
+              },
+              {
+                "id": "T07-ENGLISH",
+                "subjects": [
+                  "BAHASA_INGGERIS"
+                ],
+                "min_grade": "E",
+                "count": 1,
+                "exclusive": false,
+                "label": "Pass in English"
+              }
+            ],
+            "conditions": [
+              {
+                "id": "T07-MEDICAL",
+                "kind": "medical",
+                "source_ids": [
+                  "SD"
+                ],
+                "text": "Must be certified medically fit by a registered medical practitioner recognised by the institution (confirmed by the institution; not assessed by Route2UniKL)."
+              }
+            ],
+            "source_ids": [
+              "SD"
+            ],
+            "interpretation_ids": [
+              "OWNER-D11"
+            ],
+            "min_credits": 5,
+            "notes": "SD Medical Assistant standard (D11); P12's different wording is superseded. Revision 2 storage representation: science alternative 2 of 3 of the former single pathway's 'Science subjects' any-of (Firestore cannot store nested arrays); every other requirement, condition and source is unchanged. Not a new academic requirement."
+          },
+          {
+            "id": "T07-SPM-SCIENCE",
+            "label": "Five credits: Bahasa Melayu, Science credit (Sains; General Science and Applied Science as published references), Mathematics or Additional Mathematics, two other subjects; pass in English",
+            "requirements": [
+              {
+                "id": "T07-BM",
+                "subjects": [
+                  "BAHASA_MELAYU"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Bahasa Melayu credit"
+              },
+              {
+                "id": "T07-GENERAL",
+                "subjects": [
+                  "SAINS"
+                ],
+                "min_grade": "C",
+                "count": 1,
+                "exclusive": true,
+                "label": "Science/General Science/Applied Science credit",
+                "published_references": [
+                  {
+                    "text": "General Science",
+                    "status": "unmapped",
+                    "note": "Published wording ('Science/General Science'); Sains (1511) is listed as 'Science'."
+                  },
+                  {
+                    "text": "Applied Science",
+                    "status": "historical",
+                    "historical_subject_id": "APPLIED_SCIENCE_HISTORICAL"
+                  }
                 ]
               },
               {
@@ -6680,7 +6818,7 @@
               "OWNER-D11"
             ],
             "min_credits": 5,
-            "notes": "SD Medical Assistant standard (D11); P12's different wording is superseded."
+            "notes": "SD Medical Assistant standard (D11); P12's different wording is superseded. Revision 2 storage representation: science alternative 3 of 3 of the former single pathway's 'Science subjects' any-of (Firestore cannot store nested arrays); every other requirement, condition and source is unchanged. Not a new academic requirement."
           }
         ],
         "other_routes": [
@@ -7256,7 +7394,8 @@
         "caveats": [
           "SD Medical Assistant rule over P12 (D11)",
           "Applied Science historical (review)",
-          "medical condition"
+          "medical condition",
+          "revision 2 (M4-3D4C-R1): storage representation only - the three science alternatives are three complete SPM pathways instead of a nested-array any-of; no academic change"
         ]
       },
       "T101": {
@@ -7270,5 +7409,19 @@
         ]
       }
     }
-  }
+  },
+  "storage_corrections": [
+    {
+      "milestone": "M4-3D4C-R1",
+      "date": "2026-12-03",
+      "programme_code": "T07",
+      "program_id": "unikl_mestech_diploma_medical_health_sciences",
+      "revision": {
+        "from": 1,
+        "to": 2
+      },
+      "reason": "Firestore rejected the M4-3D4C.2 commit (InvalidArgument: 'Nested arrays are not allowed'): eligibility.pathways[0].requirements[1].any_of was an array of arrays.",
+      "change": "The single pathway T07-SPM with a 'Science subjects' any-of became three complete pathways (T07-SPM-BIO-CHEM, T07-SPM-PHYSICS-BIOLOGY, T07-SPM-SCIENCE), each with the unchanged BM, Mathematics/Additional Mathematics, two-other-credits, English, five-credit, medical-condition, source and interpretation content. Not a new academic requirement."
+    }
+  ]
 }

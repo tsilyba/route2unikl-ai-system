@@ -26,7 +26,7 @@
     "artefact_status": "PREPARATION - NOT FOR IMPORT",
     "schema_version": 1,
     "fingerprint_method": "sha256 of canonical JSON (sorted keys, compact separators, UTF-8)",
-    "fingerprint_sha256": "f594a3dd4ea09c0afecb9dc5c07d3f048ed10667dc9e10e9145eab819f42a2b6",
+    "fingerprint_sha256": "ed9ede0f160db2272d5792ecfbf9147eaebcaaba76e2627d3ada0e81fac9cef3",
     "role": "Source of the reviewed eligibility objects and application intakes, read by the read-only migration planner only; it must agree with this manifest and match this fingerprint."
   },
   "expected_counts": {

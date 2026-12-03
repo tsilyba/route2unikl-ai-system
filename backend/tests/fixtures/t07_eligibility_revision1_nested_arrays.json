@@ -1,0 +1,255 @@
+{
+  "_fixture": "Original T07 eligibility (revision 1) from the reviewed artefact approved in M4-3D4A (commit 2f1bc1f, unchanged through 5052568). Its any_of is an array of arrays: valid under eligibility schema version 1, NOT storable in Firestore (M4-3D4C.2 rejection). Regression fixture only.",
+  "programme_code": "T07",
+  "program_id": "unikl_mestech_diploma_medical_health_sciences",
+  "eligibility": {
+    "schema_version": 1,
+    "revision": 1,
+    "scope": {
+      "qualification": "SPM",
+      "from_exam_year": 2021
+    },
+    "general_policy": {
+      "id": "DIRECT_SPM_GENERAL",
+      "version": 1
+    },
+    "verification": {
+      "status": "provisional",
+      "notes": "Published requirements under the D1 provisional baseline; not confirmed for 2027.",
+      "interpretation_ids": [
+        "OWNER-APP-1"
+      ]
+    },
+    "applicability": {
+      "status": "unconfirmed",
+      "intakes": [
+        "2027-JUL"
+      ],
+      "notes": "Documented project provisional baseline for the programme's listed 2027 intakes (APP-1); not confirmed by UniKL."
+    },
+    "sources": [
+      {
+        "id": "SD",
+        "kind": "official",
+        "title": "UniKL ENTRY REQUIREMENT - DIPLOMA (Entry-Requirements-for-Diploma-Programmes.pdf)",
+        "url": "https://www.unikl.edu.my/wp-content/uploads/2025/12/Entry-Requirements-for-Diploma-Programmes.pdf",
+        "accessed": "2026-12-01",
+        "notes": "Approved working academic baseline (D1); no intake year stated; not confirmed for 2027."
+      },
+      {
+        "id": "P12",
+        "kind": "official",
+        "title": "UniKL programme page diploma-in-medical-and-health-sciences",
+        "url": "https://www.unikl.edu.my/programme/diploma-in-medical-and-health-sciences/",
+        "accessed": "2026-12-01"
+      },
+      {
+        "id": "L27",
+        "kind": "official",
+        "title": "UniKL List of Programmes Offered for Year 2027 (as at 26 November 2026)",
+        "as_at": "2026-11-26",
+        "notes": "Owner copy (SHA-256 8fe0d8d0...6354). Page 1 rendered and visually inspected 2 Dec 2026: intake columns Jan/Feb, July, Oct; blacked-out cells are not offered. Controls availability, codes and titles, not academic requirements."
+      }
+    ],
+    "interpretations": [
+      {
+        "id": "OWNER-APP-1",
+        "decision": "APP-1",
+        "text": "The approved academic sources are the documented project provisional baseline for this programme's listed 2027 intakes. Source verification and intake applicability stay separate; the requirements are not confirmed for 2027.",
+        "approved_by": "project_owner",
+        "approved_on": "2026-12-02"
+      },
+      {
+        "id": "OWNER-D11",
+        "decision": "D11",
+        "text": "The detailed entry-requirement PDFs take precedence, supplemented by programme sources; incompatible pathways are never silently combined.",
+        "approved_by": "project_owner",
+        "approved_on": "2026-12-02"
+      }
+    ],
+    "pathways": [
+      {
+        "id": "T07-SPM",
+        "label": "Five credits: Bahasa Melayu, a science subject, Mathematics or Additional Mathematics, two other subjects; pass in English",
+        "requirements": [
+          {
+            "id": "T07-BM",
+            "subjects": [
+              "BAHASA_MELAYU"
+            ],
+            "min_grade": "C",
+            "count": 1,
+            "exclusive": true,
+            "label": "Bahasa Melayu credit"
+          },
+          {
+            "id": "T07-SCIENCE",
+            "label": "Science subjects",
+            "any_of": [
+              [
+                {
+                  "id": "T07-BIO-CHEM",
+                  "subjects": [
+                    "BIOLOGI",
+                    "KIMIA"
+                  ],
+                  "min_grade": "C",
+                  "count": 1,
+                  "exclusive": true,
+                  "label": "Biology or Chemistry credit"
+                }
+              ],
+              [
+                {
+                  "id": "T07-PHYSICS",
+                  "subjects": [
+                    "FIZIK"
+                  ],
+                  "min_grade": "C",
+                  "count": 1,
+                  "exclusive": true,
+                  "label": "Physics credit"
+                },
+                {
+                  "id": "T07-BIOLOGY-PASS",
+                  "subjects": [
+                    "BIOLOGI"
+                  ],
+                  "min_grade": "E",
+                  "count": 1,
+                  "exclusive": false,
+                  "label": "Pass in Biology"
+                }
+              ],
+              [
+                {
+                  "id": "T07-GENERAL",
+                  "subjects": [
+                    "SAINS"
+                  ],
+                  "min_grade": "C",
+                  "count": 1,
+                  "exclusive": true,
+                  "label": "Science/General Science/Applied Science credit",
+                  "published_references": [
+                    {
+                      "text": "General Science",
+                      "status": "unmapped",
+                      "note": "Published wording ('Science/General Science'); Sains (1511) is listed as 'Science'."
+                    },
+                    {
+                      "text": "Applied Science",
+                      "status": "historical",
+                      "historical_subject_id": "APPLIED_SCIENCE_HISTORICAL"
+                    }
+                  ]
+                }
+              ]
+            ]
+          },
+          {
+            "id": "T07-MATH",
+            "subjects": [
+              "MATEMATIK",
+              "MATEMATIK_TAMBAHAN"
+            ],
+            "min_grade": "C",
+            "count": 1,
+            "exclusive": true,
+            "label": "Mathematics or Additional Mathematics credit",
+            "substitutions": [
+              {
+                "subject_id": "MATEMATIK_TAMBAHAN",
+                "replaces": "MATEMATIK",
+                "source_ids": [
+                  "SD",
+                  "P12"
+                ]
+              }
+            ]
+          },
+          {
+            "id": "T07-OTHER",
+            "subjects": [
+              "*"
+            ],
+            "min_grade": "C",
+            "count": 2,
+            "exclusive": true,
+            "label": "Two credits from any other subjects"
+          },
+          {
+            "id": "T07-ENGLISH",
+            "subjects": [
+              "BAHASA_INGGERIS"
+            ],
+            "min_grade": "E",
+            "count": 1,
+            "exclusive": false,
+            "label": "Pass in English"
+          }
+        ],
+        "conditions": [
+          {
+            "id": "T07-MEDICAL",
+            "kind": "medical",
+            "source_ids": [
+              "SD"
+            ],
+            "text": "Must be certified medically fit by a registered medical practitioner recognised by the institution (confirmed by the institution; not assessed by Route2UniKL)."
+          }
+        ],
+        "source_ids": [
+          "SD"
+        ],
+        "interpretation_ids": [
+          "OWNER-D11"
+        ],
+        "min_credits": 5,
+        "notes": "SD Medical Assistant standard (D11); P12's different wording is superseded."
+      }
+    ],
+    "other_routes": [
+      {
+        "id": "CERT",
+        "qualification": "CERTIFICATE",
+        "text": "Certificate in a health-related field recognised by the MAB with three SPM credits as in 1.2 to 1.3.",
+        "source_ids": [
+          "SD"
+        ]
+      },
+      {
+        "id": "O-LEVEL",
+        "qualification": "O_LEVEL",
+        "text": "GCE O-Level or equivalent with five credits (international students).",
+        "source_ids": [
+          "SD"
+        ]
+      },
+      {
+        "id": "STPM",
+        "qualification": "STPM",
+        "text": "Pass STPM with the stated SPM credits.",
+        "source_ids": [
+          "SD"
+        ]
+      },
+      {
+        "id": "A-LEVEL",
+        "qualification": "A_LEVEL",
+        "text": "A level with the stated O-level credits.",
+        "source_ids": [
+          "SD"
+        ]
+      },
+      {
+        "id": "MATRIC",
+        "qualification": "MATRICULATION",
+        "text": "Pass matriculation (CGPA 2.0) with the stated SPM credits.",
+        "source_ids": [
+          "SD"
+        ]
+      }
+    ]
+  }
+}
