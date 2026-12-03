@@ -180,3 +180,10 @@ but already tracked, so Git still reports their changes. Leave them unstaged.
 - `firebase emulators:exec` can leave the Firestore emulator (Java, port 8080) running. Stop it only after
   confirming its command line contains `cloud-firestore-emulator` and `demo-`.
 - PowerShell 5.1 mangles quotes in native-command arguments: pass commit messages with `git commit -F <file>`.
+- The Firebase CLI writes `firebase-debug.log` (and the Firestore emulator `firestore-debug.log`) in its working
+  directory and deletes `firebase-debug.log` after a clean exit, destroying any existing log of that name (an untracked
+  repository log was lost this way on 3 Dec 2026). Run every Firebase CLI command, even `--version` or `--help`, from a
+  working directory outside the repository that holds no log to preserve. Where project configuration is needed, pass
+  `--config <absolute path to firebase.json>` after verifying that path. This includes the rules tests: instead of
+  `npm test` inside `firestore-tests/` (which holds a log), run the same `emulators:exec` command from an external
+  directory with absolute `--config` and test-file paths. Never recreate or fabricate a lost log.

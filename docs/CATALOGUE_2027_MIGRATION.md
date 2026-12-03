@@ -783,7 +783,7 @@ record (`6bbe610e7b90102801532049ac2bb2c9a1a45c1ae95e879961944f499102957d`), the
   - owner verification.
 - **Not done:** no production or staging change; no ChromaDB re-index; the runtime JSON is unchanged.
 
-### 4.13 M4-3D5 read-only validation of the migrated emulator catalogue (3 Dec 2026): PASSED, NOT COMMITTED
+### 4.13 M4-3D5 read-only validation of the migrated emulator catalogue (3 Dec 2026): PASSED, COMMITTED as `5727af6`
 
 The R2 documentation is committed as `ddbe2d593cced038b993c8bdd0ca17065fbc9363`. M4-3D5 checked the migrated catalogue in the
 running local emulator, reading the actual Firestore documents (never the reviewed JSON artefact) with synthetic SPM
@@ -895,6 +895,64 @@ The module uses only `stream()` reads, and a source test proves it contains no w
 **Evidence:** `migration-evidence/M4-3D5/` outside the repository (validation run and recommendation matrix with
 before/after fingerprints). Earlier evidence is unchanged.
 
+### 4.14 Post-migration programmes snapshot and emulator persistence (3 Dec 2026): SNAPSHOT SAVED AND ACCEPTED; NOT RESTORED
+
+M4-3D5 is committed as `5727af6864c041f47fc531833bb7db8fb867ca6b`. The owner authorised a read-only, programmes-only snapshot of the
+migrated `programs` collection, because the running emulator has no import or export persistence.
+
+**Snapshot (taken once, read-only):**
+
+- **Location:** a new `migration-evidence/M4-3D5-SNAPSHOT/` folder next to the working tree, outside the repository.
+  It holds `programs-migrated-snapshot-20261203T051449982195Z.json` (666,184 bytes, SHA-256 `d11a7ff015db4ebc…b6904726`),
+  `SHA256SUMS.txt` and a copy of the read-only script that took it. No earlier evidence was touched.
+- **Method:**
+  - the planner's emulator checks, reads and fingerprints;
+  - the executor's lossless type-tagged `encode_value`;
+  - its never-overwriting atomic file write.
+  It read only `programs`, and confirmed that no programme document has a subcollection (the 118 resources are the
+  `preparatory_guideline` field).
+- **Contents:** all 35 documents with their exact IDs and value types (map, array, string, int and bool; no float,
+  timestamp or reference values). Each document keeps its original update time (RFC 3339) as evidence.
+- **Verification:**
+  - read back and decoded; every document reproduces exactly;
+  - content fingerprint `b2c34399923a680a18e767c2a281029a58d8157892133fc450c344ac577f9fd8`, also when computed without
+    update times;
+  - recorded update-time fingerprint `d78bb5458b5b80d4d5059c8132605b5099837c2a65e27553583b8f7c580ea82b`;
+  - 35 documents (34 active, 1 archived); T101 absent; 34 eligibility objects (31 provisional, 3 incomplete); no
+    schema or storage error.
+- **Database:** content and update-time fingerprints were identical before and after, so nothing was written.
+
+**Two fingerprints, two meanings:**
+
+- The **content fingerprint** covers document IDs and data. A faithful restore must reproduce it exactly.
+- The **update-time fingerprint** covers the server-generated update times of the original commit
+  (`2026-12-03T04:31:08.342582Z`). It is evidence only. **A restored collection gets new update times**, so its
+  update-time fingerprint will differ.
+
+**Smallest supported recovery (not performed; needs separate approval, and the restore tool does not exist yet):**
+
+1. Start the emulator for `demo-route2unikl` and confirm that `programs` is empty.
+2. Verify the snapshot against `SHA256SUMS.txt` and recompute its content fingerprint.
+3. Use a small, reviewed restore script that:
+   - reuses the planner's emulator checks and the executor's `decode_value`;
+   - refuses a non-empty collection;
+   - creates the 35 documents with their original IDs in one create-only atomic batch (the M4-2 importer's pattern);
+   - reads them back and requires content fingerprint `b2c34399…9fd8`.
+4. Record the new update-time fingerprint. The M4-3D5 module's update-time constant then needs an approved update;
+   its content checks are unaffected.
+
+The executor will classify a restored collection as `expected_post_state`, so the migration is never applied again.
+Repeating the M4-2 import followed by the R2 executor is **not** a recovery route: the executor is bound to the
+original import's update times and refuses a re-imported baseline as divergent.
+
+**Native emulator persistence (firebase-tools 15.37.0; not performed):**
+
+- `firebase emulators:export <dir>` exports every running emulator. `--only firestore` leaves out the Auth users, but
+  the Firestore export still contains the **whole database**: `users`, `results`, `ai_assessments` and any other
+  collection, not only `programs`. It therefore needs separate approval as a data export.
+- `--export-on-exit` writes only on a clean shutdown (Ctrl+C), not when the process is killed or the machine stops.
+- Commands are in [PROJECT_STATUS.md](PROJECT_STATUS.md) section 8 AK.
+
 ### 4.8 Keeping the old and new views consistent
 
 The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),
@@ -936,7 +994,8 @@ Each step is a separate milestone with its own approval, tests and verification.
    section 4.11):** T07 corrected, storage validation added, corrected plan approved and bound; the rejected plan can
    never execute. **M4-3D4C-R2 (3 Dec 2026; section 4.12):** the corrected migration was committed once and verified
    in the emulator (`committed_verified`, `expected_post_state`). **M4-3D5 (3 Dec 2026; section 4.13):** read-only
-   validation of the migrated emulator catalogue passed with the database unchanged.
+   validation of the migrated emulator catalogue passed with the database unchanged (committed as `5727af6`); a
+   read-only programmes-only snapshot of the migrated state is saved outside the repository (section 4.14).
 6. **Phase B schema**: make the new fields required once every document has them.
 7. **Later, separately approved**: M4-4 frontend (remove JSON fallbacks), ChromaDB re-index, and any
    production change (owner-authorised only).
