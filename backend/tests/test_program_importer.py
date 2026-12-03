@@ -14,7 +14,10 @@ The static catalogue is read here only as test data.
 
 M4-3C Phase B2 adds the read-only 2027 catalogue migration planner (scripts/migrate_catalogue_2027_emulator.py):
 its fake Firestore has only collection() and stream(), so it has no write capability at all. The approved
-manifest and the T101 draft are read as test data; the complete T101 record used here is synthetic.
+manifest and the T101 draft are read as test data; the accepted T101 record used here is synthetic.
+M4-3D4B extends the planner to the reviewed preparation artefact (read as test data): artefact validation and
+fingerprint binding, the field allowlist, legacy-field preservation, baseline drift, before/after snapshots,
+the JSON plan and stale-plan detection.
 """
 import ast
 import copy
@@ -25,6 +28,7 @@ import os
 import sys
 import types
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -523,7 +527,7 @@ class LegacyGuardTests(unittest.TestCase):
 
 
 # ===================================================================================================
-# M4-3C Phase B2: the read-only 2027 catalogue migration planner.
+# M4-3C Phase B2 / M4-3D4B: the read-only 2027 catalogue migration planner.
 # ===================================================================================================
 SCIENCE_ARTS = "unikl_msi_foundation_science_arts"
 M101_ID = "unikl_miat_diploma_aeroplane_maintenance"
@@ -535,6 +539,15 @@ PREPARATION_T101_FIELDS = ["major_category", "pathway_category", "specialisation
                            "min_bm_grade", "min_bi_grade", "requires_science", "min_requirements_text",
                            "short_description", "knowledge_context", "link", "alternative_pathway_ids",
                            "preparatory_guideline"]
+REAL_T101_BLOCKERS = [
+    "the draft is marked DRAFT - NOT FOR IMPORT",
+    "fields awaiting owner confirmation: " + ", ".join(PREPARATION_T101_FIELDS),
+    "catalogue metadata awaiting owner confirmation: application_intakes",
+    "4 open question(s) for the owner",
+]
+JF, JUL, OCT = "2027-JAN-FEB", "2027-JUL", "2027-OCT"
+METADATA_AND_RULES = ["programme_code", "institute", "application_intakes", "source_document", "source_as_at",
+                      "eligibility"]
 
 
 class PlanFakeSnapshot:
@@ -560,6 +573,8 @@ class PlanFakeCollection:
         self.db.calls.append(("stream",))
         if self.db.stream_error is not None:
             raise self.db.stream_error
+        if self.db.mutate_after_first_read and sum(1 for c in self.db.calls if c == ("stream",)) == 2:
+            self.db.mutate_after_first_read(self.db)
         ids = sorted(self.db.docs, reverse=self.db.reverse)
         return iter([PlanFakeSnapshot(doc_id, self.db.docs[doc_id], self.db.times.get(doc_id, READ_TIME))
                      for doc_id in ids])
@@ -567,7 +582,7 @@ class PlanFakeCollection:
 
 class PlanFakeFirestore:
     """A Firestore with no write capability: only collection('programs').stream()."""
-    __slots__ = ("docs", "times", "calls", "reverse", "stream_error")
+    __slots__ = ("docs", "times", "calls", "reverse", "stream_error", "mutate_after_first_read")
 
     def __init__(self, docs, reverse=False):
         self.docs = copy.deepcopy(docs)
@@ -575,6 +590,7 @@ class PlanFakeFirestore:
         self.calls = []
         self.reverse = reverse
         self.stream_error = None
+        self.mutate_after_first_read = None   # simulates a concurrent change by someone else (test only)
 
     def collection(self, name):
         self.calls.append(("collection", name))
@@ -587,8 +603,20 @@ def approved_manifest():
     return planner.load_manifest()
 
 
+def approved_reviewed():
+    return planner.load_reviewed()
+
+
+def baseline():
+    return planner.load_baseline()
+
+
 def manifest_entries():
     return {entry["programme_code"]: entry for entry in approved_manifest()["programmes"]}
+
+
+def reviewed_entries():
+    return {entry["programme_code"]: entry for entry in approved_reviewed()["programmes"]}
 
 
 def legacy_documents():
@@ -599,10 +627,14 @@ def legacy_documents():
 def migrated_documents():
     """What the 34 updates and the archive would produce (T101 not created)."""
     docs = legacy_documents()
+    reviewed = reviewed_entries()
     for entry in approved_manifest()["programmes"]:
         if entry["program_id"] in docs:
+            rule = reviewed[entry["programme_code"]]
             docs[entry["program_id"]] = {**docs[entry["program_id"]],
-                                         **{name: entry[name] for name in planner.MIGRATED_FIELDS}}
+                                         **{name: entry[name] for name in planner.MANIFEST_FIELDS},
+                                         "application_intakes": rule["catalogue_metadata"]["application_intakes"],
+                                         "eligibility": copy.deepcopy(rule["eligibility"])}
     docs[SCIENCE_ARTS]["status"] = "archived"
     return docs
 
@@ -616,32 +648,25 @@ def real_t101_draft():
 
 
 def complete_t101_draft():
-    """A SYNTHETIC, fully confirmed T101 record for tests only (no real programme data is invented)."""
+    """A SYNTHETIC owner acceptance of the T101 draft for tests only: the approved values are kept, the DRAFT marker
+    and open items are removed and the statuses confirmed (the real draft is never changed)."""
     draft = copy.deepcopy(real_t101_draft())
     del draft["DRAFT_STATUS"]
     draft["open_questions_for_owner"] = []
-    synthetic = {
-        "min_requirements_text": "Synthetic requirement text (test fixture).",
-        "short_description": "Synthetic description (test fixture).",
-        "knowledge_context": "Synthetic knowledge context (test fixture).",
-        "link": "https://example.test/t101-synthetic",
-        "alternative_pathway_ids": ["unikl_mestech_diploma_medical_health_sciences"],
-        "preparatory_guideline": [],
-    }
-    for name, field in draft["programme_fields"].items():
-        if name in synthetic:
-            field["value"] = synthetic[name]
+    for field in draft["programme_fields"].values():
         field["status"] = "verified"
     for field in draft["catalogue_metadata"].values():
         field["status"] = "verified"
     return draft
 
 
-def plan_for(docs, draft=None, manifest=None, update_time=READ_TIME):
+def plan_for(docs, draft=None, manifest=None, update_time=READ_TIME, reviewed=None, base=None, check_proposal=True):
     manifest = manifest or approved_manifest()
+    reviewed = reviewed or approved_reviewed()
     blockers, document = planner.assess_t101(real_t101_draft() if draft is None else draft,
-                                             planner.t101_entry(manifest))
-    return planner.build_plan(manifest, stored(docs, update_time), blockers, document)
+                                             planner.t101_entry(manifest), reviewed if check_proposal else None)
+    return planner.build_plan(manifest, reviewed, stored(docs, update_time), blockers, document,
+                              baseline() if base is None else base)
 
 
 def operation(plan, program_id):
@@ -721,17 +746,17 @@ class PlannerRefusalTests(EnvTestCase):
         self.set_env(env)
         output = []
         connect = mock.Mock(side_effect=AssertionError("connect must not be called"))
-        manifest = mock.Mock(side_effect=AssertionError("the manifest must not be read"))
-        draft = mock.Mock(side_effect=AssertionError("the draft must not be read"))
+        loaders = {name: mock.Mock(side_effect=AssertionError(f"{name} must not be read"))
+                   for name in ("manifest_fn", "reviewed_fn", "baseline_fn", "draft_fn")}
         initialize = mock.Mock(side_effect=AssertionError("Firebase initialised"))
         with mock.patch.object(core_firebase, "initialize_firebase", initialize):
-            code = planner.run(argv, connect_fn=connect, manifest_fn=manifest, draft_fn=draft, out=output.append)
-        for unexpected in (connect, manifest, draft, initialize):
+            code = planner.run(argv, connect_fn=connect, out=output.append, **loaders)
+        for unexpected in (connect, initialize, *loaders.values()):
             unexpected.assert_not_called()
         return code, "\n".join(output)
 
     def test_apply_is_refused_before_anything_even_on_the_exact_emulator(self):
-        for argv in (["--apply"], ["--apply", "--apply"]):
+        for argv in (["--apply"], ["--apply", "--apply"], ["--json", "--apply"]):
             code, text = self.run_planner(argv, EMULATOR_ENV)
             self.assertEqual(code, planner.EXIT_REFUSED)
             self.assertIn("write execution is disabled", text)
@@ -751,10 +776,12 @@ class PlannerRefusalTests(EnvTestCase):
                 self.assertTrue(text.startswith("Refused:"))
                 self.assertNotIn(SECRET, text)
 
-    def test_unknown_arguments_are_rejected(self):
+    def test_unknown_or_mutating_arguments_are_rejected(self):
         self.set_env(EMULATOR_ENV)
-        with mock.patch("sys.stderr", new_callable=io.StringIO), self.assertRaises(SystemExit):
-            planner.run(["--confirm-project", "demo-route2unikl"], connect_fn=mock.Mock(), out=lambda _: None)
+        for argv in (["--confirm-project", "demo-route2unikl"], ["--execute"], ["--write"], ["--force"]):
+            with self.subTest(argv=argv), mock.patch("sys.stderr", new_callable=io.StringIO), \
+                    self.assertRaises(SystemExit):
+                planner.run(argv, connect_fn=mock.Mock(side_effect=AssertionError("contacted")), out=lambda _: None)
 
     def test_apply_plan_always_raises(self):
         db = PlanFakeFirestore(legacy_documents())
@@ -779,6 +806,19 @@ class PlannerManifestTests(EnvTestCase):
         self.assertEqual(actions["rename_title"], ["M101"])
         self.assertEqual(actions["create_pending_verification"], ["T101"])
         self.assertEqual([archive["program_id"] for archive in manifest["proposed_archive"]], [SCIENCE_ARTS])
+
+    def test_the_m4_3d4b_reconciliation(self):
+        manifest = approved_manifest()
+        self.assertEqual(manifest["intake_convention"]["tokens"], [JF, JUL, OCT])
+        self.assertEqual(manifest["expected_counts"]["application_intakes"], {JF: 14, JUL: 35, OCT: 1})
+        self.assertEqual(manifest["expected_counts"]["rule_states"], {"provisional": 32, "incomplete": 3, "verified": 0})
+        binding = manifest["reviewed_catalogue"]
+        self.assertEqual(binding["path"], planner.REVIEWED_RELATIVE_PATH)
+        self.assertEqual(binding["fingerprint_sha256"], planner.fingerprint(approved_reviewed()))
+        self.assertIn("registration dates", manifest["intake_convention"]["rule"].lower())
+        u52 = manifest_entries()["U52"]
+        self.assertEqual((u52["title"], u52["institute"]), ("Foundation in Creative Art and Design", "MIDI"))
+        self.assertNotIn("application_intakes", json.dumps(manifest["programmes"]), "intakes live in the reviewed artefact")
 
     def mutated(self, change):
         manifest = copy.deepcopy(approved_manifest())
@@ -809,6 +849,15 @@ class PlannerManifestTests(EnvTestCase):
             "two archives": lambda m: m["proposed_archive"].append(copy.deepcopy(m["proposed_archive"][0])),
             "archive action": lambda m: m["proposed_archive"][0].update(migration_action="delete"),
             "programmes not a list": lambda m: m.update(programmes={}),
+            "intake tokens": lambda m: m["intake_convention"].update(tokens=["2027-02", "2027-07"]),
+            "intake counts": lambda m: m["expected_counts"]["application_intakes"].update({OCT: 5}),
+            "verified rules expected": lambda m: m["expected_counts"].update(
+                rule_states={"provisional": 31, "incomplete": 3, "verified": 1}),
+            "no binding": lambda m: m.pop("reviewed_catalogue"),
+            "binding path": lambda m: m["reviewed_catalogue"].update(path="backend/data/elsewhere.json"),
+            "binding status": lambda m: m["reviewed_catalogue"].update(artefact_status="IMPORT"),
+            "binding fingerprint": lambda m: m["reviewed_catalogue"].update(fingerprint_sha256="abc"),
+            "binding schema version": lambda m: m["reviewed_catalogue"].update(schema_version=2),
         }
         for name, change in cases.items():
             with self.subTest(case=name):
@@ -845,19 +894,140 @@ def level_counts(entries):
     return levels
 
 
+# ------------------------------------------------------------------------------------ M4-3D4B reviewed artefact
+class PlannerReviewedCatalogueTests(EnvTestCase):
+    def rebound(self, change, manifest_change=None):
+        """A mutated artefact with the manifest re-bound to it, so the specific check (not only the fingerprint)
+        must catch the problem."""
+        reviewed = copy.deepcopy(approved_reviewed())
+        change(reviewed)
+        manifest = copy.deepcopy(approved_manifest())
+        if manifest_change:
+            manifest_change(manifest)
+        manifest["reviewed_catalogue"]["fingerprint_sha256"] = planner.fingerprint(reviewed)
+        return planner.validate_reviewed(reviewed, manifest)
+
+    def test_the_reviewed_artefact_is_valid_bound_and_complete(self):
+        reviewed = approved_reviewed()
+        self.assertEqual(planner.validate_reviewed(reviewed, approved_manifest()), [])
+        self.assertEqual(reviewed["artefact_status"], "PREPARATION - NOT FOR IMPORT")
+        self.assertEqual(len(reviewed["programmes"]), 35)
+        states = [p["eligibility"]["verification"]["status"] for p in reviewed["programmes"]]
+        self.assertEqual((states.count("provisional"), states.count("incomplete"), states.count("verified")), (32, 3, 0))
+        self.assertEqual(sorted(p["programme_code"] for p in reviewed["programmes"]
+                                if p["eligibility"]["verification"]["status"] == "incomplete"), ["C50", "H50", "U50"])
+
+    def test_any_change_to_the_artefact_breaks_the_manifest_binding(self):
+        reviewed = copy.deepcopy(approved_reviewed())
+        reviewed["notice"] += " "
+        self.assertEqual(planner.validate_reviewed(reviewed, approved_manifest()),
+                         ["the reviewed artefact differs from the version approved in the manifest (fingerprint)"])
+
+    def test_fingerprints_are_deterministic_and_independent_of_key_order(self):
+        reviewed = approved_reviewed()
+        reordered = json.loads(json.dumps(reviewed, sort_keys=True))
+        self.assertEqual(planner.fingerprint(reviewed), planner.fingerprint(reordered))
+        self.assertEqual(planner.fingerprint(reviewed), planner.fingerprint(approved_reviewed()))
+        self.assertNotEqual(planner.fingerprint({"a": 1}), planner.fingerprint({"a": "1"}))
+
+    def test_invalid_or_unsafe_artefacts_are_refused(self):
+        p = lambda r, code: next(x for x in r["programmes"] if x["programme_code"] == code)  # noqa: E731
+        cases = {
+            "status removed": (lambda r: r.update(artefact_status="READY FOR IMPORT"), "must keep the status"),
+            "schema version": (lambda r: r.update(schema_version=2), "unsupported schema version"),
+            "duplicate programme": (lambda r: r["programmes"].append(copy.deepcopy(r["programmes"][0])),
+                                    "appears more than once"),
+            "missing programme": (lambda r: r["programmes"].pop(), "is missing"),
+            "unexpected programme": (lambda r: p(r, "A01").update(program_id="unikl_test_unknown"),
+                                     "is not in the approved manifest"),
+            "code mismatch": (lambda r: p(r, "A01").update(programme_code="A99"), "programme_code disagrees"),
+            "title mismatch": (lambda r: p(r, "M101").update(title="Diploma of Something Else"), "title disagrees"),
+            "institute mismatch": (lambda r: p(r, "U52").update(institute="MIIT"), "institute disagrees"),
+            "metadata mismatch": (lambda r: p(r, "D50")["catalogue_metadata"].update(institute="MIIT"),
+                                  "catalogue_metadata.institute disagrees"),
+            "unknown intake": (lambda r: p(r, "A01")["catalogue_metadata"].update(application_intakes=["2027-02"]),
+                               "approved tokens in canonical order"),
+            "intake order": (lambda r: p(r, "U03")["catalogue_metadata"].update(application_intakes=[OCT, JUL]),
+                             "approved tokens in canonical order"),
+            "intake counts": (lambda r: p(r, "D50")["catalogue_metadata"].update(application_intakes=[JUL, OCT]),
+                              "intake counts must be"),
+            "registration dates": (lambda r: p(r, "U03").update(registration_dates={JUL: "2027-07-17"}),
+                                   "registration_dates must map each intake"),
+            "registration date format": (lambda r: p(r, "U03").update(registration_dates={JUL: "17 Jul", OCT: "2027-09-25"}),
+                                         "registration_dates must map each intake"),
+            "invalid eligibility": (lambda r: p(r, "A01")["eligibility"].pop("general_policy"), "A01 eligibility:"),
+            "verified rule": (lambda r: p(r, "A01")["eligibility"]["verification"].update(status="verified"),
+                              "must stay provisional or incomplete"),
+            "confirmed applicability": (lambda r: p(r, "A01")["eligibility"]["applicability"].update(status="confirmed"),
+                                        "applicability must stay unconfirmed"),
+            "applicability intakes": (lambda r: p(r, "B02")["eligibility"]["applicability"].update(intakes=[JUL]),
+                                      "applicability must stay unconfirmed for exactly its intakes"),
+            "incomplete made provisional": (lambda r: p(r, "U50")["eligibility"]["verification"].update(status="provisional"),
+                                            "U50"),
+            "validation record": (lambda r: r["validation"]["programmes"]["U52"].update(status="reconciled_incomplete"),
+                                  "validation record disagrees"),
+            "archive": (lambda r: r.update(archive=[]), "the archive must equal"),
+            "deletions": (lambda r: r["expected_operations"].update(delete=1), "expected_operations"),
+            "legacy policy": (lambda r: r["migration_policy"].update(legacy_eligibility_fields=["min_spm_credits"]),
+                              "migration_policy"),
+            "T101 proposal for import": (lambda r: r["t101_programme_record_proposal"].update(status_note="Import"),
+                                         "T101 record proposal"),
+            "T101 proposal intakes": (lambda r: r["t101_programme_record_proposal"]["fields"].update(
+                application_intakes=["2027-02", "2027-07"]), "T101 record proposal"),
+        }
+        for name, (change, expected) in cases.items():
+            with self.subTest(case=name):
+                errors = self.rebound(change)
+                self.assertTrue(any(expected in error for error in errors), errors)
+        self.assertTrue(planner.validate_reviewed([], approved_manifest()))
+        self.assertTrue(planner.validate_reviewed({"programmes": {}}, approved_manifest()))
+
+    def test_the_manifest_and_the_artefact_cannot_silently_disagree(self):
+        def retitle(m):
+            entry = next(e for e in m["programmes"] if e["programme_code"] == "U52")
+            entry.update(title="Foundation in Creative Arts", current_title="Foundation in Creative Arts")
+        errors = self.rebound(lambda r: None, retitle)
+        self.assertIn("reviewed: U52 title disagrees with the manifest", errors)
+
+    def test_run_refuses_an_invalid_artefact_or_baseline_before_connecting(self):
+        self.set_env(EMULATOR_ENV)
+        broken = copy.deepcopy(approved_reviewed())
+        broken["programmes"].pop()
+        for kwargs in ({"reviewed_fn": mock.Mock(return_value=broken)},
+                       {"reviewed_fn": mock.Mock(side_effect=OSError(SECRET))},
+                       {"baseline_fn": mock.Mock(return_value={"not": "a list"})},
+                       {"baseline_fn": mock.Mock(return_value=baseline() + baseline()[:1])},
+                       {"baseline_fn": mock.Mock(side_effect=ValueError(SECRET))}):
+            output = []
+            connect = mock.Mock()
+            with self.subTest(kwargs=sorted(kwargs)):
+                code = planner.run([], connect_fn=connect, out=output.append, **kwargs)
+                self.assertEqual(code, planner.EXIT_REFUSED)
+                connect.assert_not_called()
+                self.assertNotIn(SECRET, "\n".join(output))
+
+    def test_preparation_and_draft_files_cannot_be_imported(self):
+        for document in (approved_reviewed(), real_t101_draft()):
+            result = importer.preflight(document)
+            self.assertTrue(result.errors)
+            self.assertEqual(result.documents, {})
+        self.assertEqual(importer.CATALOGUE_PATH.name, "unikl_foundation_testplan.json")
+        importer_code = code_without_docstrings(IMPORTER_PATH)
+        for marker in ("NOT_FOR_IMPORT", "reviewed", "drafts", "catalogue_2027"):
+            self.assertNotIn(marker, importer_code)
+        args = importer.parse_args([])
+        self.assertEqual(set(vars(args)), {"apply", "confirm_project"}, "the importer takes no input path")
+
+
 class PlannerT101Tests(unittest.TestCase):
-    def assess(self, draft):
-        return planner.assess_t101(draft, planner.t101_entry(approved_manifest()))
+    def assess(self, draft, reviewed=None):
+        return planner.assess_t101(draft, planner.t101_entry(approved_manifest()), reviewed)
 
     def test_the_current_draft_blocks_t101(self):
-        blockers, document = self.assess(real_t101_draft())
-        self.assertIsNone(document)
-        self.assertEqual(blockers, [
-            "the draft is marked DRAFT - NOT FOR IMPORT",
-            "fields awaiting owner confirmation: " + ", ".join(PREPARATION_T101_FIELDS),
-            "catalogue metadata awaiting owner confirmation: application_intakes",
-            "4 open question(s) for the owner",
-        ], "four independent blockers; no field is unresolved any more")
+        for reviewed in (None, approved_reviewed()):
+            blockers, document = self.assess(real_t101_draft(), reviewed)
+            self.assertIsNone(document)
+            self.assertEqual(blockers, REAL_T101_BLOCKERS, "four independent blockers; no field is unresolved any more")
 
     def test_the_draft_file_itself_is_still_not_for_import(self):
         draft = real_t101_draft()
@@ -868,7 +1038,7 @@ class PlannerT101Tests(unittest.TestCase):
             self.assertEqual(field["status"], "approved_for_preparation", name)
             self.assertNotIn(field["status"], planner.CONFIRMED_STATUSES, name)
         intakes = draft["catalogue_metadata"]["application_intakes"]
-        self.assertEqual((intakes["value"], intakes["status"]), (["2027-JAN-FEB", "2027-JUL"], "approved_for_preparation"))
+        self.assertEqual((intakes["value"], intakes["status"]), ([JF, JUL], "approved_for_preparation"))
         self.assertTrue(draft["creation_blockers"])
         self.assertTrue(draft["open_questions_for_owner"])
 
@@ -883,6 +1053,7 @@ class PlannerT101Tests(unittest.TestCase):
             "marker": lambda d: d.update(DRAFT_STATUS="DRAFT — NOT FOR IMPORT"),
             "unresolved": lambda d: d["programme_fields"]["link"].update(value=None),
             "unconfirmed": lambda d: d["programme_fields"]["min_spm_credits"].update(status="owner_reported"),
+            "preparation only": lambda d: d["programme_fields"]["link"].update(status="approved_for_preparation"),
             "editorial": lambda d: d["programme_fields"]["major_category"].update(status="editorial_proposal"),
             "metadata unconfirmed": lambda d: d["catalogue_metadata"]["application_intakes"].update(
                 status="owner_reported"),
@@ -902,25 +1073,38 @@ class PlannerT101Tests(unittest.TestCase):
                 self.assertTrue(blockers, name)
                 self.assertIsNone(document)
 
+    def test_a_draft_that_disagrees_with_the_reviewed_proposal_is_blocked(self):
+        draft = complete_t101_draft()
+        draft["programme_fields"]["link"]["value"] = "https://example.test/other"
+        draft["catalogue_metadata"]["application_intakes"]["value"] = [JUL]
+        blockers, document = self.assess(draft, approved_reviewed())
+        self.assertIsNone(document)
+        self.assertEqual(blockers, ["the draft disagrees with the reviewed record proposal: link, application_intakes"])
+
     def test_a_complete_record_is_accepted_and_valid_under_phase_a(self):
         blockers, document = self.assess(complete_t101_draft())
         self.assertEqual(blockers, [])
         program = repository.normalize_program(T101_ID, document)
         self.assertEqual((program["programme_code"], program["institute"], program["status"]),
                          ("T101", "MESTECH", "active"))
-        self.assertEqual(program["application_intakes"], ["2027-JAN-FEB", "2027-JUL"])
+        self.assertEqual(program["application_intakes"], [JF, JUL])
+        self.assertNotIn("eligibility", document)
+        blockers, document = self.assess(complete_t101_draft(), approved_reviewed())
+        self.assertEqual(blockers, [])
+        self.assertEqual(document["eligibility"], reviewed_entries()["T101"]["eligibility"])
 
 
 class PlannerPlanTests(unittest.TestCase):
     def test_the_current_emulator_state_plans_cleanly_but_t101_blocks_the_full_migration(self):
         plan = plan_for(legacy_documents())
-        self.assertEqual(plan.conflicts, ())
+        self.assertEqual((plan.conflicts, plan.drift), ((), ()))
         self.assertTrue(plan.permitted_without_t101)
         self.assertFalse(plan.full_migration_ready)
-        self.assertTrue(plan.t101_blockers)
+        self.assertEqual(list(plan.t101_blockers), REAL_T101_BLOCKERS)
         kinds = [op.kind for op in plan.operations]
         self.assertEqual((kinds.count("UPDATE"), kinds.count("NO CHANGE"), kinds.count("CREATE"),
                           kinds.count("ARCHIVE")), (34, 0, 1, 1))
+        self.assertNotIn("DELETE", kinds)
         self.assertEqual((plan.planned_active, plan.planned_archived, plan.documents_read), (34, 1, 35))
 
     def test_existing_document_ids_are_preserved(self):
@@ -939,28 +1123,39 @@ class PlannerPlanTests(unittest.TestCase):
         self.assertEqual(op.kind, "UPDATE")
         self.assertEqual(op.programme_code, "M101")
         self.assertEqual(op.previous_title, "Diploma of Engineering Technology in Aeroplane Maintenance")
-        self.assertEqual(op.changes, (
-            ("title", "Diploma of Engineering Technology in Aircraft Maintenance"),
-            ("programme_code", "M101"), ("institute", "MIAT"),
-            ("source_document", "UniKL List of Programmes Offered for Year 2027"), ("source_as_at", "2026-11-26")))
+        changes = dict(op.changes)
+        self.assertEqual([name for name, _ in op.changes], ["title"] + METADATA_AND_RULES)
+        self.assertEqual(changes["title"], "Diploma of Engineering Technology in Aircraft Maintenance")
+        self.assertEqual((changes["programme_code"], changes["institute"], changes["application_intakes"]),
+                         ("M101", "MIAT", [JF, JUL]))
+        self.assertEqual(changes["eligibility"], reviewed_entries()["M101"]["eligibility"])
+        self.assertEqual(dict(op.previous)["title"], "Diploma of Engineering Technology in Aeroplane Maintenance")
+        self.assertIs(dict(op.previous)["eligibility"], planner.ABSENT)
         self.assertEqual(op.precondition, READ_TIME)
 
-    def test_the_33_kept_programmes_get_metadata_only(self):
+    def test_the_33_kept_programmes_get_only_allowlisted_fields(self):
         plan = plan_for(legacy_documents())
+        reviewed = reviewed_entries()
         kept = [entry for entry in approved_manifest()["programmes"] if entry["migration_action"] == "keep"]
         self.assertEqual(len(kept), 33)
         for entry in kept:
             op = operation(plan, entry["program_id"])
             with self.subTest(code=entry["programme_code"]):
-                self.assertEqual([name for name, _ in op.changes], list(planner.METADATA_FIELDS))
-                self.assertEqual(dict(op.changes)["programme_code"], entry["programme_code"])
-                self.assertNotIn("application_intakes", dict(op.changes), "intakes are never invented")
+                changes = dict(op.changes)
+                self.assertEqual([name for name, _ in op.changes], METADATA_AND_RULES)
+                self.assertEqual(changes["programme_code"], entry["programme_code"])
+                self.assertEqual(changes["application_intakes"],
+                                 reviewed[entry["programme_code"]]["catalogue_metadata"]["application_intakes"])
+                self.assertEqual(changes["eligibility"], reviewed[entry["programme_code"]]["eligibility"])
+                self.assertNotIn("registration_dates", changes)
+                self.assertTrue(set(changes) <= set(planner.UPDATE_FIELDS))
 
     def test_t101_missing_record_is_a_blocked_create(self):
         op = operation(plan_for(legacy_documents()), T101_ID)
         self.assertEqual((op.kind, op.programme_code, op.precondition), ("CREATE", "T101", "document must not exist"))
-        self.assertTrue(op.blocked_by)
+        self.assertEqual(list(op.blocked_by), REAL_T101_BLOCKERS)
         self.assertEqual(op.changes, ())
+        self.assertEqual(op.rule["verification_status"], "provisional")
         writes = planner.transaction_operations(plan_for(legacy_documents()))
         self.assertNotIn(T101_ID, [write.program_id for write in writes], "a blocked create is never a write")
         self.assertEqual(len(writes), 35, "34 updates and the archive")
@@ -969,8 +1164,11 @@ class PlannerPlanTests(unittest.TestCase):
         op = operation(plan_for(legacy_documents()), SCIENCE_ARTS)
         self.assertEqual(op.kind, "ARCHIVE")
         self.assertEqual(op.changes, (("status", "archived"),), "soft archive only: no other field, no delete")
+        self.assertEqual(op.previous, (("status", "active"),))
         self.assertIsNone(op.programme_code)
         self.assertEqual(op.precondition, READ_TIME)
+        legacy = legacy_documents()[SCIENCE_ARTS]
+        self.assertEqual(set(op.preserved), set(legacy) - {"status"}, "history, resources and relationships kept")
 
     def test_a_complete_t101_makes_the_full_migration_ready(self):
         plan = plan_for(legacy_documents(), complete_t101_draft())
@@ -980,21 +1178,32 @@ class PlannerPlanTests(unittest.TestCase):
         op = operation(plan, T101_ID)
         self.assertEqual(op.blocked_by, ())
         self.assertEqual(dict(op.changes)["programme_code"], "T101")
+        self.assertEqual(dict(op.changes)["eligibility"], reviewed_entries()["T101"]["eligibility"])
         writes = planner.transaction_operations(plan)
         self.assertEqual(len(writes), 36)
         self.assertTrue(all(w.precondition for w in writes))
 
     def test_an_already_migrated_state_is_a_no_op(self):
         plan = plan_for(migrated_documents())
-        self.assertEqual(plan.conflicts, ())
+        self.assertEqual((plan.conflicts, plan.drift), ((), ()))
         kinds = {op.kind for op in plan.operations if op.program_id != T101_ID}
         self.assertEqual(kinds, {"NO CHANGE"})
         self.assertEqual(planner.transaction_operations(plan), [])
         ready = plan_for(migrated_documents(), complete_t101_draft())
         self.assertEqual([op.program_id for op in planner.transaction_operations(ready)], [T101_ID])
 
-    def assert_conflict(self, docs, expected, draft=None, manifest=None, update_time=READ_TIME):
-        plan = plan_for(docs, draft, manifest, update_time)
+    def test_a_partly_migrated_document_changes_only_what_differs(self):
+        docs = legacy_documents()
+        u50 = manifest_entries()["U50"]["program_id"]
+        docs[u50]["programme_code"] = "U50"
+        docs[u50]["institute"] = "MIDI"
+        op = operation(plan_for(docs), u50)
+        self.assertEqual([name for name, _ in op.changes],
+                         ["application_intakes", "source_document", "source_as_at", "eligibility"])
+        self.assertIn("programme_code", op.preserved)
+
+    def assert_conflict(self, docs, expected, draft=None, manifest=None, update_time=READ_TIME, **kwargs):
+        plan = plan_for(docs, draft, manifest, update_time, **kwargs)
         self.assertFalse(plan.permitted_without_t101)
         self.assertFalse(plan.full_migration_ready)
         self.assertTrue(any(expected in conflict for conflict in plan.conflicts), plan.conflicts)
@@ -1017,14 +1226,31 @@ class PlannerPlanTests(unittest.TestCase):
         docs[entries["U50"]["program_id"]]["programme_code"] = "Z99"
         self.assert_conflict(docs, "which the approved catalogue assigns to no programme")
 
-    def test_existing_metadata_conflicts(self):
+    def test_existing_metadata_intake_and_eligibility_conflicts(self):
         entries = manifest_entries()
-        for name, value in (("programme_code", "U52"), ("institute", "MIIT"),
-                            ("source_document", "Another source"), ("source_as_at", "2026-01-01")):
+        u50 = entries["U50"]["program_id"]
+        for name, value in (("programme_code", "U52"), ("institute", "MIIT"), ("source_document", "Another source"),
+                            ("source_as_at", "2026-01-01"), ("application_intakes", ["2027-02", "2027-07"]),
+                            ("application_intakes", [JUL])):
             docs = legacy_documents()
-            docs[entries["U50"]["program_id"]][name] = value
-            with self.subTest(field=name):
+            docs[u50][name] = value
+            with self.subTest(field=name, value=value):
                 self.assert_conflict(docs, f"existing {name} conflicts with the approved catalogue")
+        docs = legacy_documents()
+        other = copy.deepcopy(reviewed_entries()["U50"]["eligibility"])
+        other["revision"] = 2
+        docs[u50]["eligibility"] = other
+        plan = self.assert_conflict(docs, f"{u50}: existing eligibility differs from the reviewed object (stored "
+                                          "revision 2, reviewed revision 1); never overwritten")
+        self.assertEqual(dict(operation(plan, u50).previous)["eligibility"]["revision"], 2)
+        docs = legacy_documents()
+        docs[u50]["eligibility"] = copy.deepcopy(reviewed_entries()["U50"]["eligibility"])
+        plan = plan_for(docs)
+        self.assertEqual(plan.conflicts, ())
+        self.assertNotIn("eligibility", dict(operation(plan, u50).changes), "an identical object is not rewritten")
+        docs = legacy_documents()
+        docs[SCIENCE_ARTS]["eligibility"] = copy.deepcopy(reviewed_entries()["B50"]["eligibility"])
+        self.assert_conflict(docs, f"{SCIENCE_ARTS}: unexpected structured eligibility")
 
     def test_title_campus_level_and_status_mismatches(self):
         entries = manifest_entries()
@@ -1062,6 +1288,14 @@ class PlannerPlanTests(unittest.TestCase):
         docs[T101_ID] = {**docs["unikl_rcmp_diploma_nursing"], "program_id": T101_ID}
         self.assert_conflict(docs, f"{T101_ID}: already exists; T101 must be created, never overwritten",
                              draft=complete_t101_draft())
+        self.assert_conflict(docs, f"{T101_ID}: already exists; T101 must be created, never overwritten")
+
+    def test_missing_legacy_fields_are_reported(self):
+        u50 = manifest_entries()["U50"]["program_id"]
+        docs = legacy_documents()
+        del docs[u50]["min_spm_credits"]
+        del docs[u50]["requires_science"]
+        self.assert_conflict(docs, f"{u50}: missing expected legacy fields: min_spm_credits, requires_science")
 
     def test_phase_a_schema_validation(self):
         u50 = manifest_entries()["U50"]["program_id"]
@@ -1087,67 +1321,243 @@ class PlannerPlanTests(unittest.TestCase):
         draft = complete_t101_draft()
         draft["programme_fields"]["alternative_pathway_ids"]["value"] = [SCIENCE_ARTS]
         self.assert_conflict(legacy_documents(), f"{T101_ID}: alternative pathway {SCIENCE_ARTS} would be archived",
-                             draft=draft)
+                             draft=draft, check_proposal=False)
         self.assertEqual(plan_for(legacy_documents()).conflicts, (), "today's 65 references all stay active")
 
     def test_missing_update_time_prevents_a_precondition(self):
         self.assert_conflict(legacy_documents(), "no update time was read", update_time=None)
         manifest = approved_manifest()
-        blockers, document = planner.assess_t101(real_t101_draft(), planner.t101_entry(manifest))
+        reviewed = approved_reviewed()
+        blockers, document = planner.assess_t101(real_t101_draft(), planner.t101_entry(manifest), reviewed)
         for missing in (M101_ID, SCIENCE_ARTS):
             documents = stored(legacy_documents())
             documents[missing] = planner.StoredDocument(documents[missing].data, None)
             with self.subTest(document=missing):
-                plan = planner.build_plan(manifest, documents, blockers, document)
+                plan = planner.build_plan(manifest, reviewed, documents, blockers, document, baseline())
                 self.assertEqual(plan.conflicts,
                                  (f"{missing}: no update time was read, so no write precondition can be formed",))
 
 
+# --------------------------------------------------------------------------- M4-3D4B field policy and drift
+class PlannerFieldPolicyTests(unittest.TestCase):
+    def test_every_update_preserves_legacy_and_unrelated_fields(self):
+        docs = legacy_documents()
+        plan = plan_for(docs)
+        updates = [op for op in plan.operations if op.kind == "UPDATE"]
+        self.assertEqual(len(updates), 34)
+        for op in updates:
+            with self.subTest(program=op.program_id):
+                stored_doc = docs[op.program_id]
+                changed = {name for name, _ in op.changes}
+                self.assertTrue(changed <= set(planner.UPDATE_FIELDS))
+                self.assertFalse(changed & set(planner.LEGACY_ELIGIBILITY_FIELDS), "legacy flags never derived")
+                self.assertEqual(set(op.preserved), set(stored_doc) - changed)
+                for name in planner.LEGACY_ELIGIBILITY_FIELDS + ("preparatory_guideline", "alternative_pathway_ids",
+                                                                 "knowledge_context", "short_description", "link"):
+                    self.assertIn(name, op.preserved)
+                projected = {**stored_doc, **dict(op.changes)}
+                for name in op.preserved:
+                    self.assertEqual(projected[name], stored_doc[name])
+                self.assertEqual("title" in changed, op.program_id == M101_ID, "title changes only for M101")
+
+    def test_unknown_unrelated_fields_are_preserved_not_reported_as_drift(self):
+        docs = legacy_documents()
+        u50 = manifest_entries()["U50"]["program_id"]
+        docs[u50]["legacy_admin_note"] = {"kept": True}
+        docs[SCIENCE_ARTS]["import_batch"] = "m4-2"
+        plan = plan_for(docs)
+        self.assertEqual((plan.conflicts, plan.drift), ((), ()))
+        self.assertEqual(operation(plan, u50).unrelated, ("legacy_admin_note",))
+        self.assertIn("legacy_admin_note", operation(plan, u50).preserved)
+        self.assertEqual(operation(plan, SCIENCE_ARTS).unrelated, ("import_batch",))
+        self.assertNotIn("legacy_admin_note", dict(operation(plan, u50).changes))
+
+    def test_drift_from_the_approved_baseline_blocks_and_is_never_overwritten(self):
+        u50 = manifest_entries()["U50"]["program_id"]
+        docs = legacy_documents()
+        docs[u50]["knowledge_context"] = "Edited in the emulator after the import."
+        docs[u50]["min_spm_credits"] = 4
+        plan = plan_for(docs)
+        self.assertEqual(plan.conflicts, ())
+        self.assertEqual(plan.drift, (f"{u50}: differs from the approved planning baseline in: min_spm_credits, "
+                                      "knowledge_context",))
+        self.assertFalse(plan.permitted_without_t101)
+        self.assertNotIn("knowledge_context", dict(operation(plan, u50).changes))
+        docs = legacy_documents()
+        docs[SCIENCE_ARTS]["preparatory_guideline"] = []
+        self.assertTrue(plan_for(docs).drift)
+        missing_base = [record for record in baseline() if record["program_id"] != M101_ID]
+        self.assertIn(f"{M101_ID}: not in the approved planning baseline",
+                      plan_for(legacy_documents(), base=missing_base).drift)
+
+    def test_rule_states_intakes_and_identities_are_preserved(self):
+        plan = plan_for(legacy_documents())
+        by_code = {op.programme_code: op for op in plan.operations if op.programme_code}
+        states = Counter(op.rule["verification_status"] for op in by_code.values())
+        self.assertEqual(states, Counter({"provisional": 32, "incomplete": 3}))
+        for code in ("U50", "C50", "H50"):
+            self.assertEqual(by_code[code].rule["verification_status"], "incomplete")
+            self.assertTrue(by_code[code].rule["unresolved"])
+        for op in by_code.values():
+            self.assertEqual(op.rule["applicability_status"], "unconfirmed")
+        intakes = Counter()
+        for code, op in by_code.items():
+            tokens = dict(op.changes).get("application_intakes") if code != "T101" else \
+                reviewed_entries()["T101"]["catalogue_metadata"]["application_intakes"]
+            intakes.update(tokens)
+            self.assertEqual(op.rule["applicability_intakes"], tokens, code)
+        self.assertEqual(intakes, Counter({JF: 14, JUL: 35, OCT: 1}))
+        self.assertEqual([c for c, op in by_code.items() if OCT in (dict(op.changes).get("application_intakes") or [])],
+                         ["U03"])
+        self.assertEqual(reviewed_entries()["T101"]["catalogue_metadata"]["application_intakes"], [JF, JUL])
+        u52 = by_code["U52"]
+        self.assertNotIn("title", dict(u52.changes))
+        self.assertEqual((u52.previous_title, dict(u52.changes)["institute"]),
+                         ("Foundation in Creative Art and Design", "MIDI"))
+        self.assertNotEqual(by_code["D50"].program_id, by_code["D51"].program_id)
+        self.assertEqual(dict(by_code["D50"].changes)["eligibility"], dict(by_code["D51"].changes)["eligibility"])
+        self.assertNotEqual(by_code["D05"].program_id, by_code["T101"].program_id)
+        self.assertEqual(by_code["D05"].kind, "UPDATE")
+
+
+# ---------------------------------------------------------------------------------------------- planner run
 class PlannerRunTests(EnvTestCase):
     def setUp(self):
         self.set_env(EMULATOR_ENV)
 
-    def run_planner(self, db, draft=None):
+    def run_planner(self, db, draft=None, argv=()):
         output = []
         connect = mock.Mock(return_value=db)
         draft_fn = (lambda: draft) if draft is not None else planner.load_t101_draft
         with mock.patch.object(core_firebase, "initialize_firebase",
                                side_effect=AssertionError("Firebase initialised")):
-            code = planner.run([], connect_fn=connect, draft_fn=draft_fn, out=output.append)
+            code = planner.run(list(argv), connect_fn=connect, draft_fn=draft_fn, out=output.append)
         connect.assert_called_once_with()
         return code, output
 
-    def test_the_dry_plan_reads_once_and_reports_t101_blocked(self):
+    def json_plan(self, db, draft=None):
+        code, output = self.run_planner(db, draft, ["--json"])
+        self.assertEqual(len(output), 1)
+        return code, json.loads(output[0])
+
+    def test_the_dry_plan_reads_twice_writes_nothing_and_reports_t101_blocked(self):
         db = PlanFakeFirestore(legacy_documents())
         before = copy.deepcopy(db.docs)
         code, output = self.run_planner(db)
         self.assertEqual(code, planner.EXIT_BLOCKED)
-        self.assertEqual(db.calls, [("collection", "programs"), ("stream",)])
+        self.assertEqual(db.calls, [("collection", "programs"), ("stream",), ("collection", "programs"), ("stream",)])
         self.assertEqual(db.docs, before, "nothing changed")
         text = "\n".join(output)
         for expected in ("read-only: nothing will be written; write execution is disabled",
+                         "Planner: M4-3D4B.1; plan fingerprint ",
                          "Target: Firestore emulator 127.0.0.1:8080, project demo-route2unikl",
                          "35 programmes (Foundation 9, Diploma 26), 1 proposed archive",
-                         "Documents read: 35",
+                         "rules 32 provisional, 3 incomplete, 0 verified; intakes 2027-JAN-FEB 14, 2027-JUL 35, 2027-OCT 1",
+                         "Documents read: 35 (active 35, archived 0)",
+                         "-> UNCHANGED",
                          "title 'Diploma of Engineering Technology in Aeroplane Maintenance' -> "
                          "'Diploma of Engineering Technology in Aircraft Maintenance'",
+                         "eligibility = reviewed revision 1 (incomplete; applicability unconfirmed: 2027-JAN-FEB, 2027-JUL)",
+                         "preserved 19 fields incl. 6 legacy eligibility",
                          f"CREATE    T101  {T101_ID}: BLOCKED",
                          f"ARCHIVE   -     {SCIENCE_ARTS}: status 'active' -> 'archived'",
                          "UPDATE 34 (title changes 1), NO CHANGE 0, CREATE 1 (blocked), ARCHIVE 1; "
                          "document IDs changed: 0; deletions: 0",
                          "Planned state: 34 active, 1 archived, 35 documents (full 2027 target: 35 active, "
                          "1 archived, 36 documents)",
-                         "Conflicts: 0", "T101 blocking conditions: 4",
+                         "Conflicts: 0", "Unexpected differences from the approved planning baseline: 0",
+                         "T101 blocking conditions: 4",
                          "Migration without T101 (updates and archive only): no conflicts",
-                         "FULL MIGRATION: BLOCKED"):
+                         "FULL MIGRATION: BLOCKED",
+                         "Planning readiness is not execution readiness"):
             self.assertIn(expected, text)
 
-    def test_output_is_deterministic_whatever_the_read_order(self):
+    def test_the_json_plan_is_complete(self):
+        db = PlanFakeFirestore(legacy_documents())
+        code, plan = self.json_plan(db)
+        self.assertEqual(code, planner.EXIT_BLOCKED)
+        self.assertEqual(plan["planner_version"], "M4-3D4B.1")
+        self.assertEqual(plan["summary"], {"documents_read": 35, "updates": 34, "archives": 1, "creates": 1,
+                                           "blocked_creates": 1, "no_change": 0, "deletions": 0,
+                                           "document_ids_changed": 0, "conflicts": 0, "drift": 0,
+                                           "executable_operations": 35})
+        self.assertEqual(plan["projected_state"], {
+            "intermediate_t101_blocked": {"active": 34, "archived": 1, "documents": 35},
+            "final_target_after_approved_t101": {"active": 35, "archived": 1, "documents": 36}})
+        self.assertTrue(plan["snapshot"]["unchanged"])
+        self.assertEqual(plan["snapshot"]["before"]["counts"], {"documents": 35, "active": 35, "archived": 0,
+                                                                 "other_status": 0})
+        self.assertEqual(plan["inputs"]["reviewed_catalogue"]["fingerprint_sha256"],
+                         approved_manifest()["reviewed_catalogue"]["fingerprint_sha256"])
+        self.assertEqual(plan["inputs"]["manifest"]["fingerprint_sha256"], planner.fingerprint(approved_manifest()))
+        preconditions = plan["execution_preconditions"]
+        self.assertEqual(preconditions["expected_document_ids"], sorted(legacy_documents()))
+        self.assertEqual(preconditions["baseline_content_fingerprint"], plan["snapshot"]["before"]["content_fingerprint"])
+        for key in ("project_id", "reviewed_catalogue_fingerprint", "manifest_fingerprint", "operation_set_fingerprint",
+                    "baseline_version_fingerprint"):
+            self.assertTrue(preconditions[key])
+        self.assertIn("NOT IMPLEMENTED", plan["readiness"]["execution"])
+        self.assertEqual(plan["readiness"]["t101_create"], "BLOCKED")
+        self.assertEqual(plan["t101_blockers"], REAL_T101_BLOCKERS)
+        m101 = next(op for op in plan["operations"] if op["programme_code"] == "M101")
+        self.assertEqual(m101["previous"]["title"], {"present": True,
+                                                     "value": "Diploma of Engineering Technology in Aeroplane Maintenance"})
+        self.assertEqual(m101["previous"]["eligibility"], {"present": False})
+        self.assertEqual(m101["legacy_eligibility_fields_preserved"], list(planner.LEGACY_ELIGIBILITY_FIELDS))
+        self.assertEqual(m101["changes"]["eligibility"], reviewed_entries()["M101"]["eligibility"])
+        t101 = next(op for op in plan["operations"] if op["programme_code"] == "T101")
+        self.assertEqual((t101["kind"], t101["executable"], t101["changes"]), ("CREATE", False, {}))
+        self.assertNotIn("DELETE", {op["kind"] for op in plan["operations"]})
+
+    def test_output_and_fingerprints_are_deterministic_whatever_the_read_order(self):
         first = self.run_planner(PlanFakeFirestore(legacy_documents()))
         second = self.run_planner(PlanFakeFirestore(legacy_documents()))
         reversed_order = self.run_planner(PlanFakeFirestore(legacy_documents(), reverse=True))
         self.assertEqual(first, second)
         self.assertEqual(first, reversed_order)
+        a = self.json_plan(PlanFakeFirestore(legacy_documents()))[1]
+        b = self.json_plan(PlanFakeFirestore(legacy_documents(), reverse=True))[1]
+        self.assertEqual(a, b)
+        self.assertEqual(a["plan_fingerprint"], b["plan_fingerprint"])
+        self.assertNotIn("generated", json.dumps(a).lower(), "no generation timestamp in the plan")
+        changed = PlanFakeFirestore(legacy_documents())
+        changed.times[M101_ID] = "2026-12-02T00:00:00+00:00"
+        c = self.json_plan(changed)[1]
+        self.assertNotEqual(a["plan_fingerprint"], c["plan_fingerprint"], "a different precondition is a different plan")
+        self.assertNotEqual(a["execution_preconditions"]["operation_set_fingerprint"],
+                            c["execution_preconditions"]["operation_set_fingerprint"])
+
+    def test_a_change_during_planning_makes_the_plan_stale(self):
+        db = PlanFakeFirestore(legacy_documents())
+
+        def someone_else_edits(fake):
+            fake.docs[M101_ID]["short_description"] = "Changed concurrently."
+        db.mutate_after_first_read = someone_else_edits
+        code, plan = self.json_plan(db)
+        self.assertEqual(code, planner.EXIT_BLOCKED)
+        self.assertFalse(plan["snapshot"]["unchanged"])
+        self.assertIn("the programmes collection changed while the plan was produced; the plan is stale",
+                      plan["conflicts"])
+        self.assertEqual(plan["readiness"]["updates_and_archive"], "BLOCKED")
+
+    def test_conflicting_or_drifting_plans_are_never_classified_as_safe(self):
+        u50 = manifest_entries()["U50"]["program_id"]
+        scenarios = {
+            "level": lambda d: d[M101_ID].update(level="Foundation"),
+            "drift": lambda d: d[u50].update(knowledge_context="changed"),
+            "duplicate code": lambda d: (d[u50].update(programme_code="A01"),
+                                         d[manifest_entries()["A01"]["program_id"]].update(programme_code="A01")),
+            "existing T101": lambda d: d.update({T101_ID: {**d["unikl_rcmp_diploma_nursing"], "program_id": T101_ID}}),
+            "missing": lambda d: d.pop(M101_ID),
+        }
+        for name, change in scenarios.items():
+            docs = legacy_documents()
+            change(docs)
+            with self.subTest(scenario=name):
+                code, plan = self.json_plan(PlanFakeFirestore(docs), complete_t101_draft())
+                self.assertEqual(code, planner.EXIT_BLOCKED)
+                self.assertEqual(plan["readiness"]["updates_and_archive"], "BLOCKED")
+                self.assertTrue(plan["conflicts"] or plan["drift"])
 
     def test_conflicts_block_and_are_listed(self):
         docs = legacy_documents()
@@ -1156,14 +1566,15 @@ class PlannerRunTests(EnvTestCase):
         self.assertEqual(code, planner.EXIT_BLOCKED)
         text = "\n".join(output)
         self.assertIn("Conflicts: 1", text)
-        self.assertIn("Migration without T101 (updates and archive only): BLOCKED by conflicts", text)
+        self.assertIn("Unexpected differences from the approved planning baseline: 1", text)
+        self.assertIn("Migration without T101 (updates and archive only): BLOCKED by conflicts or drift", text)
 
     def test_a_complete_synthetic_t101_reports_ready_but_still_writes_nothing(self):
         db = PlanFakeFirestore(legacy_documents())
         code, output = self.run_planner(db, complete_t101_draft())
         self.assertEqual(code, planner.EXIT_READY)
         self.assertIn("FULL MIGRATION: READY (execution stays disabled until separately approved)", "\n".join(output))
-        self.assertEqual(db.calls, [("collection", "programs"), ("stream",)])
+        self.assertEqual(db.calls, [("collection", "programs"), ("stream",), ("collection", "programs"), ("stream",)])
 
     def test_an_unreachable_emulator_or_failed_read_reports_the_type_only(self):
         output = []
@@ -1178,15 +1589,59 @@ class PlannerRunTests(EnvTestCase):
         self.assertNotIn(SECRET, "\n".join(output))
 
 
+class PlannerLiveCompatibilityTests(unittest.TestCase):
+    """The planned fields are inert for the live path: the public repository output gains only the optional
+    catalogue metadata, never `eligibility`, and the legacy recommender scores the migrated documents exactly as
+    it scores today's documents (with the approved M101 title)."""
+
+    def test_public_output_and_legacy_scoring_are_unchanged(self):
+        from services import recommendation_service as legacy
+        before = {doc_id: repository.normalize_program(doc_id, data) for doc_id, data in legacy_documents().items()}
+        after = {doc_id: repository.normalize_program(doc_id, data) for doc_id, data in migrated_documents().items()}
+        for doc_id, program in after.items():
+            self.assertNotIn("eligibility", program)
+            expected = {**before[doc_id], **{name: program[name] for name in repository.CATALOGUE_FIELDS if name in program}}
+            if doc_id == M101_ID:
+                expected["title"] = program["title"]
+            if doc_id == SCIENCE_ARTS:
+                expected["status"] = "archived"
+            self.assertEqual(program, expected, doc_id)
+        active_before = [p for p in before.values() if p["status"] == "active" and p["program_id"] != SCIENCE_ARTS]
+        active_after = [p for p in after.values() if p["status"] == "active"]
+        for program in active_before:
+            if program["program_id"] == M101_ID:
+                program["title"] = after[M101_ID]["title"]
+        grades = [{"subject": s, "grade": g} for s, g in (("Bahasa Melayu", "A"), ("Bahasa Inggeris", "B"),
+                                                          ("Matematik", "A"), ("Sejarah", "C"), ("Fizik", "B"),
+                                                          ("Kimia", "B"), ("Biologi", "C"))]
+        key = lambda e: e.recommendation["program_id"]  # noqa: E731
+        old = sorted(legacy.evaluate_programs(active_before, ["Engineering"], grades), key=key)
+        new = sorted(legacy.evaluate_programs(active_after, ["Engineering"], grades), key=key)
+        self.assertEqual(len(new), 34)
+        self.assertEqual(old, new, "identical scores, eligibility, texts and resources")
+
+
 class PlannerSourceTests(unittest.TestCase):
     def test_no_write_capability_and_no_credentials(self):
         code = code_without_docstrings(PLANNER_PATH)
         for forbidden in (".set(", ".update(", ".delete(", ".add(", ".create(", ".batch(", ".commit(",
                           ".transaction(", "transactional", "merge", "serviceAccountKey", "Certificate",
                           "initialize_app", "service_account", "chroma", "import_programs_emulator",
-                          "'w'", '"w"', "'a'", '"a"', "write_text", "write_bytes"):
+                          "'w'", '"w"', "'a'", '"a"', "write_text", "write_bytes", "open(path, 'w", "dump("):
             self.assertFalse(forbidden in code, f"planner contains {forbidden!r}")
         self.assertIn("raise WritesDisabled", code)
+
+    def test_the_planner_is_the_only_reader_of_the_reviewed_artefact(self):
+        planner_code = PLANNER_PATH.read_text(encoding="utf-8")
+        self.assertIn("PREPARATION_NOT_FOR_IMPORT.json", planner_code)
+        self.assertEqual(planner.REVIEWED_PATH, BACKEND_DIR / "data" / "catalogue" / "reviewed" /
+                         "unikl_programmes_2027_reviewed.PREPARATION_NOT_FOR_IMPORT.json")
+        for path in [IMPORTER_PATH, BACKEND_DIR / "main.py", *sorted((BACKEND_DIR / "services").glob("*.py")),
+                     *sorted((BACKEND_DIR / "routes").glob("*.py")), *sorted((BACKEND_DIR / "core").glob("*.py"))]:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("PREPARATION_NOT_FOR_IMPORT", text, path.name)
+            self.assertNotIn("DRAFT_NOT_FOR_IMPORT", text, path.name)
+            self.assertNotIn("migrate_catalogue_2027", text, path.name)
 
     def test_no_firebase_contact_or_output_at_import(self):
         initialize = mock.Mock(side_effect=AssertionError("Firebase contacted at import"))

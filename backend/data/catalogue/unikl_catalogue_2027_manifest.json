@@ -4,21 +4,47 @@
   "catalogue_year": 2027,
   "source_document": "UniKL List of Programmes Offered for Year 2027",
   "source_as_at": "2026-11-26",
-  "approval": "Approved by the project owner (M4-3C, corrected in Step 2A). Not yet applied to Firestore.",
+  "approval": "Approved by the project owner (M4-3C, corrected in Step 2A); reconciled with the reviewed 2027 catalogue in M4-3D4B (2 Dec 2026). Not yet applied to Firestore.",
   "naming": "Titles are exactly as in the source document (ASCII hyphens). The only intentional exception is U52.",
   "identity": "programme_code is the official UniKL identity; program_id is the stable Firestore document ID and is never changed.",
   "migration_actions": {
-    "keep": "Existing document; title unchanged; only official code and source metadata to be added.",
-    "rename_title": "Existing document; title to be updated to the approved title; document ID unchanged.",
-    "create_pending_verification": "New document; blocked until all mandatory programme fields are verified from an official source.",
+    "keep": "Existing document; title unchanged; the official code, source metadata, approved application intakes and the reviewed structured eligibility object to be added; every other field preserved.",
+    "rename_title": "Existing document; title to be updated to the approved title; document ID unchanged; otherwise as keep.",
+    "create_pending_verification": "New document; blocked while its draft carries any NOT FOR IMPORT protection or creation blocker.",
     "archive": "Existing document; status to be set to 'archived'; never deleted."
+  },
+  "intake_convention": {
+    "tokens": [
+      "2027-JAN-FEB",
+      "2027-JUL",
+      "2027-OCT"
+    ],
+    "rule": "INT-1 (owner, 2 Dec 2026): one token per intake column of the 2027 list (Jan/Feb, July, Oct). Registration dates never derive tokens; they stay in the reviewed artefact and are not migrated (the programme record contract has no registration-date field)."
+  },
+  "reviewed_catalogue": {
+    "path": "backend/data/catalogue/reviewed/unikl_programmes_2027_reviewed.PREPARATION_NOT_FOR_IMPORT.json",
+    "artefact_status": "PREPARATION - NOT FOR IMPORT",
+    "schema_version": 1,
+    "fingerprint_method": "sha256 of canonical JSON (sorted keys, compact separators, UTF-8)",
+    "fingerprint_sha256": "f594a3dd4ea09c0afecb9dc5c07d3f048ed10667dc9e10e9145eab819f42a2b6",
+    "role": "Source of the reviewed eligibility objects and application intakes, read by the read-only migration planner only; it must agree with this manifest and match this fingerprint."
   },
   "expected_counts": {
     "active_programmes": 35,
     "foundation": 9,
     "diploma": 26,
     "archived_programmes": 1,
-    "total_documents": 36
+    "total_documents": 36,
+    "application_intakes": {
+      "2027-JAN-FEB": 14,
+      "2027-JUL": 35,
+      "2027-OCT": 1
+    },
+    "rule_states": {
+      "provisional": 32,
+      "incomplete": 3,
+      "verified": 0
+    }
   },
   "programmes": [
     {
@@ -411,7 +437,7 @@
       "source_as_at": "2026-11-26",
       "migration_action": "create_pending_verification",
       "current_title": null,
-      "note": "New programme. Separate from D05 (same name, different institute). Not creatable until every mandatory programme field is verified from an official UniKL source."
+      "note": "New programme. Separate from D05 (same name, different institute). Fields approved for preparation (M4-3D4A.3); creation stays blocked by the draft's NOT FOR IMPORT protections and the documented creation blockers."
     }
   ],
   "proposed_archive": [

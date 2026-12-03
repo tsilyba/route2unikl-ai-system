@@ -128,7 +128,8 @@ was reconciled with the artefact (same values; intakes `2027-JAN-FEB` / `2027-JU
 14 fields and the intakes with status `approved_for_preparation` (outside the confirmed statuses); four open owner
 items. Remaining creation requirements: (1) an approved mechanism that keeps T101 out of the live legacy recommender
 until structured recommendations are active; (2) accurate interface labelling of the general admissions link; (3) the
-owner's acceptance of the draft for import in M4-3D4B (marker removed, statuses confirmed); (4) approval of the
+owner's acceptance of the draft for import in a later, separately approved step (marker removed, statuses
+confirmed; M4-3D4B did **not** grant it); (4) approval of the
 migration that creates it (M4-3D4C). T101 stays a **blocked CREATE** in the plan; no unsupported catalogue status is
 used to hide it.
 
@@ -259,6 +260,115 @@ stay until separately approved milestones change them.
 - Against today's 35 documents the plan is: 34 UPDATE (one title change), 1 CREATE blocked, 1 ARCHIVE,
   0 conflicts; planned state 34 active + 1 archived; **FULL MIGRATION: BLOCKED** by T101.
 
+**M4-3D4B (2 Dec 2026): the same planner, extended to the reviewed catalogue — still read-only.** Planner version
+`M4-3D4B.1`; one planner, no second implementation; `--apply` and every unknown argument refused before anything is
+read; no executor.
+
+- **Inputs** (all read-only):
+  - the manifest;
+  - the reviewed preparation artefact, read explicitly for planning only, and accepted only if its canonical
+    fingerprint equals the manifest's `reviewed_catalogue.fingerprint_sha256`;
+  - the T101 draft;
+  - the runtime programme JSON as the **approved planning baseline** (what M4-2 imported);
+  - the `programs` collection, read **twice** (before and after planning).
+  - Neither preparation file can be imported: the importer's input path is fixed to the runtime JSON, it takes no
+    path argument, and its preflight rejects both files.
+- **Manifest reconciliation (minimal; identities, titles, actions and the archive unchanged):**
+  - `intake_convention` (tokens `2027-JAN-FEB`, `2027-JUL`, `2027-OCT`; registration dates never derive tokens);
+  - `expected_counts.application_intakes` (14 / 35 / 1) and `expected_counts.rule_states` (32 / 3 / 0 verified);
+  - `reviewed_catalogue` (path, status `PREPARATION - NOT FOR IMPORT`, schema version 1, fingerprint method and
+    SHA-256);
+  - updated `approval` and `migration_actions` texts, and the T101 note.
+  - Per-programme intakes are **not** duplicated in the manifest. The fingerprint binding and the identity
+    cross-check stop the manifest and the artefact from disagreeing silently.
+- **Reviewed-artefact validation (refusal before connecting):**
+  - status and schema version;
+  - exact coverage of the 35 manifest programmes, with unique codes and IDs;
+  - identity (code, title, institute, level, action) and metadata equal to the manifest;
+  - approved intake tokens in canonical order, with counts 14 / 35 / 1;
+  - registration dates mapped exactly to each programme's intakes;
+  - every eligibility object valid under the schema, provisional or incomplete only (never verified), with
+    applicability unconfirmed for exactly its intakes and a consistent validation record;
+  - 32 / 3 / 0 rule states;
+  - the archive, the expected operations, the legacy-field policy, and the T101 proposal (NOT FOR IMPORT, same
+    identity and intakes).
+- **Approved field allowlist (existing documents):** `title` (approved rename, M101 only), `programme_code`,
+  `institute`, `application_intakes`, `source_document`, `source_as_at`, `eligibility`. Everything else is
+  preserved:
+  - the six legacy eligibility fields, resources, descriptions, knowledge context, link, pathways and relationships;
+  - unknown unrelated fields.
+  - Each operation records the changed fields, the previous values (or "absent"), the preserved fields and the
+    reviewed rule (revision, verification, applicability). Nothing is derived from the structured rules, and nothing
+    is deleted.
+  - The archive allowlist is `status` only.
+  - **Registration dates are not migrated**, because the programme record contract has no field for them. If an
+    interface ever needs them, the smallest compatible approach is an optional Phase A field mapping each of the
+    document's intake tokens to an ISO date, validated against `application_intakes`, in a separate milestone.
+- **Conflicts (blocking; never overwritten):**
+  - missing or unexpected documents, or an existing T101;
+  - missing legacy fields; invalid documents;
+  - title, campuses, level or status mismatches;
+  - a code held twice or by the wrong document;
+  - existing metadata, intakes or **eligibility** that differ from the approved values (stored and reviewed
+    revisions named);
+  - structured eligibility on the programme to be archived;
+  - a missing `update_time`; alternative pathways to archived or missing programmes;
+  - **a collection that changed while the plan was produced** (stale plan).
+  - An identical existing value is simply not rewritten.
+- **Drift (blocking, reported separately):** any programme field, other than the title and status, that differs from
+  the approved baseline record. Identity and status are checked against the manifest instead.
+- **Plan output:**
+  - The human-readable summary is the default.
+  - `--json` prints the complete machine-readable plan to standard output; the planner writes no file. It contains:
+    - the planner version and environment;
+    - the manifest and reviewed fingerprints;
+    - the before and after snapshot fingerprints (content, and update times) with counts;
+    - the operation summary;
+    - full field-level changes with previous values and preserved-field checks;
+    - conflicts, drift, T101 blockers;
+    - the projected intermediate and final states;
+    - readiness;
+    - `execution_preconditions`: project and emulator, reviewed and manifest fingerprints, expected document IDs,
+      baseline content and update-time fingerprints, and the operation-set fingerprint.
+  - It also carries a `plan_fingerprint` with no generation timestamp, so identical inputs give an identical plan.
+- **Read-only dry run against the local emulator (2 Dec 2026):**
+  - Command: from `backend/`, in a new PowerShell window with the four emulator variables of CLAUDE.md, run
+    `.venv\Scripts\python.exe -m scripts.migrate_catalogue_2027_emulator`, then the same command with `--json`.
+  - **Read:** 35 documents (35 active).
+  - **Operations:** 34 UPDATE (1 title change), 1 ARCHIVE, 1 CREATE T101 **blocked** (four blockers), 0 deletions,
+    0 document-ID changes.
+  - **Findings:** 0 conflicts, 0 drift.
+  - **Projected states:** intermediate 34 active + 1 archived = 35 documents; final target after a separately approved
+    T101 creation 35 + 1 = 36.
+  - **Snapshot unchanged:** content `47ed9e18…6983d7` and update times `25f7c86d…eaeb17`, identical before and after
+    in both runs. The content fingerprint equals the one computed offline from the runtime JSON with status active,
+    so the emulator holds exactly the approved baseline.
+  - **Fingerprints:** plan `bbddbf73…67863e` (identical in both runs); reviewed artefact `f594a3dd…42a2b6`;
+    manifest `a4f0ea30…873716`.
+  - Exit code 1 (blocked by T101, as designed). **No write occurred.**
+- **Readiness:** planning is complete for the 34 updates and the archive. **Execution is not ready:** no executor
+  exists. M4-3D4C must implement and verify the preconditions above (refusing a stale or changed plan), perform only
+  field-level updates of the listed fields, and receive explicit approval for the emulator run and the archive.
+  T101 stays a blocked create. A successful planning run does not prove that execution would be safe.
+- **Dry-run evidence (owner-accepted 3 Dec 2026).** The complete machine-readable plan is kept as **local evidence
+  outside the repository** (a `migration-evidence/M4-3D4B/` folder next to the working tree on the development
+  machine, with an `EVIDENCE.txt` summary). It is deliberately not committed. Full fingerprints:
+
+  | Item | SHA-256 |
+  |---|---|
+  | Plan (`plan_fingerprint`) | `bbddbf73340f03cc209d7c0990f4962dece3b5a2bea23de6bc193145a467863e` |
+  | Reviewed artefact (canonical) | `f594a3dd4ea09c0afecb9dc5c07d3f048ed10667dc9e10e9145eab819f42a2b6` |
+  | Manifest (canonical) | `a4f0ea3022c1573318151975c175a5fa37fe072a51bb73a1b4dfe738ea873716` |
+  | Baseline collection content | `47ed9e182d2417438335e45e532e95f4dc9d52184a8a97bea3d51c12516983d7` |
+  | Baseline update times | `25f7c86d96cf1c3cf3d264eb32267102b85f8a44a0273e8af3750ae036eaeb17` |
+  | Operation set (35 planned writes) | `44aceb0e9cb96884975b5d0cf1ba9c7e812261fd59e1372e58c0d989fa69410a` |
+  | Saved plan file (bytes) | `c7ff3ad2db210d7487155bc0e9fc86dab7921377fca356d50126b3675fb9e7b3` |
+
+  Source checkpoint: `2f1bc1f` plus the M4-3D4B changes committed with this milestone (planner `M4-3D4B.1`). The **35
+  executable operations are planned operations only**: no executor exists, and none is authorised for execution. T101
+  stays outside the executable set with its four blockers. Registration dates stay in the reviewed artefact and are not
+  migrated (owner-accepted limitation; no new contract field).
+
 The design below remains the target for the later, separately approved **execution** step. The M4-2 importer
 stays create-only and is not changed. The execution step would:
 
@@ -277,7 +387,9 @@ stays create-only and is not changed. The execution step would:
   writes with `update()` (never `set()`), so a document changed since the dry run aborts the transaction.
   Creating T101 uses `create()`, which fails if the ID exists.
 - **Idempotent**: a second run finds nothing to do and writes nothing.
-- **Never deletes**, never changes a document ID, and changes only `title`, `status` and the new metadata fields.
+- **Never deletes**, never changes a document ID, and changes only the M4-3D4B allowlist (`title` for M101, the
+  2027 metadata, `application_intakes`, `eligibility`) and `status` for the archive; refuses a plan whose
+  `execution_preconditions` no longer hold.
 - **Post-check (read-only)**: 35 active (34 until T101 is verified) + 1 archived, 35 unique codes, every
   document valid, every active alternative pathway resolving to an active programme.
 
@@ -314,7 +426,7 @@ Each step is a separate milestone with its own approval, tests and verification.
    post-check; owner verifies the programme pages.
 5. **T101**: after the section 3 data is verified, add it to the manifest's data and create it with the same
    script. **M4-3D4A.3:** fields approved for preparation and the draft reconciled; creation stays blocked (section 3).
-   **M4-3D4B (next, separately approved):** extend the read-only planner to add the reviewed `eligibility` objects and
+   **M4-3D4B (done, read-only, 2 Dec 2026; section 4.7):** extend the read-only planner to add the reviewed `eligibility` objects and
    `application_intakes` from the reviewed artefact to the 34 updates, legacy fields preserved, and to keep T101 as a
    blocked create; **M4-3D4C:** owner-approved emulator execution.
 6. **Phase B schema**: make the new fields required once every document has them.

@@ -240,7 +240,8 @@ class ArtefactShapeTests(unittest.TestCase):
     def test_preparation_status_and_isolation_from_loaders(self):
         self.assertEqual(DATA["artefact_status"], "PREPARATION - NOT FOR IMPORT")
         self.assertIn("NOT_FOR_IMPORT", ARTEFACT.name)
-        for path in (BACKEND_DIR / "scripts" / "migrate_catalogue_2027_emulator.py", BACKEND_DIR / "scripts" / "import_programs_emulator.py",
+        # M4-3D4B: the read-only migration planner is the ONLY reader (explicitly, for planning); see below.
+        for path in (BACKEND_DIR / "scripts" / "import_programs_emulator.py",
                      BACKEND_DIR / "services" / "program_repository.py", BACKEND_DIR / "services" / "recommendation_service.py",
                      BACKEND_DIR / "services" / "rag_orchestrator.py", *sorted((BACKEND_DIR / "routes").glob("*.py"))):
             text = path.read_text(encoding="utf-8")
@@ -257,7 +258,12 @@ class ArtefactShapeTests(unittest.TestCase):
                 self.assertNotIn(marker, text, f"{path.name} must not read {marker}")
         planner = (BACKEND_DIR / "scripts" / "migrate_catalogue_2027_emulator.py").read_text(encoding="utf-8")
         self.assertIn('T101_DRAFT_PATH = CATALOGUE_DIR / "drafts" / "T101_unikl_mestech_diploma_nursing.DRAFT_NOT_FOR_IMPORT.json"', planner)
-        self.assertNotIn("PREPARATION_NOT_FOR_IMPORT", planner)
+        # M4-3D4B: the planner reads the artefact explicitly, for planning only, bound to the manifest's fingerprint
+        self.assertIn('REVIEWED_RELATIVE_PATH = "backend/data/catalogue/reviewed/'
+                      'unikl_programmes_2027_reviewed.PREPARATION_NOT_FOR_IMPORT.json"', planner)
+        self.assertEqual(MANIFEST["reviewed_catalogue"]["path"],
+                         "backend/data/catalogue/reviewed/unikl_programmes_2027_reviewed.PREPARATION_NOT_FOR_IMPORT.json")
+        self.assertEqual(DATA["artefact_status"], MANIFEST["reviewed_catalogue"]["artefact_status"])
 
     def test_catalogue_reconciles_with_the_manifest(self):
         self.assertEqual(len(DATA["programmes"]), 35)
