@@ -719,6 +719,70 @@ values. The saved corrected plan passes `--offline` with the real binding (`chec
 `b2c34399…9fd8`). A modified plan, a wrong approval fingerprint, a wrong expected post-state and the rejected
 M4-3D4B plan are refused. There is no bypass and no accept-any-plan option.
 
+### 4.12 M4-3D4C-R2 authorised corrected emulator migration (3 Dec 2026): COMMITTED AND VERIFIED
+
+The owner authorised one execution of the corrected, approved plan (section 4.11) against the local emulator, including
+the status-only archive. The committed executor (`M4-3D4C-R1.1`, HEAD `943ca07`) was used unchanged.
+
+- **Commits:** remediation `61676fda1c9fbf37398b485cd316d28f447446d7`; approval binding
+  `943ca07282578820c788c3fae2214a420bf73783`.
+- **Before the run (all passed):**
+  - sources byte-identical to the committed blobs;
+  - the saved corrected plan matching every approved fingerprint;
+  - earlier evidence unchanged;
+  - only the emulator processes running;
+  - a new backup folder outside the repository; no earlier R2 attempt.
+- **Offline check:** `check_passed`. No storage problem in T07 revision 2, any of the 35 reviewed rules, the 35
+  payloads or the expected post-state. The rejected M4-3D4B plan is still refused.
+- **Read-only baseline check:** `check_passed` / `original_baseline` (35 active, 0 archived, no T101, approved content
+  and update-time fingerprints, operations equal to the approved set).
+- **Backup:** written outside the repository and verified by read-back **before** the commit (35 documents; decoded
+  fingerprints equal the approved baseline).
+- **Commit:** **exactly one** atomic `WriteBatch` of 35 field-level updates with update-time preconditions, giving
+  **`committed_verified`** with database state **`expected_post_state`**. All 35 write results share the commit time
+  `2026-12-03T04:31:08.342582Z`. No retry and no rollback.
+
+**Fingerprints**
+
+| | Content | Update times |
+|---|---|---|
+| Before | `47ed9e182d2417438335e45e532e95f4dc9d52184a8a97bea3d51c12516983d7` | `25f7c86d96cf1c3cf3d264eb32267102b85f8a44a0273e8af3750ae036eaeb17` |
+| After | `b2c34399923a680a18e767c2a281029a58d8157892133fc450c344ac577f9fd8` (exactly the approved expected post-state) | `d78bb5458b5b80d4d5059c8132605b5099837c2a65e27553583b8f7c580ea82b` |
+
+**Independent read-only verification**, a complete field-level comparison of every live document with the verified
+backup and the approved changes (problems: none):
+
+- **Documents:** 35 (34 active, 1 archived: Foundation in Science and Arts, `status` only); the document IDs are
+  unchanged; no deletion; T101 absent.
+- **Eligibility:** 34 objects, all valid under the schema and the storage validator: 31 provisional, 3 incomplete
+  (U50, C50, H50), 0 verified.
+- **T07:** revision 2, with pathways `T07-SPM-BIO-CHEM`, `T07-SPM-PHYSICS-BIOLOGY` and `T07-SPM-SCIENCE`, and no nested
+  arrays.
+- **Identities:** M101 is titled *Diploma of Engineering Technology in Aircraft Maintenance* with code `M101`; U52 keeps
+  its identity (Foundation in Creative Art and Design, MIDI); D50 and D51 are still separate documents.
+- **Active intakes:** `2027-JAN-FEB` 13, `2027-JUL` 34, `2027-OCT` 1 (U03 only).
+- **Preservation:** 206 changed-field checks and 663 preserved-field checks pass. The legacy eligibility fields,
+  resources, relationships, pathways and knowledge context are unchanged, and no unrelated field changed.
+- **Re-execution:** a later read-only executor check reports `stale_plan` / `expected_post_state`, so the plan is not
+  applied again.
+
+**Evidence:** a `migration-evidence/M4-3D4C-R2/` folder next to the working tree, outside the repository. It holds the
+check outputs, the backup (SHA-256 `643b7b322655db893055175e7889e6f5d8d59da2339c9873c9599541794c04ea`), the execution
+record (`6bbe610e7b90102801532049ac2bb2c9a1a45c1ae95e879961944f499102957d`), the field verification and `EVIDENCE.txt`.
+
+**State now:** the local emulator holds the migrated 2027 catalogue.
+
+- **T101:** still blocked: its creation needs the legacy-recommender exclusion, accurate link labelling, the owner's
+  acceptance of the record, and a separately approved migration.
+- **Structured recommendations:** still inactive. The **live activation blockers** remain:
+  - review-only MIMET-2 pathways, and non-exhaustive subject-list uncertainty;
+  - `other_routes` in responses, and unranked admissions-review candidates;
+  - collection of qualification, exam year, profile completeness and intended intake (M4-4 and a rules change);
+  - the T101 gate and labelling;
+  - the E3/E4 cut-over, and `rag_orchestrator.py` programme IDs;
+  - owner verification.
+- **Not done:** no production or staging change; no ChromaDB re-index; the runtime JSON is unchanged.
+
 ### 4.8 Keeping the old and new views consistent
 
 The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),
@@ -757,8 +821,9 @@ Each step is a separate milestone with its own approval, tests and verification.
    blocked create; **M4-3D4C.1 (done offline, 3 Dec 2026; section 4.9):** separate executor implemented and tested,
    not run; **M4-3D4C.2 (3 Dec 2026; section 4.10):** the authorised run was rejected because of nested arrays in
    T07's eligibility, and nothing was applied; a corrected, re-approved plan is needed. **M4-3D4C-R1 (3 Dec 2026;
-   section 4.11):** T07 corrected, storage validation added, corrected plan dry-run read-only and awaiting owner
-   approval; the rejected plan can never execute.
+   section 4.11):** T07 corrected, storage validation added, corrected plan approved and bound; the rejected plan can
+   never execute. **M4-3D4C-R2 (3 Dec 2026; section 4.12):** the corrected migration was committed once and verified
+   in the emulator (`committed_verified`, `expected_post_state`).
 6. **Phase B schema**: make the new fields required once every document has them.
 7. **Later, separately approved**: M4-4 frontend (remove JSON fallbacks), ChromaDB re-index, and any
    production change (owner-authorised only).
