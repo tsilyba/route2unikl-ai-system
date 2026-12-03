@@ -393,6 +393,164 @@ stays create-only and is not changed. The execution step would:
 - **Post-check (read-only)**: 35 active (34 until T101 is verified) + 1 archived, 35 unique codes, every
   document valid, every active alternative pathway resolving to an active programme.
 
+### 4.9 M4-3D4C.1 executor (implemented and tested offline; NOT run)
+
+**Status (3 Dec 2026): implemented, offline-tested; no emulator or Firestore access; no write has ever been made.** A
+separate module, [backend/scripts/execute_catalogue_2027_emulator.py](../backend/scripts/execute_catalogue_2027_emulator.py)
+(version `M4-3D4C.1`). The planner gained no execution mode.
+
+**Binding to the approval (independent of the plan file's own checksums).**
+
+- The module carries the approved values as constants (`APPROVED`): the plan, reviewed-artefact, manifest,
+  baseline-content, baseline-update-time and operation-set fingerprints, the saved plan file's SHA-256, the planner
+  version, the source checkpoint `1774de4`, and the 35 approved document IDs with their baseline update time
+  `2026-12-01T01:27:42.837264+00:00`.
+- The saved plan file must have the approved raw SHA-256. Its **complete content** must also equal the plan
+  **rebuilt** from the committed manifest, reviewed artefact, runtime baseline and T101 draft, using the planner's
+  own functions with the approved update times.
+- On top of that, the operations are checked explicitly:
+  - exactly 34 UPDATE and 1 ARCHIVE, across 35 unique approved IDs;
+  - every change within the allowlist; the title changes for M101 only; the archive changes `status` only;
+  - eligibility and intakes equal to the reviewed artefact; rules provisional or incomplete only; preconditions equal
+    to the approved times;
+  - T101 a blocked create with no changes; no other kind; no conflicts or drift.
+- A modified plan is rejected even if its counts are unchanged and its own fingerprints are recomputed. If the T101
+  draft were ever unblocked, the executor refuses: it never creates documents.
+- Offline evidence (3 Dec 2026): the saved plan validates (`check_passed`; 34 updates, 1 archive, 0 creates,
+  0 deletions). The expected post-migration content fingerprint is
+  `37c8d15065949dd5c6dcc11fb848c496fbba6baefc81be66c710511123c0ce70`.
+
+**Command interface** (from `backend/`; no `--force`, bypass, ignore-conflict, retry or accept-stale option exists):
+
+- `--plan PLAN --offline`: validates the plan file only. Local files; no environment, Firebase or database.
+- `--plan PLAN` (default, non-mutating): also verifies the environment, connects and reads `programs` to report
+  whether the approved baseline is exactly present. No backup, no write.
+- `--plan PLAN --execute --approve-plan-fingerprint <fingerprint> --confirm-project demo-route2unikl --backup-dir
+  <absolute directory outside the repository>`: the only write path.
+
+**Command that would eventually execute the migration — NOT AUTHORISED TO RUN YET** (only after the owner approves
+M4-3D4C.2 and the preconditions below are met):
+
+```powershell
+# NOT AUTHORISED TO RUN YET. From backend/, in a new PowerShell window, with competing programme writers stopped.
+$env:ROUTE2UNIKL_FIREBASE_MODE = 'emulator'
+$env:ROUTE2UNIKL_EMULATOR_PROJECT_ID = 'demo-route2unikl'
+$env:FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:9099'
+$env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
+.venv\Scripts\python.exe -m scripts.execute_catalogue_2027_emulator `
+    --plan <evidence folder>\M4-3D4B\m4-3d4b_emulator_plan.json --execute `
+    --approve-plan-fingerprint bbddbf73340f03cc209d7c0990f4962dece3b5a2bea23de6bc193145a467863e `
+    --confirm-project demo-route2unikl --backup-dir <evidence folder>\M4-3D4C
+```
+
+**Execution sequence** (each step fail-closed; nothing is written before step 5):
+
+1. **Arguments, approval and environment.** These are checked before any file, Firebase or database access. The
+   planner's guard applies: mode exactly `emulator`, project exactly `demo-route2unikl`, Firestore `127.0.0.1:8080`,
+   Auth `127.0.0.1:9099`, no credentials or conflicting project or staging variables.
+2. **Plan validation**, offline.
+3. **Connection and target check.** The connection goes through `core/firebase.py`. The **client itself** must report
+   project `demo-route2unikl` and emulator host `127.0.0.1:8080`.
+4. **Fresh baseline verification.** The whole `programs` collection is read.
+   - Required: exactly the 35 approved IDs, all active, no T101, content and update-time fingerprints equal to the
+     approved ones, and no extra nanoseconds beyond the recorded microseconds.
+   - The planner, run on this fresh read, must produce exactly the approved operations.
+   - A document changed and then restored still has a different update time, so it is stale.
+   - A database already in the exact expected post-state is classified as already migrated, and the plan is not
+     applied again.
+   - A stale plan is never regenerated or accepted automatically.
+5. **Backup** in `--backup-dir`, which must be an absolute path outside the Git working tree, written before any
+   write.
+   - Format `route2unikl-programs-backup/1`, containing:
+     - project, emulator host, collection;
+     - content and update-time fingerprints;
+     - the approved plan, manifest and reviewed fingerprints, and the source checkpoint;
+     - the creation time;
+     - every document ID with its update time (RFC 3339 with nanoseconds, and the planner's ISO form);
+     - the complete contents, in a **type-tagged lossless encoding**: null, bool, int, float (including NaN and
+       infinity), string, bytes, array, map, timestamp with nanoseconds, geopoint, reference.
+   - Written atomically and never overwritten: a fully written and synced temporary file is hard-linked to a new
+     name. The file is then **read back** and must reproduce the IDs, every document, the update times and both
+     fingerprints.
+   - Any backup failure stops the run.
+   - Only `programs` is read; never student, user or credential data.
+6. **One WriteBatch** with 35 field-level `update()` calls, each with `write_option(last_update_time=...)`.
+   - The precondition is the exact SDK timestamp just read (full precision); there is no existence-only
+     precondition, no `set`, `create` or `delete`, no BulkWriter, and no second batch.
+   - Before the commit, the executor checks:
+     - exactly 35 queued updates, on the authorised IDs in plan order;
+     - the fields exactly equal to the approved changes;
+     - every precondition attached;
+     - each encoded write is a field-level update whose mask lists only the approved fields (a whole-map replacement
+       of `eligibility`) and that carries an update-time precondition;
+     - the request is under 9 MiB and 500 writes.
+   - A final re-read must still match the verified snapshot.
+7. **One commit**, `commit(retry=None, timeout=60)` (google-cloud-firestore 2.34.1: `retry=None` disables the SDK
+   retry policy).
+   - These errors are **definitive rejections**: `FailedPrecondition`, `InvalidArgument`, `PermissionDenied`,
+     `NotFound`, `AlreadyExists`, `Unauthenticated`, `OutOfRange`. The batch is atomic, so nothing was applied.
+   - A timeout, lost acknowledgement or any other error is an **unknown outcome**. It is never retried.
+   - Update-time preconditions protect the 35 documents but cannot stop another client from *creating* a document,
+     so the run requires competing programme writers to be stopped. Verification is collection-wide.
+8. **Read-only verification.**
+   - The expected post-state is built offline: the baseline plus the 34 approved field changes plus the
+     `status`-only archive.
+   - The whole collection is compared with it: exactly 35 documents (34 active, 1 archived), the same IDs, no T101,
+     every changed and preserved field exact, all 34 eligibility objects valid, and the post-state content
+     fingerprint.
+   - The update times and write results are recorded. An acknowledged commit alone is never treated as success.
+
+**Outcomes** (JSON on standard output, and an execution record next to the backup that is never overwritten):
+
+| Outcome | Meaning |
+|---|---|
+| `validation_rejected` | A check failed before any write |
+| `stale_plan` | The database is not the approved baseline (including already migrated) |
+| `backup_failed` | The backup could not be written or verified |
+| `commit_rejected` | The server rejected the batch |
+| `committed_verified` | Committed, and the post-state verified |
+| `committed_verification_failed` | Committed, but the post-state did not verify |
+| `commit_outcome_unknown` | The commit's result is not known |
+| `check_passed` | The offline or default check passed |
+
+Database states: `original_baseline`, `expected_post_state`, `divergent`, `unavailable`, `not_read`.
+
+Exit codes: 0 = check passed, or committed and verified; 1 = refused, stale or rejected; 2 = manual reconciliation
+needed (unknown outcome, failed verification, or a divergent state after a write attempt).
+
+**Manual recovery** (never automatic; any rollback needs separate owner authorisation):
+
+1. Keep the backup and the execution record. Stop and do not re-run the executor.
+2. Use the read-only default mode (or the planner) to classify the state:
+   - **`expected_post_state`**: the migration is complete; record it and verify the pages.
+   - **`original_baseline`**: nothing was applied; investigate the cause, then a fresh approval is needed.
+   - **`divergent`**: compare the live documents with the backup and the expected post-state, and report to the owner.
+3. A rollback, if authorised, restores only the 35 documents, field by field, from the verified backup, with
+   update-time preconditions taken from the current read, in one batch. It needs its own reviewed plan and approval.
+   The executor contains no restore operation.
+
+**Offline test evidence.**
+
+- New `tests/test_catalogue_executor.py`: 46 tests.
+  - **Fakes:** in-memory fakes with no set, create or delete.
+  - **Real SDK:** a REAL `WriteBatch` is built on an offline client, the commit RPC is intercepted, and the test
+    checks the update masks, the nanosecond preconditions, `retry=None` and a single call.
+- Executor source mutations: 24 of 25 detected. The 25th, removing the upfront existence check, is equivalent: the
+  hard link already refuses to overwrite, and the non-equivalent overwrite variant is detected.
+- Isolation module count 25 → 26.
+- These tests do not prove the emulator's atomicity, which only the approved M4-3D4C.2 run can show.
+
+**Prerequisites for M4-3D4C.2 (actual emulator execution, separately approved):**
+
+- explicit owner approval of the run and the archive;
+- competing programme writers stopped (backend, seeders, importer, admin pages);
+- the emulator running for `demo-route2unikl` with the approved baseline still present (confirmed first with the
+  read-only default mode);
+- an evidence folder outside the repository for the backup;
+- the owner's verification of the result.
+
+T101 stays blocked. Structured recommendations stay inactive.
+
 ### 4.8 Keeping the old and new views consistent
 
 The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),
@@ -428,7 +586,8 @@ Each step is a separate milestone with its own approval, tests and verification.
    script. **M4-3D4A.3:** fields approved for preparation and the draft reconciled; creation stays blocked (section 3).
    **M4-3D4B (done, read-only, 2 Dec 2026; section 4.7):** extend the read-only planner to add the reviewed `eligibility` objects and
    `application_intakes` from the reviewed artefact to the 34 updates, legacy fields preserved, and to keep T101 as a
-   blocked create; **M4-3D4C:** owner-approved emulator execution.
+   blocked create; **M4-3D4C.1 (done offline, 3 Dec 2026; section 4.9):** separate executor implemented and tested,
+   not run; **M4-3D4C.2:** owner-approved emulator execution.
 6. **Phase B schema**: make the new fields required once every document has them.
 7. **Later, separately approved**: M4-4 frontend (remove JSON fallbacks), ChromaDB re-index, and any
    production change (owner-authorised only).
