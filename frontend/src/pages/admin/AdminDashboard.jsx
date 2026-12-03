@@ -4,11 +4,55 @@
 // admin content after the Firebase claim check and the server check
 // (GET /api/admin/verify) have both succeeded.
 //
-// No statistics are shown: management data arrives with modules M3-M7. Every
-// fact displayed here (email, verification status and time) was actually recorded.
-import { useOutletContext } from 'react-router-dom';
+// Every fact displayed here (email, verification status and time, programme counts) was
+// actually recorded. The programme summary (Admin Batch 1) comes from GET /api/admin/programs;
+// if it cannot be loaded, the dashboard says so and shows no numbers.
+import { useEffect, useState } from 'react';
+import { Link, useOutletContext } from 'react-router-dom';
 import AdminIcon from '../../components/admin/AdminIcons';
-import { getComingSoonLabel, getUpcomingModules } from '../../components/admin/adminNavigation';
+import { ADMIN_PROGRAMMES_PATH, getComingSoonLabel, getUpcomingModules } from '../../components/admin/adminNavigation';
+import { fetchAdminProgrammes } from '../../utils/adminProgrammesApi';
+
+const CatalogueSummary = () => {
+  const [state, setState] = useState({ loading: true, counts: null });
+  useEffect(() => {
+    let active = true;
+    fetchAdminProgrammes()
+      .then((data) => {
+        if (active) setState({ loading: false, counts: data.counts });
+      })
+      .catch(() => {
+        if (active) setState({ loading: false, counts: null });
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const { counts } = state;
+  return (
+    <section aria-labelledby="admin-catalogue-title" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 id="admin-catalogue-title" className="text-lg font-bold text-slate-900">Programme catalogue</h2>
+        <Link to={ADMIN_PROGRAMMES_PATH} className="text-sm font-semibold text-blue-700 hover:underline">Manage programmes</Link>
+      </div>
+      {state.loading && <p className="mt-2 text-sm text-slate-600">Loading…</p>}
+      {!state.loading && !counts && <p className="mt-2 text-sm text-slate-600">The catalogue summary could not be loaded.</p>}
+      {counts && (
+        <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+          {[['Active', counts.active], ['Archived', counts.archived], ['Invalid documents', counts.invalid],
+            ['Provisional rules', counts.rule_states.RULES_PROVISIONAL], ['Incomplete rules', counts.rule_states.RULES_INCOMPLETE]]
+            .map(([label, value]) => (
+              <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
+                <dd className="text-xl font-bold text-slate-900">{value}</dd>
+              </div>
+            ))}
+        </dl>
+      )}
+    </section>
+  );
+};
 
 const formatVerifiedAt = (date) =>
   date instanceof Date ? date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' }) : null;
@@ -50,6 +94,8 @@ const AdminDashboard = () => {
           Admin access confirmed by the server
         </p>
       </section>
+
+      <CatalogueSummary />
 
       <div className="grid gap-8 xl:grid-cols-3">
         {/* Management overview */}

@@ -69,9 +69,10 @@ export const AccountBadges = ({ user, profileMissing }) => (
 // automatically; "admin access not confirmed" (403) offers a Sign out button. The
 // login page opens only after Firebase sign-out succeeds; if it fails, an error and
 // a retry button are shown instead.
-export const RequestErrorPanel = ({ error, onRetry, backTo }) => {
+// Reused by Manage Programmes with its own `describe` function and back-link label.
+export const RequestErrorPanel = ({ error, onRetry, backTo, backLabel = 'Back to users', describe = describeUserRequestError }) => {
   const navigate = useNavigate();
-  const info = describeUserRequestError(error);
+  const info = describe(error);
   // 'idle' | 'pending' | 'failed'
   const [signOutStatus, setSignOutStatus] = useState(info.autoSignOut ? 'pending' : 'idle');
   const signOutControls = getSignOutControls(info, signOutStatus);
@@ -125,7 +126,7 @@ export const RequestErrorPanel = ({ error, onRetry, backTo }) => {
             to={backTo}
             className="rounded-lg border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
           >
-            Back to users
+            {backLabel}
           </Link>
         )}
       </div>
@@ -133,7 +134,7 @@ export const RequestErrorPanel = ({ error, onRetry, backTo }) => {
   );
 };
 
-const LoadingBlock = ({ label }) => (
+export const LoadingBlock = ({ label }) => (
   <div role="status" aria-live="polite" className="flex items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white p-10 text-sm font-medium text-slate-600 shadow-sm">
     <span className="h-5 w-5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" aria-hidden="true" />
     {label}

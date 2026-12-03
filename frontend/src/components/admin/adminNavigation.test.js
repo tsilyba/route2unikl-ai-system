@@ -9,6 +9,7 @@ import {
   ADMIN_DASHBOARD_PATH,
   ADMIN_NAV_ITEMS,
   ADMIN_NOT_FOUND_TITLE,
+  ADMIN_PROGRAMMES_PATH,
   ADMIN_USERS_PATH,
   findAdminNavItem,
   getAdminPageTitle,
@@ -60,20 +61,22 @@ describe('Admin module configuration', () => {
   });
 });
 
-describe('Available modules (M2 Dashboard, M3A Manage Users)', () => {
-  test('only the dashboard and Manage Users are available, at their paths', () => {
+describe('Available modules (M2 Dashboard, M3A Manage Users, M4 Manage Programmes)', () => {
+  test('only the dashboard, Manage Users and Manage Programmes are available, at their paths', () => {
     const available = ADMIN_NAV_ITEMS.filter((item) => item.available);
     assert.deepEqual(available.map((i) => [i.key, i.path]), [
       ['dashboard', '/admin/dashboard'],
       ['users', '/admin/users'],
+      ['programmes', '/admin/programmes'],
     ]);
     assert.equal(ADMIN_DASHBOARD_PATH, '/admin/dashboard');
     assert.equal(ADMIN_USERS_PATH, '/admin/users');
+    assert.equal(ADMIN_PROGRAMMES_PATH, '/admin/programmes');
   });
 
-  test('M4-M7 modules are disabled and have no route', () => {
+  test('M5-M7 modules are disabled and have no route', () => {
     const upcoming = getUpcomingModules();
-    assert.deepEqual(upcoming.map((item) => item.milestone), ['M4', 'M5', 'M6', 'M7']);
+    assert.deepEqual(upcoming.map((item) => item.milestone), ['M5', 'M6', 'M7']);
     for (const item of upcoming) {
       assert.equal(item.available, false, item.key);
       assert.equal(item.path, null, item.key);
@@ -83,7 +86,7 @@ describe('Available modules (M2 Dashboard, M3A Manage Users)', () => {
   test('disabled modules carry a clear "Coming soon" label with their milestone', () => {
     assert.deepEqual(
       getUpcomingModules().map(getComingSoonLabel),
-      ['Coming soon · M4', 'Coming soon · M5', 'Coming soon · M6', 'Coming soon · M7']
+      ['Coming soon · M5', 'Coming soon · M6', 'Coming soon · M7']
     );
   });
 });
@@ -101,8 +104,14 @@ describe('Active navigation and page titles', () => {
     }
   });
 
+  test('Manage Programmes and its detail pages resolve to the programmes item', () => {
+    for (const path of ['/admin/programmes', '/admin/programmes/', '/admin/programmes/unikl_miit_diploma_it']) {
+      assert.equal(findAdminNavItem(path)?.key, 'programmes', path);
+    }
+  });
+
   test('unfinished, nested or unknown paths resolve to no item', () => {
-    for (const path of ['/admin/usersx', '/admin/users/abc/extra', '/admin/programmes', '/admin/criteria',
+    for (const path of ['/admin/usersx', '/admin/users/abc/extra', '/admin/programmes/x/y', '/admin/criteria',
       '/admin/resources', '/admin/system', '/admin/unknown', '/admin/dashboard/x', '/dashboard', '/', '', undefined]) {
       assert.equal(findAdminNavItem(path), null, String(path));
     }
@@ -113,8 +122,10 @@ describe('Active navigation and page titles', () => {
     assert.equal(getAdminPageTitle('/admin'), 'Dashboard');
     assert.equal(getAdminPageTitle('/admin/users'), 'Manage Users');
     assert.equal(getAdminPageTitle('/admin/users/abc123'), 'User Details');
+    assert.equal(getAdminPageTitle('/admin/programmes'), 'Manage Programmes');
+    assert.equal(getAdminPageTitle('/admin/programmes/unikl_miit_diploma_it'), 'Programme Details');
     assert.equal(ADMIN_NOT_FOUND_TITLE, 'Page not found');
-    for (const path of ['/admin/users/abc/extra', '/admin/programmes', '/admin/system', '/admin/anything/else']) {
+    for (const path of ['/admin/users/abc/extra', '/admin/programmes/a/b', '/admin/system', '/admin/anything/else']) {
       assert.equal(getAdminPageTitle(path), ADMIN_NOT_FOUND_TITLE, path);
     }
   });

@@ -5,13 +5,14 @@
 // be tested with Node's built-in test runner:
 //   node --test src/components/admin/adminNavigation.test.js
 //
-// Only modules with `available: true` have a route. Planned modules (M4-M7) have
+// Only modules with `available: true` have a route. Planned modules (M5-M7) have
 // no path, are rendered as disabled "Coming soon" items, and must not look
 // functional until their milestone is implemented. A module with `detailTitle`
 // also has one-level detail pages under its path (e.g. /admin/users/:uid).
 
 export const ADMIN_DASHBOARD_PATH = '/admin/dashboard';
 export const ADMIN_USERS_PATH = '/admin/users';
+export const ADMIN_PROGRAMMES_PATH = '/admin/programmes';
 export const ADMIN_NOT_FOUND_TITLE = 'Page not found';
 
 export const ADMIN_NAV_ITEMS = Object.freeze([
@@ -41,10 +42,11 @@ export const ADMIN_NAV_ITEMS = Object.freeze([
     label: 'Manage Programmes',
     milestone: 'M4',
     section: 'management',
-    available: false,
-    path: null,
+    available: true,
+    path: ADMIN_PROGRAMMES_PATH,
+    detailTitle: 'Programme Details',
     icon: 'programmes',
-    description: 'Maintain the UniKL foundation programme catalogue.',
+    description: 'View the programme catalogue; edit details, intakes, eligibility rules and resources, archive or reactivate (changes: local emulator only).',
   }),
   Object.freeze({
     key: 'criteria',
@@ -54,7 +56,7 @@ export const ADMIN_NAV_ITEMS = Object.freeze([
     available: false,
     path: null,
     icon: 'criteria',
-    description: 'Maintain the eligibility criteria used for recommendations.',
+    description: 'Cross-programme criteria review. Per-programme structured rules are edited in Manage Programmes.',
   }),
   Object.freeze({
     key: 'resources',
@@ -64,7 +66,7 @@ export const ADMIN_NAV_ITEMS = Object.freeze([
     available: false,
     path: null,
     icon: 'resources',
-    description: 'Maintain the preparatory learning resources for each programme.',
+    description: 'Cross-programme resource review. Per-programme resources are edited in Manage Programmes.',
   }),
   Object.freeze({
     key: 'system',

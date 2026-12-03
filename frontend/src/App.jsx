@@ -21,6 +21,8 @@ import AdminLayout, { AdminNotFound } from './components/admin/AdminLayout';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminUsers from './pages/admin/AdminUsers';
 import AdminUserDetail from './pages/admin/AdminUserDetail';
+import AdminProgrammes from './pages/admin/AdminProgrammes';
+import AdminProgrammeDetail from './pages/admin/AdminProgrammeDetail';
 
 function App() {
   return (
@@ -66,7 +68,10 @@ function App() {
           {/* Manage Users — read-only (M3A) */}
           <Route path="users" element={<AdminUsers />} />
           <Route path="users/:uid" element={<AdminUserDetail />} />
-          {/* Unfinished modules (e.g. /admin/programmes) have no route yet */}
+          {/* Manage Programmes (Admin Batch 1); changes only with the local emulators */}
+          <Route path="programmes" element={<AdminProgrammes />} />
+          <Route path="programmes/:programId" element={<AdminProgrammeDetail />} />
+          {/* Unfinished modules (e.g. /admin/criteria) have no route yet */}
           <Route path="*" element={<AdminNotFound />} />
         </Route>
       </Routes>

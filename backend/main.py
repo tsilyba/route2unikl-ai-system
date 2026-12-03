@@ -10,6 +10,8 @@ from routes.admin_account_actions import (account_actions_enabled, operations_ro
                                           router as account_actions_router)
 from routes.account_self_service import router as self_service_router, self_service_enabled
 from routes.programs import router as programs_router
+from routes.admin_programs import (programme_writes_enabled, router as admin_programs_router,
+                                   write_router as admin_programs_write_router)
 
 app = FastAPI(
     title="Route2UniKL API",
@@ -36,6 +38,13 @@ app.include_router(admin_users_router, prefix="/api/admin/users", tags=["Admin U
 # Mount the public, read-only programme endpoints (M4-1): Firestore `programs` through the shared
 # repository (services/program_repository.py). No write routes; no fallback to the static JSON.
 app.include_router(programs_router, prefix="/api/programs", tags=["Programmes"])
+
+# Admin "Manage Programmes" (Admin Batch 1): read routes (require_admin) in every mode; the audited write routes
+# are mounted ONLY in Firebase emulator mode, like the account actions (their router also answers 404 outside it).
+app.include_router(admin_programs_router, prefix="/api/admin/programs", tags=["Admin Programmes"])
+if programme_writes_enabled():
+    app.include_router(admin_programs_write_router, prefix="/api/admin/programs",
+                       tags=["Admin Programmes (local emulator only)"])
 
 # Trusted student registration (M3B-1B-P1-B2A): mounted ONLY when the backend starts in Firebase
 # emulator mode, for local development and tests. In production mode the route does not exist
