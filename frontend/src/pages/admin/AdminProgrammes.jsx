@@ -23,10 +23,12 @@ import {
 } from '../../utils/adminProgrammes';
 import { LoadingBlock, RequestErrorPanel } from './AdminUsers';
 import { RuleStateBadge, StatusBadge } from '../../components/admin/ProgrammeBadges';
+import { TableScroller } from '../../components/admin/AdminUi';
+import { formatIntake } from '../../utils/adminLabels';
 
 const SelectFilter = ({ id, label, value, options, allLabel, onChange }) => (
-  <div>
-    <label htmlFor={id} className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</label>
+  <div className="min-w-0">
+    <label htmlFor={id} className="mb-1 block text-xs font-semibold text-slate-600">{label}</label>
     <select
       id={id}
       value={value}
@@ -114,9 +116,9 @@ const AdminProgrammes = () => {
           event.preventDefault();
           setFilters({ search: normaliseSearch(searchText) });
         }}
-        className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-6"
+        className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6"
       >
-        <div className="md:col-span-2">
+        <div className="min-w-0 sm:col-span-2">
           <label htmlFor="programme-search" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
             Search
           </label>
@@ -145,7 +147,7 @@ const AdminProgrammes = () => {
         <SelectFilter id="filter-rules" label="Eligibility rules" value={filters.ruleState} options={RULE_STATE_FILTERS}
           allLabel="All rule states" onChange={(ruleState) => setFilters({ ruleState })} />
         {hasActiveProgrammeFilters(filters) && (
-          <div className="md:col-span-6">
+          <div className="sm:col-span-2 lg:col-span-4 xl:col-span-6">
             <button
               type="button"
               onClick={() => {
@@ -174,11 +176,11 @@ const AdminProgrammes = () => {
           {data.count === 0 ? (
             <p className="p-8 text-center text-sm text-slate-600">No programmes match. Change the search or filters.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
+            <TableScroller label="Programmes" minWidth="56rem">
+              <table className="w-full divide-y divide-slate-200 text-sm">
                 <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
-                    <th scope="col" className="px-4 py-3">Programme</th>
+                    <th scope="col" className="w-[34%] px-4 py-3">Programme</th>
                     <th scope="col" className="px-4 py-3">Code</th>
                     <th scope="col" className="px-4 py-3">Level</th>
                     <th scope="col" className="px-4 py-3">Intakes</th>
@@ -191,8 +193,7 @@ const AdminProgrammes = () => {
                   {data.items.map((item) => (
                     <tr key={item.program_id} className={item.status === 'archived' ? 'bg-slate-50/60' : ''}>
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900">{item.title}</p>
-                        <p className="break-all font-mono text-xs text-slate-500">{item.program_id}</p>
+                        <p className="font-semibold text-slate-900" title={`Programme ID: ${item.program_id}`}>{item.title}</p>
                       </td>
                       <td className="px-4 py-3 text-slate-700">
                         {item.programme_code ?? '—'}
@@ -200,11 +201,13 @@ const AdminProgrammes = () => {
                       </td>
                       <td className="px-4 py-3 text-slate-700">{item.level}</td>
                       <td className="px-4 py-3 text-slate-700">
-                        {item.application_intakes?.length ? item.application_intakes.join(', ') : <span className="text-amber-700">None recorded</span>}
+                        {item.application_intakes?.length
+                          ? item.application_intakes.map((token) => <span key={token} className="block whitespace-nowrap">{formatIntake(token)}</span>)
+                          : <span className="text-amber-700">None recorded</span>}
                       </td>
-                      <td className="px-4 py-3"><RuleStateBadge state={item.rule_state} /></td>
+                      <td className="px-4 py-3"><RuleStateBadge state={item.rule_state} missing={item.rules_present === false} /></td>
                       <td className="px-4 py-3"><StatusBadge status={item.status} /></td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
                         <Link
                           to={programmeDetailPath(item.program_id)}
                           className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-600"
@@ -216,7 +219,7 @@ const AdminProgrammes = () => {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroller>
           )}
         </section>
       )}

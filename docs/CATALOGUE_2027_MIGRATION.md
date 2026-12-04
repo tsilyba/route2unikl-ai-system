@@ -895,7 +895,11 @@ The module uses only `stream()` reads, and a source test proves it contains no w
 **Evidence:** `migration-evidence/M4-3D5/` outside the repository (validation run and recommendation matrix with
 before/after fingerprints). Earlier evidence is unchanged.
 
-### 4.14 Post-migration programmes snapshot and emulator persistence (3 Dec 2026): SNAPSHOT SAVED AND ACCEPTED; NOT RESTORED
+### 4.14 Post-migration programmes snapshot and emulator persistence (3 Dec 2026): SNAPSHOT SAVED AND ACCEPTED; RESTORED (Admin Batch 3)
+
+> **Update (3 Dec 2026, owner-authorised):** restored to the local emulator with `backend/scripts/restore_programs_snapshot_emulator.py`;
+> content fingerprint `b2c34399…9fd8` reproduced exactly; new update-time fingerprint `eaef945d…ff13` recorded as
+> restoration evidence; native persistence configured (PROJECT_STATUS.md section 8 AN). The original evidence is unchanged.
 
 M4-3D5 is committed as `5727af6864c041f47fc531833bb7db8fb867ca6b`. The owner authorised a read-only, programmes-only snapshot of the
 migrated `programs` collection, because the running emulator has no import or export persistence.

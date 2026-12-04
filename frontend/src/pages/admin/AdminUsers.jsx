@@ -277,7 +277,7 @@ const IncompleteDeletionsPanel = () => {
                   <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
                     {view.label}
                   </span>
-                  <span className="break-all font-mono text-xs text-slate-500">Account ID: {item.uid}</span>
+                  <span className="wrap-anywhere font-mono text-xs text-slate-500">Account ID: {item.uid}</span>
                 </div>
                 <p className="text-sm text-slate-700">{view.description}</p>
                 {view.details.length > 0 && (
@@ -431,7 +431,7 @@ const AdminUsers = () => {
                     <tr key={user.uid} className="align-top hover:bg-slate-50">
                       <td className="px-4 py-3">
                         <p className="font-semibold text-slate-900">{user.name || 'No name recorded'}</p>
-                        <p className="break-all text-slate-500">{user.email || 'No email address'}</p>
+                        <p className="wrap-anywhere text-slate-500">{user.email || 'No email address'}</p>
                       </td>
                       <td className="px-4 py-3">
                         <AccountBadges user={user} profileMissing={user.profile_status === 'missing'} />
@@ -456,7 +456,7 @@ const AdminUsers = () => {
               {items.map((user) => (
                 <li key={user.uid} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                   <p className="font-semibold text-slate-900">{user.name || 'No name recorded'}</p>
-                  <p className="break-all text-sm text-slate-500">{user.email || 'No email address'}</p>
+                  <p className="wrap-anywhere text-sm text-slate-500">{user.email || 'No email address'}</p>
                   <div className="mt-3">
                     <AccountBadges user={user} profileMissing={user.profile_status === 'missing'} />
                   </div>

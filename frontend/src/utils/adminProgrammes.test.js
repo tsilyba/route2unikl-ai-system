@@ -14,6 +14,7 @@ import {
   checkResources,
   describeProgrammeRequestError,
   describeWriteError,
+  getOperationLabel,
   getRuleStateLabel,
   hasActiveProgrammeFilters,
   isIsoDate,
@@ -53,9 +54,19 @@ describe('filters', () => {
     assert.equal(programmeDetailPath('unikl_a'), '/admin/programmes/unikl_a');
   });
 
+  test('change-history labels, including drafts', () => {
+    assert.equal(getOperationLabel('create_draft'), 'Programme draft created');
+    assert.equal(getOperationLabel('update_draft'), 'Programme draft edited');
+    assert.equal(getOperationLabel('withdraw_draft'), 'Programme draft withdrawn');
+    assert.equal(getOperationLabel('archive'), 'Programme archived');
+    assert.equal(getOperationLabel('something_else'), 'Other change');
+  });
+
   test('rule state labels', () => {
     assert.equal(getRuleStateLabel('RULES_PROVISIONAL'), 'Provisional');
     assert.equal(getRuleStateLabel('SOMETHING'), 'Unknown');
+    assert.equal(getRuleStateLabel('RULES_UNVERIFIED'), 'Unverified');
+    assert.equal(getRuleStateLabel('RULES_UNVERIFIED', true), 'No rules yet');
   });
 });
 
@@ -139,5 +150,7 @@ describe('errors', () => {
     assert.deepEqual([blocked.title, blocked.reasons], ['This change is not allowed', ['why']]);
     assert.match(describeWriteError(new AdminProgrammesRequestError(404)).message, /local Firebase emulators/);
     for (const error of [changed, unknown, blocked]) assert.notEqual(error.tone, 'success');
+    const taken = describeWriteError(new AdminProgrammesRequestError(409, 'PROGRAMME_CODE_IN_USE'));
+    assert.match(taken.message, /Nothing was saved/);
   });
 });

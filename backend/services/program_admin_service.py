@@ -74,7 +74,9 @@ LEGACY_CRITERIA_FIELDS = ("min_spm_credits", "min_math_grade", "min_bm_grade", "
 RULE_STATES = (schema.RULES_VERIFIED, schema.RULES_PROVISIONAL, schema.RULES_UNVERIFIED, schema.RULES_INCOMPLETE,
                schema.RULES_CONFLICT, schema.RULES_NO_SPM_PATHWAY)
 
-OPERATIONS = ("update_details", "update_resources", "update_intakes", "update_eligibility", "archive", "reactivate")
+OPERATIONS = ("update_details", "update_resources", "update_intakes", "update_eligibility", "archive", "reactivate",
+              "create_draft", "update_draft", "withdraw_draft")          # drafts: services/program_draft_service.py
+MAX_COMBINED_AUDIT_ENTRIES = 200
 
 # Error codes (routes/admin_programs.py maps them to HTTP statuses and fixed messages).
 PROGRAM_NOT_FOUND = "PROGRAM_NOT_FOUND"
@@ -180,18 +182,30 @@ def _all_programs() -> repository.ProgramListing:
         raise ProgramAdminError(PROGRAM_SERVICE_UNAVAILABLE) from None
 
 
+_MONTHS = {"JAN": "January", "FEB": "February", "MAR": "March", "APR": "April", "MAY": "May", "JUN": "June",
+           "JUL": "July", "AUG": "August", "SEP": "September", "OCT": "October", "NOV": "November", "DEC": "December"}
+
+
+def intake_label(token: str) -> str:
+    """'2027-JAN-FEB' -> 'January/February 2027' (display only; unknown tokens unchanged)."""
+    parts = token.split("-") if isinstance(token, str) else []
+    if len(parts) in (2, 3) and parts[0].isdigit() and all(p in _MONTHS for p in parts[1:]):
+        return f"{'/'.join(_MONTHS[p] for p in parts[1:])} {parts[0]}"
+    return str(token)
+
+
 def _intake_warnings(program: Dict[str, Any], eligibility: Any, summary: Dict[str, Any]) -> List[str]:
     warnings = []
     intakes = program.get("application_intakes")
     if program["status"] == repository.STATUS_ACTIVE and not intakes:
-        warnings.append("No application intakes are recorded: the structured recommender lists this programme as "
-                        "availability unconfirmed.")
+        warnings.append("No application intakes are recorded, so the new recommendations would list this programme "
+                        "as availability unconfirmed.")
     if intakes and not summary["errors"] and isinstance(eligibility, dict):
         covered = set(eligibility["applicability"].get("intakes", []))
         missing = [token for token in intakes if token not in covered]
         if missing:
-            warnings.append("The eligibility applicability does not list these intakes, so the structured "
-                            f"recommender needs review for them: {', '.join(missing)}.")
+            warnings.append("The eligibility rules are not marked as applying to these intakes, so they need review "
+                            f"before the new recommendations can use them: {', '.join(map(intake_label, missing))}.")
     return warnings
 
 
@@ -253,6 +267,7 @@ def _summary_item(program: Dict[str, Any]) -> Dict[str, Any]:
         "application_intakes": program.get("application_intakes"),
         "resource_count": len(program["preparatory_guideline"]),
         "rule_state": summary["state"],
+        "rules_present": program.get("eligibility") is not None,     # display only
         "verification_status": summary["verification_status"],
     }
 
@@ -312,6 +327,30 @@ def get_program(program_id: str) -> Dict[str, Any]:
     }
 
 
+def _audit_entry(record: Dict[str, Any], viewer_uid: Optional[str]) -> Dict[str, Any]:
+    """An allow-listed view of one audit record: no uid (only `by_you`), no before/after values."""
+    return {
+        "operation_id": str(record.get("operationId", "")),
+        "program_id": record.get("programId") if isinstance(record.get("programId"), str) else None,
+        "target": "draft" if record.get("target") == "draft" else "programme",
+        "operation": record.get("operation") if record.get("operation") in OPERATIONS else "unknown",
+        "by_you": bool(viewer_uid) and record.get("actorUid") == viewer_uid,
+        "reason": record.get("reason") if isinstance(record.get("reason"), str) else None,
+        "changed_fields": [f for f in record.get("changedFields") or [] if isinstance(f, str)],
+        "recorded_at": _iso(record.get("recordedAt")),
+        "status_before": record.get("statusBefore") if isinstance(record.get("statusBefore"), str) else None,
+        "status_after": record.get("statusAfter") if isinstance(record.get("statusAfter"), str) else None,
+        "rule_state_before": record.get("ruleStateBefore") if isinstance(record.get("ruleStateBefore"), str) else None,
+        "rule_state_after": record.get("ruleStateAfter") if isinstance(record.get("ruleStateAfter"), str) else None,
+    }
+
+
+def _newest_first(records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    epoch = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    return sorted(records, key=lambda r: r.get("recordedAt") if isinstance(r.get("recordedAt"), datetime.datetime)
+                  else epoch, reverse=True)
+
+
 def list_audit(program_id: str, viewer_uid: Optional[str] = None) -> List[Dict[str, Any]]:
     """The programme's change history, newest first (at most MAX_AUDIT_ENTRIES). The stored records keep the actor's
     uid; responses say only whether the viewer made each change."""
@@ -323,24 +362,105 @@ def list_audit(program_id: str, viewer_uid: Optional[str] = None) -> List[Dict[s
         records = [snapshot.to_dict() or {} for snapshot in query.stream()]
     except Exception as exc:
         raise _unavailable("audit read", exc) from None
-    epoch = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
-    records.sort(key=lambda r: r.get("recordedAt") if isinstance(r.get("recordedAt"), datetime.datetime) else epoch,
-                 reverse=True)
+    return [_audit_entry(r, viewer_uid) for r in _newest_first(records)[:MAX_AUDIT_ENTRIES]]
+
+
+def list_all_audit(viewer_uid: Optional[str], operation: Optional[str] = None, target: Optional[str] = None,
+                   search: Optional[str] = None, mine: bool = False, since: Optional[str] = None,
+                   until: Optional[str] = None, extra_titles: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Combined programme and draft change history, newest first, filtered; at most MAX_COMBINED_AUDIT_ENTRIES.
+    `since` / `until` are ISO dates (inclusive, UTC). Search covers programme ID, title and reason. `extra_titles`
+    (draft titles, supplied by the caller) names entries whose ID is not a programme."""
+    try:
+        records = [s.to_dict() or {} for s in repository._get_db().collection(AUDIT_COLLECTION).stream()]
+    except Exception as exc:
+        raise _unavailable("audit read", exc) from None
+    titles = {**(extra_titles or {}), **{p["program_id"]: p["title"] for p in _all_programs().programs}}
+    needle = " ".join((search or "").split()).casefold()[:MAX_SEARCH_LENGTH]
+    start = datetime.datetime.fromisoformat(f"{since}T00:00:00+00:00") if since else None
+    end = datetime.datetime.fromisoformat(f"{until}T00:00:00+00:00") + datetime.timedelta(days=1) if until else None
     entries = []
-    for record in records[:MAX_AUDIT_ENTRIES]:
-        entries.append({
-            "operation_id": str(record.get("operationId", "")),
-            "operation": record.get("operation") if record.get("operation") in OPERATIONS else "unknown",
-            "by_you": bool(viewer_uid) and record.get("actorUid") == viewer_uid,
-            "reason": record.get("reason") if isinstance(record.get("reason"), str) else None,
-            "changed_fields": [f for f in record.get("changedFields") or [] if isinstance(f, str)],
-            "recorded_at": _iso(record.get("recordedAt")),
-            "status_before": record.get("statusBefore"),
-            "status_after": record.get("statusAfter"),
-            "rule_state_before": record.get("ruleStateBefore"),
-            "rule_state_after": record.get("ruleStateAfter"),
+    for record in _newest_first(records):
+        entry = _audit_entry(record, viewer_uid)
+        entry["program_title"] = titles.get(entry["program_id"])
+        at = record.get("recordedAt")
+        if operation and entry["operation"] != operation:
+            continue
+        if target and entry["target"] != target:
+            continue
+        if mine and not entry["by_you"]:
+            continue
+        if (start or end) and not isinstance(at, datetime.datetime):
+            continue
+        if (start and at < start) or (end and at >= end):
+            continue
+        if needle and not any(needle in str(value or "").casefold()
+                              for value in (entry["program_id"], entry["program_title"], entry["reason"])):
+            continue
+        entries.append(entry)
+    return {"entries": entries[:MAX_COMBINED_AUDIT_ENTRIES], "count": len(entries),
+            "truncated": len(entries) > MAX_COMBINED_AUDIT_ENTRIES}
+
+
+# ------------------------------------------------------------------------------------------------ overviews (M5, M6)
+def criteria_overview() -> Dict[str, Any]:
+    """Cross-programme view of the structured rules and the (read-only) legacy criteria. Read-only."""
+    items = []
+    for program in _all_programs().programs:
+        eligibility = program.get("eligibility")
+        summary = rule_summary(eligibility)
+        valid = isinstance(eligibility, dict) and not summary["errors"]
+        pathways = eligibility["pathways"] if valid else []
+        items.append({
+            "program_id": program["program_id"], "title": program["title"], "level": program["level"],
+            "status": program["status"], "programme_code": program.get("programme_code"),
+            "institute": program.get("institute"), "rule_state": summary["state"], "revision": summary["revision"],
+            "verification_status": summary["verification_status"],
+            "applicability_status": summary["applicability_status"],
+            "applicability_intakes": list(eligibility["applicability"].get("intakes", [])) if valid else [],
+            "application_intakes": program.get("application_intakes") or [],
+            "pathway_count": len(pathways),
+            "min_credits": sorted({p["min_credits"] for p in pathways if "min_credits" in p}),
+            "condition_kinds": sorted({c["kind"] for p in pathways for c in p.get("conditions", [])}),
+            "has_bridging": any("bridging" in p for p in pathways),
+            "unresolved_count": len(eligibility.get("unresolved", [])) if valid else 0,
+            "other_route_count": len(eligibility.get("other_routes", [])) if valid else 0,
+            "source_count": len(eligibility.get("sources", [])) if valid else 0,
+            "error_count": len(summary["errors"]),
+            "legacy": {name: program[name] for name in LEGACY_CRITERIA_FIELDS},
         })
-    return entries
+    counts = {state: sum(1 for i in items if i["rule_state"] == state) for state in RULE_STATES}
+    return {"items": items, "count": len(items), "rule_states": counts,
+            "with_errors": sum(1 for i in items if i["error_count"]),
+            "with_unresolved": sum(1 for i in items if i["unresolved_count"])}
+
+
+def resources_overview() -> Dict[str, Any]:
+    """Every preparation resource across programmes, with cross-programme checks. Read-only (no link is fetched)."""
+    programs = _all_programs().programs
+    by_link: Dict[str, List[str]] = {}
+    for program in programs:
+        for resource in program["preparatory_guideline"]:
+            by_link.setdefault(resource["link"], []).append(program["program_id"])
+    items = []
+    for program in programs:
+        for index, resource in enumerate(program["preparatory_guideline"]):
+            shared = sorted(set(by_link[resource["link"]]) - {program["program_id"]})
+            items.append({"program_id": program["program_id"], "program_title": program["title"],
+                          "program_status": program["status"], "index": index, **resource,
+                          "shared_with": shared})
+    platforms: Dict[str, int] = {}
+    subjects: Dict[str, int] = {}
+    for item in items:
+        platforms[item["platform"]] = platforms.get(item["platform"], 0) + 1
+        subjects[item["subject"]] = subjects.get(item["subject"], 0) + 1
+    return {
+        "items": items, "count": len(items),
+        "programmes_without_resources": [p["program_id"] for p in programs
+                                         if p["status"] == repository.STATUS_ACTIVE and not p["preparatory_guideline"]],
+        "shared_links": sum(1 for programmes in by_link.values() if len(set(programmes)) > 1),
+        "platforms": dict(sorted(platforms.items())), "subjects": dict(sorted(subjects.items())),
+    }
 
 
 # ------------------------------------------------------------------------------------------------ writes
@@ -583,6 +703,12 @@ def check_eligibility(program_id: str, proposed: Any, acknowledge_positive_claim
     snapshot = _snapshot(program_id)
     data = snapshot.to_dict() or {}
     _normalized(program_id, data)
+    return check_result(data, proposed, acknowledge_positive_claim)
+
+
+def check_result(data: Dict[str, Any], proposed: Any, acknowledge_positive_claim: bool) -> Dict[str, Any]:
+    """The dry-run result for a proposed eligibility object against the stored one in `data` (programmes and
+    drafts share it). Writes nothing."""
     before = rule_summary(data.get("eligibility"))
     try:
         candidate, blocked = _eligibility_candidate(data, proposed, acknowledge_positive_claim)

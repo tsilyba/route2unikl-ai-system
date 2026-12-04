@@ -43,6 +43,11 @@ STATUS_BY_CODE = {
     service.VALIDATION_FAILED: 422,
     service.PROGRAM_SERVICE_UNAVAILABLE: status.HTTP_503_SERVICE_UNAVAILABLE,
     service.WRITE_OUTCOME_UNKNOWN: status.HTTP_503_SERVICE_UNAVAILABLE,
+    # Admin Batch 2 (drafts and announcements share this error format)
+    "DRAFT_EXISTS": status.HTTP_409_CONFLICT,
+    "PROGRAMME_CODE_IN_USE": status.HTTP_409_CONFLICT,
+    "DRAFT_NOT_FOUND": status.HTTP_404_NOT_FOUND,
+    "ANNOUNCEMENT_NOT_FOUND": status.HTTP_404_NOT_FOUND,
 }
 
 MESSAGES = {
@@ -57,6 +62,10 @@ MESSAGES = {
     service.PROGRAM_SERVICE_UNAVAILABLE: "Programme information is temporarily unavailable. Please try again.",
     service.WRITE_OUTCOME_UNKNOWN: "The change may or may not have been saved. Reload the programme and check its "
                                    "change history before trying again.",
+    "DRAFT_EXISTS": "A draft with this programme ID already exists. Nothing was saved.",
+    "PROGRAMME_CODE_IN_USE": "This programme code is already used by another draft. Nothing was saved.",
+    "DRAFT_NOT_FOUND": "No draft exists with this ID.",
+    "ANNOUNCEMENT_NOT_FOUND": "No announcement exists with this ID.",
 }
 
 ProgramIdPath = Path(..., min_length=1, max_length=repository.MAX_PROGRAM_ID_LENGTH,
@@ -133,6 +142,7 @@ class ProgramListItem(BaseModel):
     application_intakes: Optional[List[str]]
     resource_count: int
     rule_state: RuleState
+    rules_present: bool
     verification_status: Optional[str]
 
 

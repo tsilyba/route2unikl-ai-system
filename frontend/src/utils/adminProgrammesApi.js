@@ -59,3 +59,46 @@ export const archiveProgramme = (programId, version, reason) =>
 
 export const reactivateProgramme = (programId, version, reason) =>
   send('POST', programmePath(programId, '/reactivate'), { expected_version: version, reason });
+
+// ------------------------------------------------------------------------------- Admin Batch 2
+const DRAFTS_PATH = '/api/admin/programme-drafts';
+const draftPath = (draftId, suffix = '') => `${DRAFTS_PATH}/${encodeURIComponent(draftId)}${suffix}`;
+
+// Drafts: reads in every mode; writes only with the local emulators. There is no publish call (publication is gated).
+export const fetchProgrammeDrafts = (includeWithdrawn = false) =>
+  requestJson(`${DRAFTS_PATH}${includeWithdrawn ? '?include_withdrawn=true' : ''}`);
+export const fetchDraftTemplate = () => requestJson(`${DRAFTS_PATH}/template`);
+export const fetchProgrammeDraft = (draftId) => requestJson(draftPath(draftId));
+export const createProgrammeDraft = (programId, record, eligibility, reason) =>
+  send('POST', DRAFTS_PATH, { program_id: programId, record, ...(eligibility ? { eligibility } : {}), reason });
+export const updateProgrammeDraft = (draftId, version, reason, record, eligibility) =>
+  send('PUT', draftPath(draftId), { expected_version: version, reason, record, ...(eligibility ? { eligibility } : {}) });
+export const withdrawProgrammeDraft = (draftId, version, reason) =>
+  send('POST', draftPath(draftId, '/withdraw'), { expected_version: version, reason });
+
+// Read-only overviews (dashboard, M5 criteria, M6 resources, combined audit).
+export const fetchAdminDashboard = () => requestJson('/api/admin/dashboard');
+export const fetchCriteriaOverview = () => requestJson('/api/admin/criteria');
+export const fetchResourcesOverview = () => requestJson('/api/admin/resources');
+export const fetchCombinedAudit = (query = '') => requestJson(`/api/admin/audit${query}`);
+
+// M7: system information and announcements (writes: local emulators only).
+const ANNOUNCEMENTS_PATH = '/api/admin/system/announcements';
+export const fetchSystemInfo = () => requestJson('/api/admin/system/info');
+export const fetchAnnouncements = () => requestJson(ANNOUNCEMENTS_PATH);
+export const createAnnouncement = (title, body) => send('POST', ANNOUNCEMENTS_PATH, { title, body });
+export const updateAnnouncement = (id, version, title, body) =>
+  send('PUT', `${ANNOUNCEMENTS_PATH}/${encodeURIComponent(id)}`, { expected_version: version, title, body });
+export const changeAnnouncementStatus = (id, version, action) =>
+  send('POST', `${ANNOUNCEMENTS_PATH}/${encodeURIComponent(id)}/${encodeURIComponent(action)}`, { expected_version: version });
+export const checkDraftEligibility = (draftId, eligibility) =>
+  send('POST', `${DRAFTS_PATH}/eligibility-check`, { ...(draftId ? { draft_id: draftId } : {}), eligibility });
+
+// Reference data for the draft forms: the record template, controlled values, active programmes and subjects.
+// `takenIds`: every programme ID (archived and invalid included) and draft ID, for an early availability hint only.
+export const loadDraftReference = async () => {
+  const [template, all, reference, drafts] = await Promise.all([
+    fetchDraftTemplate(), fetchAdminProgrammes(), fetchProgrammeReferenceData(), fetchProgrammeDrafts(true)]);
+  const takenIds = new Set([...all.items.map((p) => p.program_id), ...all.invalid_ids, ...drafts.items.map((d) => d.draft_id)]);
+  return { template, programmes: all.items.filter((p) => p.status === 'active'), subjects: reference.subjects, takenIds };
+};

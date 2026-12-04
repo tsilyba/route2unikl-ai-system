@@ -113,7 +113,7 @@ const ConfirmDialog = ({
             <label htmlFor={inputId} className="block text-sm font-medium text-slate-700">
               {typedConfirmation.label}
             </label>
-            <p id={valueId} className="mt-1 break-all rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-800">
+            <p id={valueId} className="mt-1 wrap-anywhere rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-800">
               {typedConfirmation.value}
             </p>
             <input

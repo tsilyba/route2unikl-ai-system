@@ -17,6 +17,7 @@ tests/test_reviewed_catalogue_2027.py); they are never computed from the stored 
 import ast
 import copy
 import json
+import os
 import sys
 import unittest
 from collections import Counter
@@ -34,6 +35,7 @@ isolation.require_guards(isolation.EMULATOR)
 
 from scripts import execute_catalogue_2027_emulator as ex  # noqa: E402
 from scripts import migrate_catalogue_2027_emulator as planner  # noqa: E402
+from scripts import restore_programs_snapshot_emulator as restore  # noqa: E402
 from services import eligibility_evaluator as ev  # noqa: E402
 from services import eligibility_schema as schema  # noqa: E402
 from services import firestore_storage as storage  # noqa: E402
@@ -44,6 +46,12 @@ from tests import test_reviewed_catalogue_2027 as scenarios  # noqa: E402  (hand
 
 EXPECTED_CONTENT = "b2c34399923a680a18e767c2a281029a58d8157892133fc450c344ac577f9fd8"
 EXPECTED_UPDATE_TIMES = "d78bb5458b5b80d4d5059c8132605b5099837c2a65e27553583b8f7c580ea82b"
+# Which catalogue is being verified (Admin Batch 3). Default: the original migration (strict update-time evidence).
+# "restored_snapshot" additionally needs ROUTE2UNIKL_RESTORE_EVIDENCE: the evidence file written by
+# scripts/restore_programs_snapshot_emulator.py.
+CATALOGUE_STATE_ENV = "ROUTE2UNIKL_CATALOGUE_STATE"
+RESTORE_EVIDENCE_ENV = "ROUTE2UNIKL_RESTORE_EVIDENCE"
+ORIGINAL_MIGRATION, RESTORED_SNAPSHOT = "original_migration", "restored_snapshot"
 JF, JUL, OCT = "2027-JAN-FEB", "2027-JUL", "2027-OCT"
 INCOMPLETE = {"U50", "C50", "H50"}
 CONDITIONAL = {"R03", "R04", "T07", "D05"}        # non-academic conditions (T101 is absent)
@@ -157,7 +165,20 @@ def summarise(name, response):
 class DatabaseStateTests(unittest.TestCase):
     def test_the_collection_is_exactly_the_verified_migrated_state(self):
         before = STATE["before"]
-        self.assertEqual((before.content_fingerprint, before.version_fingerprint), (EXPECTED_CONTENT, EXPECTED_UPDATE_TIMES))
+        state = os.environ.get(CATALOGUE_STATE_ENV, ORIGINAL_MIGRATION)
+        if state == ORIGINAL_MIGRATION:
+            # The strict original evidence: content AND the update times of the authorised migration commit.
+            self.assertEqual((before.content_fingerprint, before.version_fingerprint),
+                             (EXPECTED_CONTENT, EXPECTED_UPDATE_TIMES))
+        elif state == RESTORED_SNAPSHOT:
+            # A catalogue restored from the accepted snapshot (Admin Batch 3): its restoration evidence must name the
+            # accepted snapshot and content; the live content must equal it exactly. Update times are new by design
+            # and are restoration evidence only, never compared with the original migration's.
+            evidence = restore.verify_restore_evidence(Path(os.environ.get(RESTORE_EVIDENCE_ENV, "")))
+            self.assertEqual(evidence["content_fingerprint"], EXPECTED_CONTENT)
+            self.assertEqual(before.content_fingerprint, EXPECTED_CONTENT)
+        else:
+            self.fail(f"{CATALOGUE_STATE_ENV} must be {ORIGINAL_MIGRATION} or {RESTORED_SNAPSHOT}")
         docs = STATE["documents"]
         statuses = Counter(d.get("status") for d in docs.values())
         self.assertEqual((len(docs), statuses["active"], statuses["archived"]), (35, 34, 1))

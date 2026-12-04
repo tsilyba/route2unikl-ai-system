@@ -20,4 +20,7 @@ export const Badge = ({ tone = 'neutral', children, title }) => (
 export const StatusBadge = ({ status }) =>
   status === 'active' ? <Badge tone="success">Active</Badge> : <Badge tone="neutral">Archived</Badge>;
 
-export const RuleStateBadge = ({ state }) => <Badge tone={getRuleStateTone(state)}>{getRuleStateLabel(state)}</Badge>;
+// `missing`: no rules object is stored (display label only; the state itself is unchanged).
+export const RuleStateBadge = ({ state, missing = false }) => (
+  <Badge tone={missing ? 'neutral' : getRuleStateTone(state)}>{getRuleStateLabel(state, missing)}</Badge>
+);

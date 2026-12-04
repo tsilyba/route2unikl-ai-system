@@ -129,7 +129,7 @@ const AdminSidebar = ({ variant, onLogout, onNavigate, onClose }) => {
         onKeyDown={handleKeyDown}
         className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-slate-900 shadow-2xl lg:hidden"
       >
-        <div className="flex h-16 items-center justify-between border-b border-slate-800 px-4">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800 px-4">
           <Brand />
           <button
             type="button"
@@ -141,10 +141,10 @@ const AdminSidebar = ({ variant, onLogout, onNavigate, onClose }) => {
             <AdminIcon name="close" />
           </button>
         </div>
-        <nav aria-label="Admin" className="flex-1 overflow-y-auto px-3 py-5">
+        <nav aria-label="Admin" className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
           <NavItems onNavigate={onNavigate} />
         </nav>
-        <div className="border-t border-slate-800 p-3">
+        <div className="shrink-0 border-t border-slate-800 p-3">
           <LogoutButton onLogout={onLogout} />
         </div>
       </div>
@@ -153,13 +153,13 @@ const AdminSidebar = ({ variant, onLogout, onNavigate, onClose }) => {
 
   return (
     <aside className="hidden bg-slate-900 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col">
-      <div className="flex h-16 items-center border-b border-slate-800 px-5">
+      <div className="flex h-16 shrink-0 items-center border-b border-slate-800 px-5">
         <Brand />
       </div>
-      <nav aria-label="Admin" className="flex-1 overflow-y-auto px-3 py-5">
+      <nav aria-label="Admin" className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
         <NavItems onNavigate={onNavigate} />
       </nav>
-      <div className="border-t border-slate-800 p-3">
+      <div className="shrink-0 border-t border-slate-800 p-3">
         <LogoutButton onLogout={onLogout} />
       </div>
     </aside>

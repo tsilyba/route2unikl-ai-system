@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import AdminIcon from '../../components/admin/AdminIcons';
 import ConfirmDialog from '../../components/admin/ConfirmDialog';
+import { TechnicalDetails } from '../../components/admin/AdminUi';
 import { ADMIN_USERS_PATH } from '../../components/admin/adminNavigation';
 import {
   deleteAccount,
@@ -190,7 +191,7 @@ const AccountAccessPanel = ({ uid, name, email, refreshKey, onChanged, onDeleted
 
   return (
     <section aria-labelledby="account-access-title" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <h2 id="account-access-title" className="mb-4 flex items-center gap-2 text-base font-bold text-slate-900">
+      <h2 id="account-access-title" className="mb-4 flex scroll-mt-20 items-center gap-2 text-base font-bold text-slate-900">
         <AdminIcon name="shield" className="h-5 w-5 text-slate-500" />
         Account access
       </h2>
@@ -200,7 +201,7 @@ const AccountAccessPanel = ({ uid, name, email, refreshKey, onChanged, onDeleted
           <p className="mt-1">{feedback.message}</p>
         </div>
       )}
-      {content}
+      <div className="space-y-4">{content}</div>
       {confirmation && (
         <ConfirmDialog
           title={confirmation.title}
@@ -339,12 +340,15 @@ const AdminUserDetail = () => {
           {initial}
         </div>
         <div className="min-w-0 flex-1">
-          <h2 className="break-words text-xl font-bold text-slate-900">{title}</h2>
-          {user.email && <p className="break-all text-sm text-slate-600">{user.email}</p>}
+          <h2 className="wrap-anywhere text-xl font-bold text-slate-900">{title}</h2>
+          {/* The email is shown once: under the name, or as the heading when no name is recorded. */}
+          {user.email && user.email !== title && <p className="wrap-anywhere text-sm text-slate-600">{user.email}</p>}
           <div className="mt-2">
             <AccountBadges user={{ ...user, student_type: profile?.student_type ?? null }} profileMissing={!profile} />
           </div>
-          <p className="mt-2 break-all font-mono text-xs text-slate-400">User ID: {user.uid}</p>
+          <TechnicalDetails className="mt-3">
+            <p>User ID: <span className="font-mono">{user.uid}</span></p>
+          </TechnicalDetails>
         </div>
       </section>
 

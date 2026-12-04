@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Date | 3 December 2026 (MYT) |
-| Branch / checkpoint | `feature/admin-module` at `f33b5b3` (14 commits ahead of `origin`), plus the uncommitted Admin Batch 1 |
+| Date | 3 December 2026 (MYT); updated 4 December 2026 at the admin-module closure |
+| Branch / checkpoint | `feature/admin-module`: Admin Batch 1 committed as `38a9e86`; Batches 2–3 and the UI refinement in the admin-closure commit |
 | Handed over to | Student Module developer (project partner) |
 | Owner of the admin module | Project owner (continues on Admin Batches) |
 
@@ -28,7 +28,7 @@ Read first: [CLAUDE.md](../CLAUDE.md) (security rules, approvals, milestone work
 | Structured recommendation | `backend/services/structured_recommendation.py` | **Inactive** (no route uses it) | `recommend(...)`: readiness states, intake matching, suitability index, assessment trust (`server_validated` only) |
 | Firestore storage checks | `backend/services/firestore_storage.py` | Used by migration and admin writes | Nested arrays, sizes, field names. Run on anything you store |
 | Live legacy recommender | `backend/services/recommendation_service.py`, `POST /api/assessment/recommend` | **Live** | Legacy criteria fields; findings E3/E4 still open |
-| Admin programme management | `backend/services/program_admin_service.py`, `backend/routes/admin_programs.py` | New (Admin Batch 1, uncommitted) | Admin-only; edits some programme fields (section 6) |
+| Admin programme management | `backend/services/program_admin_service.py`, `backend/routes/admin_programs.py`, `admin_programme_drafts.py`, `admin_overview.py`, `admin_system.py` | Accepted (admin module) | Admin-only; edits some programme fields; drafts; announcements (section 6) |
 
 ## 2. M4-4A inspection findings (IMPLEMENTED state of the student flow)
 
@@ -114,10 +114,28 @@ results/{uid}
   `eligibility` revisions and intakes to change.
 - Intake tokens come from `backend/data/catalogue/unikl_catalogue_2027_manifest.json` (`intake_convention`:
   `2027-JAN-FEB`, `2027-JUL`, `2027-OCT`); use them for `intendedIntake`.
-- `backend/tests/test_isolation.py` counts test modules (now 30: 22 unit, 8 emulator integration). Each new test
+- `backend/tests/test_isolation.py` counts test modules (now 33: 24 unit, 9 emulator integration). Each new test
   module changes the count; coordinate to avoid merge conflicts. Shared files likely to conflict: `backend/main.py`,
   `frontend/src/App.jsx`, `docs/PROJECT_STATUS.md`.
+- **Admin Batch 2 additions:** programme drafts live in `programme_drafts` (never in `programs`; never read by
+  student code; publication gated until M4-4E). Published announcements are available from the public
+  `GET /api/announcements` (`announcement_id`, `title`, `body`, `published_at`); showing them on student pages is
+  yours to schedule. `announcements`, `announcement_audit`, `programme_drafts` and `programme_audit` are denied to
+  browsers by the catch-all rule; keep it that way.
 - T101 stays blocked; it needs the legacy-recommender exclusion that M4-4E removes.
+
+## 6a. Admin module status for the student developer (3 Dec 2026)
+
+- Complete and owner-tested (local emulators): Manage Users and account actions, Manage Programmes (details, intakes,
+  resources, structured rules with a form editor, archive/reactivate), programme drafts (publishing not available),
+  Programme Criteria and Preparatory Resources overviews, Change History, dashboard statistics, System Information and
+  announcements. See PROJECT_STATUS.md sections 8 AL–AO.
+- What the admin can change that your pages will read once they use the programme API: descriptions, campuses,
+  links, intakes, resources, structured eligibility (revisioned) and archive status. Your pages currently read the
+  bundled JSON, so these edits are not visible to students until M4-4D.
+- Local startup and reset: PROJECT_STATUS.md sections 8 AN (startup, persistence) and 8 AO (safe reset). Use the
+  emulators only; the demo administrator is local and synthetic.
+- Remaining student work (M4-4A to M4-4E) stays with you; nothing in the admin module implements it.
 
 ## 7. Ranking and admissions-review limitations (decided, NOT implemented)
 
@@ -134,8 +152,9 @@ results/{uid}
 
 ## 8. Migrated emulator catalogue and snapshot recovery limitations
 
-- The local Firestore emulator holds the migrated catalogue (35 documents: 34 active, 1 archived; T101 absent) **in
-  memory only**: it is lost when the emulators stop. No export or `--import` is configured.
+- **Update (Admin Batch 3):** the migrated catalogue was restored to the local emulator (content fingerprint unchanged)
+  and native persistence is configured outside the repository: start the emulators with `--import` / `--export-on-exit`
+  as in PROJECT_STATUS.md section 8 AN; `route2unikl-emulator-dataaseline-2026-12-03` is the pristine reset point.
 - Snapshot (outside the repository): `migration-evidence/M4-3D5-SNAPSHOT/programs-migrated-snapshot-20261203T051449982195Z.json`,
   SHA-256 `d11a7ff015db4ebc159ec109e12c2a72202ac8e5cabd04642d679008b6904726`, content fingerprint `b2c34399…9fd8`.
   A restore reproduces the content but **not** the recorded update-time fingerprint `d78bb545…a82b` (restored
@@ -143,3 +162,50 @@ results/{uid}
 - `integration_tests/test_migrated_catalogue_emulator.py` asserts both fingerprints, so it fails after a restore or
   after any admin write (Admin Batch 1) by design. Use synthetic fixtures or a separate, disposable emulator for
   write tests.
+
+## 9. Reproducible development database (for the student developer)
+
+Nothing here is in Git: emulator data and evidence stay outside the repository. `<repo>` is your clone, `<workspace>`
+the folder that contains it. Requirements: Node.js, Java (for the Firestore emulator), the Firebase CLI, the backend
+virtual environment. Never use the real project `route2unikl` or production/staging modes.
+
+1. Create `<workspace>\route2unikl-emulator-run` (Firebase CLI working directory; never run the CLI from `<repo>`) and
+   `<workspace>\route2unikl-emulator-data`.
+2. **Option A — copy of the owner's clean export (fastest).** Ask the owner for the `baseline-2026-12-03` export folder
+   (shared privately, never committed) and copy it to `<workspace>\route2unikl-emulator-data\current`. It holds the
+   restored catalogue and one synthetic local administrator; ask the owner for its sign-in privately, or create your own
+   administrator (step 4).
+3. **Option B — rebuild from the accepted snapshot.** Ask the owner for `programs-migrated-snapshot-20261203T051449982195Z.json`
+   (SHA-256 `d11a7ff015db4ebc159ec109e12c2a72202ac8e5cabd04642d679008b6904726`). Start the emulators without `--import`
+   (keep `--export-on-exit`), then from `<repo>\backend` with the emulator variables set:
+   `python -m scripts.restore_programs_snapshot_emulator --snapshot <file> --expected-sha256 <hash>` (dry run), then add
+   `--apply --confirm-project demo-route2unikl --evidence-dir <an existing folder outside the repository>`. It refuses a
+   non-empty `programs` collection and requires the exact content fingerprint `b2c34399…9fd8`.
+4. **Local administrator (if needed).** With the Auth emulator running, create a synthetic account and give it the claim
+   (PROJECT_STATUS.md section 8 K, "Running locally"): `accounts:signUp` on `http://127.0.0.1:9099` with an
+   `@example.test` address and a test password of your choice, then `accounts:update` with
+   `customAttributes = '{"admin":true}'` and `Authorization: Bearer owner`. Never reuse real credentials.
+5. Start everything as in PROJECT_STATUS.md section 8 AP ("Local startup"); stop the emulators with Ctrl+C so the
+   data is saved to `current`.
+6. Verify (read-only): `python -m unittest integration_tests.test_migrated_catalogue_emulator` from `<repo>\backend`
+   with `GCLOUD_PROJECT=demo-route2unikl`, `ROUTE2UNIKL_CATALOGUE_STATE=restored_snapshot` and
+   `ROUTE2UNIKL_RESTORE_EVIDENCE=<your restore evidence file>` (Option B) or the owner's evidence file (Option A):
+   15/15. The default mode checks the original migration's update times and fails after any restore, by design.
+
+## 10. Shared contracts and your priorities (summary)
+
+- **Read programmes only** through `program_repository` or `GET /api/programs[/{id}]` (active, valid programmes; no
+  `eligibility`); intake tokens `2027-JAN-FEB`, `2027-JUL`, `2027-OCT` (manifest); eligibility schema v1 with server-set
+  revisions. Treat archived programmes as absent; read at request time (admins change descriptions, intakes,
+  resources, rules and status).
+- **Public announcements:** `GET /api/announcements` (published only: `announcement_id`, `title`, `body`,
+  `published_at`), ready for a student-facing display.
+- **Admin-only collections** (`programme_drafts`, `programme_code_claims`, `programme_audit`, `announcements`,
+  `announcement_audit`, `account_*`) are denied to browsers by the catch-all rule; never read them from student code
+  or widen the rules for them.
+- **Priorities:** M4-4A (academic profile, server-side validation, rules change) → M4-4B (canonical subject entry) →
+  M4-4C (authenticated structured recommendations behind a flag, ranking decisions 1–10) → M4-4D (frontend states;
+  remove the bundled JSON) → M4-4E (cut-over, E3/E4, ChromaDB re-index, legacy retirement). After M4-4E the owner can
+  enable draft publication and T101 creation (separately approved).
+- **Restrictions you inherit:** no production or staging access, no deployments, no live AI calls or ChromaDB indexing
+  without the owner's approval each time (CLAUDE.md).

@@ -5,7 +5,7 @@
 // be tested with Node's built-in test runner:
 //   node --test src/components/admin/adminNavigation.test.js
 //
-// Only modules with `available: true` have a route. Planned modules (M5-M7) have
+// Only modules with `available: true` have a route (all of them since Admin Batch 2). Planned modules have
 // no path, are rendered as disabled "Coming soon" items, and must not look
 // functional until their milestone is implemented. A module with `detailTitle`
 // also has one-level detail pages under its path (e.g. /admin/users/:uid).
@@ -13,71 +13,36 @@
 export const ADMIN_DASHBOARD_PATH = '/admin/dashboard';
 export const ADMIN_USERS_PATH = '/admin/users';
 export const ADMIN_PROGRAMMES_PATH = '/admin/programmes';
+export const ADMIN_DRAFTS_PATH = '/admin/programme-drafts';
+export const ADMIN_CRITERIA_PATH = '/admin/criteria';
+export const ADMIN_RESOURCES_PATH = '/admin/resources';
+export const ADMIN_SYSTEM_PATH = '/admin/system';
+export const ADMIN_AUDIT_PATH = '/admin/audit';
 export const ADMIN_NOT_FOUND_TITLE = 'Page not found';
 
+const item = (fields) => Object.freeze({ available: true, ...fields });
+
 export const ADMIN_NAV_ITEMS = Object.freeze([
-  Object.freeze({
-    key: 'dashboard',
-    label: 'Dashboard',
-    milestone: 'M2',
-    section: 'overview',
-    available: true,
-    path: ADMIN_DASHBOARD_PATH,
-    icon: 'dashboard',
-    description: 'Overview of the admin area and your access status.',
-  }),
-  Object.freeze({
-    key: 'users',
-    label: 'Manage Users',
-    milestone: 'M3',
-    section: 'management',
-    available: true,
-    path: ADMIN_USERS_PATH,
-    detailTitle: 'User Details',
-    icon: 'users',
-    description: 'View accounts; disable, enable or delete student accounts (local emulator only).',
-  }),
-  Object.freeze({
-    key: 'programmes',
-    label: 'Manage Programmes',
-    milestone: 'M4',
-    section: 'management',
-    available: true,
-    path: ADMIN_PROGRAMMES_PATH,
-    detailTitle: 'Programme Details',
-    icon: 'programmes',
-    description: 'View the programme catalogue; edit details, intakes, eligibility rules and resources, archive or reactivate (changes: local emulator only).',
-  }),
-  Object.freeze({
-    key: 'criteria',
-    label: 'Programme Criteria',
-    milestone: 'M5',
-    section: 'management',
-    available: false,
-    path: null,
-    icon: 'criteria',
-    description: 'Cross-programme criteria review. Per-programme structured rules are edited in Manage Programmes.',
-  }),
-  Object.freeze({
-    key: 'resources',
-    label: 'Preparatory Resources',
-    milestone: 'M6',
-    section: 'management',
-    available: false,
-    path: null,
-    icon: 'resources',
-    description: 'Cross-programme resource review. Per-programme resources are edited in Manage Programmes.',
-  }),
-  Object.freeze({
-    key: 'system',
-    label: 'System Information',
-    milestone: 'M7',
-    section: 'management',
-    available: false,
-    path: null,
-    icon: 'system',
-    description: 'Manage system information and announcements.',
-  }),
+  item({ key: 'dashboard', label: 'Dashboard', milestone: 'M2', section: 'overview', path: ADMIN_DASHBOARD_PATH,
+    icon: 'dashboard', description: 'Database statistics and your access status.' }),
+  item({ key: 'audit', label: 'Change History', milestone: 'M4', section: 'overview', path: ADMIN_AUDIT_PATH,
+    icon: 'clock', description: 'Every programme and draft change, with search and filters.' }),
+  item({ key: 'users', label: 'Manage Users', milestone: 'M3', section: 'management', path: ADMIN_USERS_PATH,
+    detailTitle: 'User Details', icon: 'users',
+    description: 'View accounts; disable, enable or delete student accounts (local emulator only).' }),
+  item({ key: 'programmes', label: 'Manage Programmes', milestone: 'M4', section: 'management',
+    path: ADMIN_PROGRAMMES_PATH, detailTitle: 'Programme Details', icon: 'programmes',
+    description: 'View the programme catalogue; edit details, intakes, eligibility rules and resources, archive or reactivate (changes: local emulator only).' }),
+  item({ key: 'drafts', label: 'Programme Drafts', milestone: 'M4', section: 'management', path: ADMIN_DRAFTS_PATH,
+    detailTitle: 'Draft Details', icon: 'programmes',
+    description: 'Prepare new programmes as checked drafts; publishing is not available yet.' }),
+  item({ key: 'criteria', label: 'Programme Criteria', milestone: 'M5', section: 'management', path: ADMIN_CRITERIA_PATH,
+    icon: 'criteria', description: 'Review eligibility rules across programmes; edit them per programme.' }),
+  item({ key: 'resources', label: 'Preparatory Resources', milestone: 'M6', section: 'management',
+    path: ADMIN_RESOURCES_PATH, icon: 'resources',
+    description: 'Review, edit and check preparation resources across programmes.' }),
+  item({ key: 'system', label: 'System Information', milestone: 'M7', section: 'management', path: ADMIN_SYSTEM_PATH,
+    icon: 'system', description: 'System status, reference-data versions and announcements.' }),
 ]);
 
 // Modules shown as disabled "Coming soon" entries.

@@ -23,6 +23,12 @@ import AdminUsers from './pages/admin/AdminUsers';
 import AdminUserDetail from './pages/admin/AdminUserDetail';
 import AdminProgrammes from './pages/admin/AdminProgrammes';
 import AdminProgrammeDetail from './pages/admin/AdminProgrammeDetail';
+import AdminProgrammeDrafts from './pages/admin/AdminProgrammeDrafts';
+import AdminProgrammeDraftDetail from './pages/admin/AdminProgrammeDraftDetail';
+import AdminCriteria from './pages/admin/AdminCriteria';
+import AdminResources from './pages/admin/AdminResources';
+import AdminSystem from './pages/admin/AdminSystem';
+import AdminAudit from './pages/admin/AdminAudit';
 
 function App() {
   return (
@@ -71,7 +77,13 @@ function App() {
           {/* Manage Programmes (Admin Batch 1); changes only with the local emulators */}
           <Route path="programmes" element={<AdminProgrammes />} />
           <Route path="programmes/:programId" element={<AdminProgrammeDetail />} />
-          {/* Unfinished modules (e.g. /admin/criteria) have no route yet */}
+          {/* Admin Batch 2: drafts, M5 criteria, M6 resources, M7 system information, change history */}
+          <Route path="programme-drafts" element={<AdminProgrammeDrafts />} />
+          <Route path="programme-drafts/:draftId" element={<AdminProgrammeDraftDetail />} />
+          <Route path="criteria" element={<AdminCriteria />} />
+          <Route path="resources" element={<AdminResources />} />
+          <Route path="system" element={<AdminSystem />} />
+          <Route path="audit" element={<AdminAudit />} />
           <Route path="*" element={<AdminNotFound />} />
         </Route>
       </Routes>

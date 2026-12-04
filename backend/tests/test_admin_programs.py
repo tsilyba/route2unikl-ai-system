@@ -558,7 +558,9 @@ class ResourceAndIntakeTests(AdminProgrammesTestCase):
         self.assertEqual(audit["before"]["application_intakes"], ["2027-JAN-FEB", "2027-JUL"])
         self.assertEqual(audit["before"]["source_document"], "UniKL List of Programmes Offered for Year 2027")
         warnings = self.detail()["warnings"]
-        self.assertTrue(any("2027-OCT" in w for w in warnings), warnings)
+        self.assertTrue(any("October 2027" in w for w in warnings), warnings)
+        self.assertEqual(service.intake_label("2027-JAN-FEB"), "January/February 2027")
+        self.assertEqual(service.intake_label("intake_a"), "intake_a")
 
     def test_invalid_intakes_are_refused(self):
         before = self.snapshot_docs()

@@ -31,15 +31,17 @@ const RULE_STATES = Object.freeze({
   RULES_PROVISIONAL: { label: 'Provisional', tone: 'info' },
   RULES_INCOMPLETE: { label: 'Incomplete', tone: 'warning' },
   RULES_CONFLICT: { label: 'Source conflict', tone: 'danger' },
-  RULES_UNVERIFIED: { label: 'Unverified or missing', tone: 'neutral' },
+  RULES_UNVERIFIED: { label: 'Unverified', tone: 'neutral', filterLabel: 'Unverified or no rules' },
   RULES_NO_SPM_PATHWAY: { label: 'No SPM pathway', tone: 'neutral' },
 });
 
 export const RULE_STATE_FILTERS = Object.freeze(
-  Object.entries(RULE_STATES).map(([value, { label }]) => Object.freeze({ value, label })),
+  Object.entries(RULE_STATES).map(([value, { label, filterLabel }]) => Object.freeze({ value, label: filterLabel ?? label })),
 );
 
-export const getRuleStateLabel = (state) => RULE_STATES[state]?.label ?? 'Unknown';
+// Display only: `missing` (no rules object stored) is shown as "No rules yet", distinct from existing unverified rules.
+export const getRuleStateLabel = (state, missing = false) =>
+  (missing ? 'No rules yet' : RULE_STATES[state]?.label ?? 'Unknown');
 export const getRuleStateTone = (state) => RULE_STATES[state]?.tone ?? 'neutral';
 
 const RULE_STATE_HELP = {
@@ -47,7 +49,7 @@ const RULE_STATE_HELP = {
   RULES_PROVISIONAL: 'Published rules used as a provisional baseline; not confirmed for 2027.',
   RULES_INCOMPLETE: 'Some requirements are unresolved; never produces a positive recommendation.',
   RULES_CONFLICT: 'Sources disagree; never produces a positive recommendation.',
-  RULES_UNVERIFIED: 'No valid structured rules; never produces a positive recommendation.',
+  RULES_UNVERIFIED: 'The rules are not verified or not valid; they never produce a positive recommendation.',
   RULES_NO_SPM_PATHWAY: 'Only non-SPM routes are recorded.',
 };
 export const getRuleStateHelp = (state) => RULE_STATE_HELP[state] ?? '';
@@ -57,8 +59,11 @@ const OPERATION_LABELS = {
   update_resources: 'Preparation resources edited',
   update_intakes: 'Application intakes edited',
   update_eligibility: 'Structured eligibility edited',
-  archive: 'Archived',
-  reactivate: 'Reactivated',
+  archive: 'Programme archived',
+  reactivate: 'Programme reactivated',
+  create_draft: 'Programme draft created',
+  update_draft: 'Programme draft edited',
+  withdraw_draft: 'Programme draft withdrawn',
 };
 export const getOperationLabel = (operation) => OPERATION_LABELS[operation] ?? 'Other change';
 
@@ -266,6 +271,10 @@ export const describeProgrammeRequestError = (error) => {
       message: 'Check that the backend server is running, then try again.', retry: true, signOut: false };
   }
   if (error?.name === 'AdminProgrammesRequestError') {
+    if (error.code === 'DRAFT_NOT_FOUND') {
+      return { kind: 'not-found', title: 'Draft not found', message: 'No draft exists with this ID.',
+        retry: false, signOut: false };
+    }
     if (error.code === 'PROGRAM_NOT_FOUND' || error.status === 404) {
       return { kind: 'not-found', title: 'Programme not found', message: 'No programme exists with this ID.',
         retry: false, signOut: false };
@@ -322,6 +331,18 @@ export const describeWriteError = (error) => {
     case 'PROGRAM_NOT_FOUND':
       return { tone: 'error', title: 'Programme not found', message: 'No programme exists with this ID.', reasons,
         reload: false };
+    case 'DRAFT_EXISTS':
+      return { tone: 'error', title: 'Draft already exists', message: 'A draft with this programme ID already exists. Nothing was saved.',
+        reasons, reload: false };
+    case 'PROGRAMME_CODE_IN_USE':
+      return { tone: 'error', title: 'Programme code already in use',
+        message: 'Another draft holds this programme code (possibly saved at the same moment). Nothing was saved.', reasons,
+        reload: false };
+    case 'DRAFT_NOT_FOUND':
+      return { tone: 'error', title: 'Draft not found', message: 'No draft exists with this ID.', reasons, reload: false };
+    case 'ANNOUNCEMENT_NOT_FOUND':
+      return { tone: 'error', title: 'Announcement not found', message: 'No announcement exists with this ID.', reasons,
+        reload: true };
     default:
       if (error?.status === 404) {
         return { tone: 'error', title: 'Editing is not available',

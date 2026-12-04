@@ -52,6 +52,16 @@ const AdminLayout = () => {
     [navigate, signOutAttempts]
   );
 
+  // The sticky 4rem header must never cover a heading that is scrolled or focused into view.
+  useEffect(() => {
+    const root = document.documentElement;
+    const previous = root.style.scrollPaddingTop;
+    root.style.scrollPaddingTop = '5rem';
+    return () => {
+      root.style.scrollPaddingTop = previous;
+    };
+  }, []);
+
   // Pending sign-out callbacks are ignored once the layout unmounts.
   useEffect(() => () => signOutAttempts.cancel(), [signOutAttempts]);
 
@@ -171,8 +181,9 @@ const AdminLayout = () => {
           menuButtonRef={menuButtonRef}
           onLogout={handleLogout}
         />
-        <main className="flex-1 overflow-x-hidden px-4 py-6 sm:px-6 lg:px-8">
-          <div className="mx-auto w-full max-w-6xl">
+        {/* min-w-0: wide content (tables) scrolls inside its own card, never the whole page, and is never clipped */}
+        <main className="min-w-0 flex-1 px-3 py-5 sm:px-6 sm:py-6 lg:px-8">
+          <div className="mx-auto w-full min-w-0 max-w-7xl">
             <Outlet context={{ verification }} />
           </div>
         </main>
@@ -189,7 +200,7 @@ export const AdminNotFound = () => (
     </div>
     <h2 className="mb-2 text-xl font-bold text-slate-900">Page not found</h2>
     <p className="mb-6 text-sm text-slate-600">
-      This admin page does not exist or is not available yet. Management modules are added in later milestones.
+      This admin page does not exist. Use the navigation menu to open an admin page.
     </p>
     <Link
       to={ADMIN_DASHBOARD_PATH}

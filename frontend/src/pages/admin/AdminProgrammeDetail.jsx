@@ -11,6 +11,8 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import AdminIcon from '../../components/admin/AdminIcons';
 import ConfirmDialog from '../../components/admin/ConfirmDialog';
+import RulesEditor from '../../components/admin/RulesEditor';
+import { currentRules, emptyEligibility, startRulesState } from '../../utils/eligibilityForm';
 import {
   archiveProgramme,
   checkProgrammeEligibility,
@@ -36,19 +38,19 @@ import {
   describeProgrammeRequestError,
   describeWriteError,
   formatDateTime,
-  formatEligibilityJson,
   getOperationLabel,
   getRuleStateHelp,
   getRuleStateLabel,
   isValidProgramId,
   orderIntakes,
-  parseEligibilityJson,
   programmeDetailPath,
   subjectName,
   trimResources,
 } from '../../utils/adminProgrammes';
 import { LoadingBlock, RequestErrorPanel } from './AdminUsers';
 import { Badge, RuleStateBadge, StatusBadge } from '../../components/admin/ProgrammeBadges';
+import { ExternalLink, TechnicalDetails } from '../../components/admin/AdminUi';
+import { formatIntake, formatIntakes, gradeRequirement, humanise } from '../../utils/adminLabels';
 
 const NOT_FOUND = new AdminProgrammesRequestError(404, 'PROGRAM_NOT_FOUND');
 const PROGRAMMES_PATH = '/admin/programmes';
@@ -68,7 +70,7 @@ const secondaryButton =
   'rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-blue-600 cursor-pointer';
 
 // ------------------------------------------------------------------------------------------- building blocks
-const Section = ({ id, title, description, actions, children }) => (
+export const Section = ({ id, title, description, actions, children }) => (
   <section aria-labelledby={id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
     <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
@@ -81,21 +83,21 @@ const Section = ({ id, title, description, actions, children }) => (
   </section>
 );
 
-const Field = ({ label, children }) => (
+export const Field = ({ label, children }) => (
   <div>
     <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</dt>
     <dd className="mt-1 whitespace-pre-line break-words text-sm text-slate-800">{children}</dd>
   </div>
 );
 
-const ErrorList = ({ errors }) =>
+export const ErrorList = ({ errors }) =>
   errors.length > 0 && (
     <ul role="alert" className="list-disc space-y-1 rounded-lg border border-red-200 bg-red-50 py-2 pl-8 pr-3 text-sm text-red-800">
       {errors.map((error) => <li key={error}>{error}</li>)}
     </ul>
   );
 
-const ReasonField = ({ id, value, onChange, disabled }) => (
+export const ReasonField = ({ id, value, onChange, disabled }) => (
   <div>
     <label htmlFor={id} className="block text-sm font-medium text-slate-700">Reason for this change (recorded in the change history)</label>
     <textarea id={id} rows={2} value={value} maxLength={MAX_REASON_LENGTH} disabled={disabled}
@@ -109,7 +111,7 @@ const EditButton = ({ onClick, enabled, label = 'Edit' }) =>
     <button type="button" onClick={onClick} className={secondaryButton}>{label}</button>
   ) : null;
 
-const FormButtons = ({ pending, onCancel, saveLabel = 'Save changes' }) => (
+export const FormButtons = ({ pending, onCancel, saveLabel = 'Save changes' }) => (
   <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
     <button type="button" onClick={onCancel} disabled={pending} className={secondaryButton}>Cancel</button>
     <button type="submit" disabled={pending} className={primaryButton}>
@@ -161,16 +163,14 @@ const DetailsSection = ({ detail, writable, onSave }) => {
 
   return (
     <Section id="details-title" title="Programme details"
-      description="Shown to students. The knowledge context also feeds the AI assessment after the next ChromaDB re-index (not automatic)."
+      description="Saved to the programme record. Student pages and the AI assessment still use their own copy of the catalogue, so these changes are not yet visible to students."
       actions={!form && <EditButton onClick={start} enabled={writable} />}>
       {!form ? (
         <dl className="grid gap-4 md:grid-cols-2">
           <Field label="Short description">{program.short_description}</Field>
           <Field label="Campuses">{program.campuses}</Field>
           <div className="md:col-span-2"><Field label="Knowledge context">{program.knowledge_context}</Field></div>
-          <Field label="Programme link">
-            <a href={program.link} target="_blank" rel="noreferrer" className="break-all text-blue-700 hover:underline">{program.link}</a>
-          </Field>
+          <Field label="Programme page"><ExternalLink href={program.link}>Open programme page</ExternalLink></Field>
         </dl>
       ) : (
         <form onSubmit={save} className="space-y-4">
@@ -192,13 +192,14 @@ const DetailsSection = ({ detail, writable, onSave }) => {
 };
 
 const LegacyCriteriaSection = ({ program }) => (
-  <Section id="legacy-title" title="Legacy recommender criteria (read-only)"
-    description="Used by the current live recommender until the structured eligibility cut-over (M4-4E). Editing them here would make the live and structured recommendations disagree, so it is disabled.">
+  <Section id="legacy-title" title="Current recommendation criteria (read-only)"
+    description="Students' recommendations currently use these simple minimum grades. They cannot be edited here: changing them now would make them disagree with the structured eligibility rules above, which will replace them when the new recommendations are switched on."
+    actions={<Badge>Read-only</Badge>}>
     <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <Field label="Minimum SPM credits">{program.min_spm_credits}</Field>
-      <Field label="Minimum Mathematics">{program.min_math_grade}</Field>
-      <Field label="Minimum Bahasa Melayu">{program.min_bm_grade}</Field>
-      <Field label="Minimum English">{program.min_bi_grade}</Field>
+      <Field label="Mathematics">{gradeRequirement(program.min_math_grade)}</Field>
+      <Field label="Bahasa Melayu">{gradeRequirement(program.min_bm_grade)}</Field>
+      <Field label="English">{gradeRequirement(program.min_bi_grade)}</Field>
       <Field label="Science required">{program.requires_science ? 'Yes' : 'No'}</Field>
       <Field label="Categories">{`${program.pathway_category} · ${program.major_category} · ${program.specialisation}`}</Field>
       <div className="sm:col-span-2 lg:col-span-3"><Field label="Requirement text">{program.min_requirements_text}</Field></div>
@@ -233,7 +234,7 @@ const IntakesSection = ({ detail, writable, onSave }) => {
 
   return (
     <Section id="intakes-title" title="Catalogue and application intakes"
-      description="Intake tokens follow the approved 2027 convention. Changing intakes requires citing the document they come from; the previous source stays in the change history."
+      description="The intakes in which this programme accepts applications. Changing them requires citing the document they come from; the previous values stay in the change history."
       actions={!form && <EditButton onClick={start} enabled={writable} label="Edit intakes" />}>
       {detail.warnings.length > 0 && (
         <ul className="mb-4 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
@@ -244,7 +245,7 @@ const IntakesSection = ({ detail, writable, onSave }) => {
         <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Programme code">{program.programme_code ?? '—'}</Field>
           <Field label="Institute">{program.institute ?? '—'}</Field>
-          <Field label="Application intakes">{program.application_intakes?.length ? program.application_intakes.join(', ') : 'None recorded'}</Field>
+          <Field label="Application intakes">{formatIntakes(program.application_intakes)}</Field>
           <div className="sm:col-span-2"><Field label="Source document">{program.source_document ?? '—'}</Field></div>
           <Field label="Source as at">{program.source_as_at ?? '—'}</Field>
         </dl>
@@ -257,7 +258,7 @@ const IntakesSection = ({ detail, writable, onSave }) => {
                 <label key={token} className="inline-flex items-center gap-2 text-sm text-slate-800">
                   <input type="checkbox" checked={form.intakes.includes(token)} disabled={editor.pending}
                     onChange={() => toggle(token)} className="h-4 w-4 rounded border-slate-300" />
-                  {token}
+                  {formatIntake(token)}
                 </label>
               ))}
             </div>
@@ -309,7 +310,7 @@ const ResourcesSection = ({ detail, writable, onSave }) => {
 
   return (
     <Section id="resources-title" title={`Preparation resources (${program.preparatory_guideline.length})`}
-      description="Learning resources for the preparation plan. The student preparation page still reads the bundled JSON until the student module switches to the programme API (M4-4D)."
+      description="Learning resources for the preparation plan. Students' preparation page still uses its own copy of the catalogue, so changes here are not yet visible to students."
       actions={!rows && <EditButton onClick={start} enabled={writable} label="Edit resources" />}>
       {!rows ? (
         program.preparatory_guideline.length === 0 ? (
@@ -320,7 +321,7 @@ const ResourcesSection = ({ detail, writable, onSave }) => {
               <li key={`${resource.link}-${index}`} className="py-2 text-sm">
                 <p className="font-semibold text-slate-900">{resource.title}</p>
                 <p className="text-slate-600">{resource.subject} · {resource.platform}</p>
-                <a href={resource.link} target="_blank" rel="noreferrer" className="break-all text-blue-700 hover:underline">{resource.link}</a>
+                <ExternalLink href={resource.link}>Open resource</ExternalLink>
               </li>
             ))}
           </ol>
@@ -364,104 +365,151 @@ const ResourcesSection = ({ detail, writable, onSave }) => {
 };
 
 // --- structured eligibility (readable view)
+const subjectList = (group, subjects) =>
+  group.subjects.includes('*') ? 'any subjects' : group.subjects.map((id) => subjectName(subjects, id)).join(', ');
+
 const Group = ({ group, subjects }) => (
   <div className="rounded-lg bg-slate-50 p-2 text-sm text-slate-800">
-    <span className="font-semibold">{group.label ?? group.id}: </span>
-    {group.count} of {group.subjects.map((id) => subjectName(subjects, id)).join(', ')} at grade {group.min_grade} or better
-    {group.exclusive && <span className="text-slate-500"> (distinct subjects)</span>}
+    {group.label && <span className="font-semibold">{group.label}: </span>}
+    {group.count === 1 && !group.subjects.includes('*') && group.subjects.length === 1
+      ? subjectList(group, subjects)
+      : `${group.count} of ${subjectList(group, subjects)}`}
+    {' — '}{gradeRequirement(group.min_grade)}
+    {group.exclusive && <span className="text-slate-500"> (each subject counted once)</span>}
     {group.substitutions?.map((s) => (
       <span key={`${s.subject_id}-${s.replaces}`} className="block text-xs text-slate-600">
         {subjectName(subjects, s.subject_id)} may replace {subjectName(subjects, s.replaces)}
       </span>
     ))}
     {group.published_references?.map((r) => (
-      <span key={r.text} className="block text-xs text-amber-700">Published reference ({r.status}): {r.text}</span>
+      <span key={r.text} className="block text-xs text-amber-700">As published (not yet mapped to a subject): {r.text}</span>
     ))}
   </div>
 );
 
-const Pathway = ({ pathway, subjects }) => (
-  <li className="space-y-2 rounded-xl border border-slate-200 p-3">
-    <p className="text-sm font-semibold text-slate-900">{pathway.label} <span className="font-mono text-xs text-slate-500">{pathway.id}</span></p>
-    {pathway.min_credits && <p className="text-sm text-slate-700">At least {pathway.min_credits} SPM credits</p>}
-    {pathway.min_at_grade?.map((entry) => (
-      <p key={entry.min_grade} className="text-sm text-slate-700">At least {entry.count} subjects at grade {entry.min_grade} or better</p>
-    ))}
-    {pathway.requirements.map((item) =>
-      item.any_of ? (
-        <div key={item.id} className="space-y-1">
-          <p className="text-sm font-semibold text-slate-700">{item.label ?? item.id}: one of</p>
-          {item.any_of.map((alternative, index) => (
-            <div key={index} className="ml-3 space-y-1 border-l-2 border-slate-200 pl-3">
-              {alternative.map((group) => <Group key={group.id} group={group} subjects={subjects} />)}
+const Pathway = ({ pathway, index, subjects, open }) => (
+  <li className="rounded-xl border border-slate-200">
+    <details open={open} className="group">
+      <summary className="flex cursor-pointer list-none items-start justify-between gap-2 p-3 text-sm font-semibold text-slate-900">
+        <span className="min-w-0">Academic pathway {index + 1}: {pathway.label}</span>
+        <span className="shrink-0 text-xs font-normal text-blue-700 group-open:hidden">Show</span>
+        <span className="hidden shrink-0 text-xs font-normal text-blue-700 group-open:inline">Hide</span>
+      </summary>
+      <div className="space-y-2 px-3 pb-3">
+        {pathway.min_credits && <p className="text-sm text-slate-700">At least {pathway.min_credits} SPM credits (C or above)</p>}
+        {pathway.min_at_grade?.map((entry) => (
+          <p key={entry.min_grade} className="text-sm text-slate-700">At least {entry.count} subjects — {gradeRequirement(entry.min_grade)}</p>
+        ))}
+        {pathway.requirements.map((item) =>
+          item.any_of ? (
+            <div key={item.id} className="space-y-1">
+              <p className="text-sm font-semibold text-slate-700">{item.label ?? 'One of these subject sets'}:</p>
+              {item.any_of.map((alternative, i) => (
+                <div key={i} className="ml-3 space-y-1 border-l-2 border-slate-200 pl-3">
+                  {alternative.map((group) => <Group key={group.id} group={group} subjects={subjects} />)}
+                </div>
+              ))}
             </div>
+          ) : (
+            <Group key={item.id} group={item} subjects={subjects} />
           ))}
-        </div>
-      ) : (
-        <Group key={item.id} group={item} subjects={subjects} />
-      ))}
-    {pathway.conditions.map((condition) => (
-      <p key={condition.id} className="text-sm text-amber-800">Condition ({condition.kind}): {condition.text}</p>
-    ))}
-    {pathway.bridging && <p className="text-sm text-amber-800">Bridging: {pathway.bridging.text}</p>}
-    {pathway.notes && <p className="text-xs text-slate-500">{pathway.notes}</p>}
-    <p className="text-xs text-slate-500">Sources: {[...(pathway.source_ids ?? []), ...(pathway.interpretation_ids ?? [])].join(', ') || '—'}</p>
+        {pathway.conditions.map((condition) => (
+          <p key={condition.id} className="text-sm text-amber-800">Also required ({humanise(condition.kind)}): {condition.text}</p>
+        ))}
+        {pathway.bridging && <p className="text-sm text-amber-800">Bridging: {pathway.bridging.text}</p>}
+        {pathway.notes && <p className="text-xs text-slate-500">{pathway.notes}</p>}
+        <TechnicalDetails summary="References">
+          <p>Pathway ID: <span className="font-mono">{pathway.id}</span></p>
+          <p>Cited sources: {[...(pathway.source_ids ?? []), ...(pathway.interpretation_ids ?? [])].join(', ') || '—'}</p>
+        </TechnicalDetails>
+      </div>
+    </details>
   </li>
 );
 
-const EligibilityView = ({ eligibility, subjects }) => (
+export const EligibilityView = ({ eligibility, subjects }) => (
   <div className="space-y-4">
-    <dl className="grid gap-4 sm:grid-cols-3">
-      <Field label="Verification">{eligibility.verification.status}{eligibility.verification.notes ? ` — ${eligibility.verification.notes}` : ''}</Field>
-      <Field label="Intake applicability">
-        {eligibility.applicability.status}
-        {eligibility.applicability.intakes?.length ? ` (${eligibility.applicability.intakes.join(', ')})` : ''}
+    <dl className="grid gap-4 sm:grid-cols-2">
+      <Field label="Verification">{humanise(eligibility.verification.status)}{eligibility.verification.notes ? ` — ${eligibility.verification.notes}` : ''}</Field>
+      <Field label="Confirmed for these intakes?">
+        {eligibility.applicability.status === 'confirmed' ? 'Confirmed' : 'Not confirmed'}
+        {eligibility.applicability.intakes?.length ? ` (${formatIntakes(eligibility.applicability.intakes)})` : ''}
       </Field>
-      <Field label="Scope">{`${eligibility.scope.qualification} from ${eligibility.scope.from_exam_year}; general policy ${eligibility.general_policy?.id ?? '—'} v${eligibility.general_policy?.version ?? '—'}`}</Field>
     </dl>
     <div>
-      <h3 className="text-sm font-bold text-slate-900">SPM pathways (any one is enough)</h3>
-      {eligibility.pathways.length === 0 ? <p className="text-sm text-slate-600">None.</p> : (
-        <ol className="mt-2 space-y-2">{eligibility.pathways.map((p) => <Pathway key={p.id} pathway={p} subjects={subjects} />)}</ol>
+      <h3 className="text-sm font-bold text-slate-900">Academic pathways (meeting any one pathway is enough)</h3>
+      {eligibility.pathways.length === 0 ? <p className="text-sm text-slate-600">No SPM pathway is recorded.</p> : (
+        <ol className="mt-2 space-y-2">
+          {eligibility.pathways.map((p, i) => (
+            <Pathway key={p.id} pathway={p} index={i} subjects={subjects} open={eligibility.pathways.length <= 2} />
+          ))}
+        </ol>
       )}
     </div>
     {eligibility.unresolved?.length > 0 && (
       <div>
-        <h3 className="text-sm font-bold text-amber-800">Unresolved</h3>
+        <h3 className="text-sm font-bold text-amber-800">Still to be resolved</h3>
         <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-amber-900">
-          {eligibility.unresolved.map((u) => <li key={u.id}><span className="font-mono text-xs">{u.id}</span> ({u.kind}): {u.text}</li>)}
+          {eligibility.unresolved.map((u) => <li key={u.id}>{humanise(u.kind)}: {u.text}</li>)}
         </ul>
       </div>
     )}
     {eligibility.other_routes?.length > 0 && (
       <div>
-        <h3 className="text-sm font-bold text-slate-900">Other (non-SPM) routes — recorded, never evaluated</h3>
+        <h3 className="text-sm font-bold text-slate-900">Other qualifications (recorded for information; not assessed)</h3>
         <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-700">
-          {eligibility.other_routes.map((r) => <li key={r.id}>{r.qualification}: {r.text}</li>)}
+          {eligibility.other_routes.map((r) => <li key={r.id}>{humanise(r.qualification)}: {r.text}</li>)}
         </ul>
       </div>
     )}
     <div>
-      <h3 className="text-sm font-bold text-slate-900">Sources and owner interpretations (provenance; cannot be removed)</h3>
-      <ul className="mt-1 space-y-1 text-sm text-slate-700">
+      <h3 className="text-sm font-bold text-slate-900">Sources (kept permanently)</h3>
+      <ul className="mt-1 space-y-2 text-sm text-slate-700">
         {eligibility.sources.map((s) => (
           <li key={s.id}>
-            <span className="font-mono text-xs">{s.id}</span> ({s.kind}) {s.url ? <a href={s.url} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">{s.title}</a> : s.title}
-            {s.as_at ? `, as at ${s.as_at}` : ''}{s.accessed ? `, accessed ${s.accessed}` : ''}
+            <span className="font-medium">{s.title}</span>
+            <span className="text-slate-500"> · {humanise(s.kind)}{s.as_at ? ` · as at ${s.as_at}` : ''}{s.accessed ? ` · accessed ${s.accessed}` : ''}</span>
+            {s.notes && <span className="block text-xs text-slate-500">{s.notes}</span>}
+            {s.url && <ExternalLink href={s.url} className="text-xs">Open source</ExternalLink>}
           </li>
         ))}
         {(eligibility.interpretations ?? []).map((i) => (
-          <li key={i.id}><span className="font-mono text-xs">{i.id}</span> (owner, {i.approved_on}): {i.text}</li>
+          <li key={i.id}><span className="font-medium">Owner decision</span><span className="text-slate-500"> · approved {i.approved_on}</span>
+            <span className="block">{i.text}</span></li>
         ))}
       </ul>
     </div>
+    <TechnicalDetails>
+      <p>Schema version {eligibility.schema_version}, revision {eligibility.revision}</p>
+      <p>Scope: {eligibility.scope.qualification} from {eligibility.scope.from_exam_year}</p>
+      <p>Shared policy: {eligibility.general_policy?.id ?? '—'} version {eligibility.general_policy?.version ?? '—'}</p>
+      <p>Source IDs: {eligibility.sources.map((x) => x.id).join(', ')}</p>
+      {(eligibility.interpretations ?? []).length > 0 && <p>Decision IDs: {eligibility.interpretations.map((x) => x.id).join(', ')}</p>}
+    </TechnicalDetails>
   </div>
 );
+
+// Shared check result and acknowledgement controls (programmes and drafts).
+export const CheckResult = ({ check }) => {
+  if (!check) return null;
+  const extra = [...(check.code === 'NO_CHANGES' ? ['Nothing has changed.'] : []),
+    ...(check.code === 'PROGRAM_CHANGED' ? ['The rules were changed meanwhile: reload the page.'] : [])];
+  return (
+    <div className="space-y-2">
+      <p role="status" className={`text-sm font-semibold ${check.valid ? 'text-emerald-700' : 'text-red-700'}`}>
+        {check.valid
+          ? `Valid: ${getRuleStateLabel(check.rule_state_before)} → ${getRuleStateLabel(check.rule_state_after)}, revision ${check.revision_after}`
+          : 'Not accepted'}
+      </p>
+      {!check.valid && <ErrorList errors={[...check.errors, ...check.blocked_reasons, ...extra]} />}
+    </div>
+  );
+};
 
 const EligibilitySection = ({ detail, writable, subjects, onSave }) => {
   const program = detail.program;
   const rules = detail.rules;
-  const [text, setText] = useState(null);
+  const [state, setState] = useState(null);
   const [reason, setReason] = useState('');
   const [acknowledge, setAcknowledge] = useState(false);
   const [check, setCheck] = useState(null);
@@ -470,23 +518,31 @@ const EligibilitySection = ({ detail, writable, subjects, onSave }) => {
   const viewable = detail.eligibility && rules.errors.length === 0;
 
   const start = () => {
-    setText(formatEligibilityJson(detail.eligibility ?? { schema_version: 1, revision: 1 }));
+    const initial = detail.eligibility ?? emptyEligibility(new Date().toISOString().slice(0, 10));
+    // Stored rules that do not pass validation open in the advanced editor (the form needs a valid structure).
+    const fresh = startRulesState(initial);
+    setState(viewable || !detail.eligibility ? fresh : { ...fresh, mode: 'json' });
     setReason('');
     setAcknowledge(false);
     setCheck(null);
     editor.setErrors([]);
   };
 
+  const change = (next) => {
+    setState(next);
+    setCheck(null);
+  };
+
   const runCheck = async () => {
-    const parsed = parseEligibilityJson(text);
-    if (parsed.error) {
-      editor.setErrors([parsed.error]);
+    const current = currentRules(state);
+    if (current.error) {
+      editor.setErrors([current.error]);
       return;
     }
     editor.setErrors([]);
     setChecking(true);
     try {
-      setCheck(await checkProgrammeEligibility(program.program_id, parsed.value, acknowledge));
+      setCheck(await checkProgrammeEligibility(program.program_id, current.value, acknowledge));
     } catch (error) {
       const info = describeWriteError(error);
       editor.setErrors([info.title, ...info.reasons]);
@@ -497,20 +553,20 @@ const EligibilitySection = ({ detail, writable, subjects, onSave }) => {
 
   const save = async (event) => {
     event.preventDefault();
-    const parsed = parseEligibilityJson(text);
-    const ok = await editor.submit([parsed.error ? [parsed.error] : [], checkReason(reason)], 'Structured eligibility',
-      (version) => updateProgrammeEligibility(program.program_id, version, reason, parsed.value, acknowledge));
-    if (ok) setText(null);
+    const current = currentRules(state);
+    const ok = await editor.submit([current.error ? [current.error] : [], checkReason(reason)], 'Structured eligibility',
+      (version) => updateProgrammeEligibility(program.program_id, version, reason, current.value, acknowledge));
+    if (ok) setState(null);
   };
 
   return (
     <Section id="eligibility-title" title="Structured eligibility rules"
-      description="Schema version 1, used by the structured recommender (inactive until the M4-4 cut-over). Never shown to students directly."
-      actions={!text && <EditButton onClick={start} enabled={writable} label="Edit rules" />}>
+      description="Detailed entry requirements prepared for the new eligibility-based recommendations. These are not used for students yet: students currently receive recommendations from the simple criteria further below."
+      actions={!state && <EditButton onClick={start} enabled={writable} label="Edit rules" />}>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-        <RuleStateBadge state={rules.state} />
+        <RuleStateBadge state={rules.state} missing={rules.reason === 'missing'} />
         {rules.revision && <Badge>Revision {rules.revision}</Badge>}
-        <span className="text-slate-600">{getRuleStateHelp(rules.state)}</span>
+        <span className="text-slate-600">{rules.reason === 'missing' ? 'No structured eligibility rules have been added to this programme yet.' : getRuleStateHelp(rules.state)}</span>
       </div>
       {rules.errors.length > 0 && (
         <div className="mb-4">
@@ -518,25 +574,12 @@ const EligibilitySection = ({ detail, writable, subjects, onSave }) => {
           <ErrorList errors={rules.errors} />
         </div>
       )}
-      {!text && !detail.eligibility && <p className="text-sm text-slate-600">No structured eligibility object is stored for this programme.</p>}
-      {!text && viewable && <EligibilityView eligibility={detail.eligibility} subjects={subjects} />}
-      {text !== null && (
+      {!state && !detail.eligibility && <p className="text-sm text-slate-600">No structured eligibility object is stored for this programme.</p>}
+      {!state && viewable && <EligibilityView eligibility={detail.eligibility} subjects={subjects} />}
+      {state && (
         <form onSubmit={save} className="space-y-4">
-          <ul className="list-disc space-y-1 rounded-lg border border-blue-200 bg-blue-50 py-2 pl-8 pr-3 text-sm text-blue-900">
-            <li>Subjects are canonical catalogue IDs (for example BAHASA_MELAYU); grades from A+ to E.</li>
-            <li>Keep the <code>revision</code> you started from; the server increments it.</li>
-            <li>“verified” verification and “confirmed” applicability cannot be set here; existing sources and owner interpretations must stay unchanged.</li>
-            <li>Alternatives (any_of) cannot be stored in Firestore as nested lists; use separate pathways instead.</li>
-          </ul>
-          <div>
-            <label htmlFor="eligibility-json" className="block text-sm font-medium text-slate-700">Eligibility object (JSON)</label>
-            <textarea id="eligibility-json" rows={22} value={text} spellCheck={false} disabled={editor.pending}
-              onChange={(event) => {
-                setText(event.target.value);
-                setCheck(null);
-              }}
-              className={`mt-1 font-mono text-xs ${inputClasses}`} />
-          </div>
+          <RulesEditor state={state} onChange={change} original={detail.eligibility} subjects={subjects}
+            intakeTokens={detail.intake_tokens} disabled={editor.pending} />
           <label className="flex items-start gap-2 text-sm text-slate-800">
             <input type="checkbox" checked={acknowledge} disabled={editor.pending} className="mt-0.5 h-4 w-4"
               onChange={(event) => {
@@ -545,22 +588,13 @@ const EligibilitySection = ({ detail, writable, subjects, onSave }) => {
               }} />
             I confirm that a change allowing a positive (provisional) recommendation claim is intended and supported by the cited sources.
           </label>
-          <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={runCheck} disabled={checking || editor.pending} className={secondaryButton}>
-              {checking ? 'Checking…' : 'Check without saving'}
-            </button>
-            {check && (
-              <span role="status" className={`text-sm font-semibold ${check.valid ? 'text-emerald-700' : 'text-red-700'}`}>
-                {check.valid
-                  ? `Valid: ${getRuleStateLabel(check.rule_state_before)} → ${getRuleStateLabel(check.rule_state_after)}, revision ${check.revision_after}`
-                  : 'Not accepted'}
-              </span>
-            )}
-          </div>
-          {check && !check.valid && <ErrorList errors={[...check.errors, ...check.blocked_reasons, ...(check.code === 'NO_CHANGES' ? ['Nothing has changed.'] : []), ...(check.code === 'PROGRAM_CHANGED' ? ['The rules were changed meanwhile: reload the programme.'] : [])]} />}
+          <button type="button" onClick={runCheck} disabled={checking || editor.pending} className={secondaryButton}>
+            {checking ? 'Checking…' : 'Check without saving'}
+          </button>
+          <CheckResult check={check} />
           <ReasonField id="eligibility-reason" value={reason} onChange={setReason} disabled={editor.pending} />
           <ErrorList errors={editor.errors} />
-          <FormButtons pending={editor.pending} onCancel={() => setText(null)} saveLabel="Save rules" />
+          <FormButtons pending={editor.pending} onCancel={() => setState(null)} saveLabel="Save rules" />
         </form>
       )}
     </Section>
@@ -777,20 +811,24 @@ const AdminProgrammeDetail = () => {
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" aria-labelledby="programme-title">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 id="programme-title" className="text-xl font-bold text-slate-900">{program.title}</h2>
-            <p className="break-all font-mono text-xs text-slate-500">{program.program_id}</p>
+            <h2 id="programme-title" className="scroll-mt-20 text-xl font-bold text-slate-900">{program.title}</h2>
             <p className="mt-1 text-sm text-slate-600">
               {program.level}{program.programme_code ? ` · ${program.programme_code}` : ''}{program.institute ? ` · UniKL ${program.institute}` : ''}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <StatusBadge status={program.status} />
-            <RuleStateBadge state={detail.rules.state} />
+            <RuleStateBadge state={detail.rules.state} missing={detail.rules.reason === 'missing'} />
           </div>
         </div>
         <p className="mt-3 text-xs text-slate-500">
           Last changed here: {formatDateTime(detail.updated_at)} (see the change history for details)
         </p>
+        <TechnicalDetails className="mt-3">
+          <p>Programme ID: <span className="font-mono">{program.program_id}</span></p>
+          <p>Record version: <span className="font-mono">{detail.version}</span></p>
+          {detail.rules.revision && <p>Eligibility rules revision: {detail.rules.revision}</p>}
+        </TechnicalDetails>
         {!writable && (
           <p className="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
             <AdminIcon name="lock" className="h-4 w-4" />
