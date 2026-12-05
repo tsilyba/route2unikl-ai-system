@@ -47,7 +47,21 @@ Read first: [CLAUDE.md](../CLAUDE.md) (security rules, approvals, milestone work
 - `POST /api/assessment/recommend` uses `ensure_same_user` and the verified uid, but trusts client-supplied
   interests, grades and score when present (E3/E4).
 
-## 3. Proposed `academicProfile` and `ocrDraft` storage (PROPOSED — NOT IMPLEMENTED)
+## 3. `academicProfile` and `ocrDraft` storage (IMPLEMENTED in Student Batch 1, committed)
+
+Implemented as below with these differences (authoritative contract: PROJECT_STATUS.md section 8 AQ):
+`profileComplete` is `declarationComplete` (the student's declaration; completeness is computed as `readiness` on
+every read, not stored); `issues` are not stored (invalid input is refused with 422 instead); results entries are
+`{subjectId, grade}` (the original text is kept only in the draft entries `{text, grade}`). The legacy fields are
+rewritten on every save, so `user_admin_service.py` needed no change.
+
+UAT corrections (PROJECT_STATUS.md section 8 AQ): `evidenceType` (`actual_spm` | `current_school_grades`, set by the
+server from `users/{uid}.role`, never from the request); `intendedIntake` may be `NOT_YET_LISTED`; responses add
+`readiness.intake` (feasibility, separate from completeness) and `readiness.assessment` (`allowed`, `reason`), which
+`POST /api/assessment/generate-questions` also enforces (409 `ACADEMIC_PROFILE_NOT_READY`). For Batch 2: the
+assessment's provider labels, single-neighbour programme match and JSON/ChromaDB data are documented there.
+
+The original proposal:
 
 Recommended: keep `results/{uid}` as the container, make it **server-written only** (FastAPI + Admin SDK), and
 add two maps. Needs owner approval and the [FIRESTORE_BASELINE.md](FIRESTORE_BASELINE.md) rules-change
@@ -95,8 +109,8 @@ results/{uid}
 
 | Step | Scope |
 |---|---|
-| **M4-4A** Academic profile (backend first) | Storage decision (section 3); `GET`/`PUT /api/me/academic-profile` (or `/me/results`); server validation with the subject catalogue; completeness computed server-side; rules change (browser no longer writes `results`, or `isValidResults` extended); unit and rules tests |
-| **M4-4B** Frontend entry | Reuse `ManualGradeEntry.jsx` / `gradeEntry.js`: canonical subject picker (backend subject list), grade drop-down, duplicate prevention; qualification, exam year and intake selectors; interests kept as canonical categories |
+| **M4-4A** Academic profile (backend first) — **IMPLEMENTED (Student Batch 1, committed)** | Storage decision (section 3); `GET`/`PUT /api/me/academic-profile` (or `/me/results`); server validation with the subject catalogue; completeness computed server-side; rules change (browser no longer writes `results`, or `isValidResults` extended); unit and rules tests |
+| **M4-4B** Frontend entry — **IMPLEMENTED (Student Batch 1, committed)** | Reuse `ManualGradeEntry.jsx` / `gradeEntry.js`: canonical subject picker (backend subject list), grade drop-down, duplicate prevention; qualification, exam year and intake selectors; interests kept as canonical categories |
 | **M4-4C** Recommendation endpoint | `POST /api/me/recommendations` behind a disabled flag; server reads the caller's stored profile and interests; `structured_recommendation.recommend()`; `other_routes` and an admissions-review section; ranking decisions 1–10 (section 7); assessment `not_used` |
 | **M4-4D** Frontend states | `Recommendation.jsx` and `PreparationPlan.jsx` use the endpoint and `/api/programs`; states final, preliminary, unavailable, unranked, conditional, admissions review; remove the JSON imports and fallback; `AllPrograms.jsx` uses `/api/programs` |
 | **M4-4E** Cut-over | `routes/assessment.py` and `rag_orchestrator.py` through the repository; E3/E4 resolved; ChromaDB re-index from Firestore (approved run); legacy recommender retired after owner verification |

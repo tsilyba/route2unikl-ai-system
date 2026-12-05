@@ -1,0 +1,261 @@
+# backend/integration_tests/test_student_profile_disposable_emulator.py
+"""
+Student Batch 1 (M4-4A/B): academic-profile WRITE integration tests against a DISPOSABLE, separately isolated
+Firestore emulator. They exercise what the unit fake cannot prove: real create/update preconditions, DELETE_FIELD,
+server timestamps, the account-access guard reading a real record, and per-student document ownership.
+
+Never run this against the main development emulator (127.0.0.1:8080, demo-route2unikl). The module refuses to run
+unless ALL of these hold (checked before anything is written):
+  * ROUTE2UNIKL_DISPOSABLE_EMULATOR=1 (explicit opt-in; without it every test is skipped);
+  * the backend is in emulator mode for the project demo-route2unikl-disposable (never demo-route2unikl);
+  * FIRESTORE_EMULATOR_HOST is a loopback address on a port other than 8080;
+  * the collections this module touches (results, account_access, users) are empty at the start.
+
+How to run: exactly as integration_tests/test_admin_writes_disposable_emulator.py (Firebase CLI from a directory
+OUTSIDE the repository, `firebase emulators:exec --only firestore --project demo-route2unikl-disposable --config
+<scratch firebase.json>`), with the module name integration_tests.test_student_profile_disposable_emulator.
+Token verification is replaced by the shared fake tokens (no Auth emulator, no account is created); synthetic students
+and results only; no AI provider, image or result slip is involved.
+"""
+import datetime
+import logging
+import os
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+# Importing the integration_tests package installs the emulator-mode guards (also when run directly).
+import integration_tests  # noqa: E402,F401
+from tests import isolation  # noqa: E402
+
+isolation.require_guards(isolation.EMULATOR)
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from core import firebase as core_firebase  # noqa: E402
+from routes import student_academic_profile as routes  # noqa: E402
+from services import academic_profile_service as profiles  # noqa: E402
+from services import recommendation_service as legacy  # noqa: E402
+from tests.test_auth import STUDENT_UID, OTHER_STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
+
+PROJECT = "demo-route2unikl-disposable"
+MAIN_PROJECT = "demo-route2unikl"
+COLLECTIONS = ("results", "account_access", "users")
+URL = "/api/me/academic-profile"
+DISABLED_UID = "disabled-student-uid-321"
+LEGACY_UID = "legacy-student-uid-654"
+SCHOOL_UID = "form45-student-uid-987"
+TOKENS = {"school-student-token": {"uid": SCHOOL_UID, "email": "form45@example.test"},"other-student-token": {"uid": OTHER_STUDENT_UID, "email": "other@example.test"},
+          "disabled-student-token": {"uid": DISABLED_UID, "email": "disabled@example.test"},
+          "legacy-student-token": {"uid": LEGACY_UID, "email": "legacy@example.test"}}
+STUDENT, OTHER, DISABLED, LEGACY, SCHOOL = (bearer("student-token"), bearer("other-student-token"),
+                                            bearer("disabled-student-token"), bearer("legacy-student-token"),
+                                            bearer("school-student-token"))
+STATE = {}
+
+
+def verify(token, **kwargs):
+    return dict(TOKENS[token]) if token in TOKENS else fake_verify_id_token(token, **kwargs)
+
+
+def setUpModule():
+    if os.environ.get("ROUTE2UNIKL_DISPOSABLE_EMULATOR") != "1":
+        raise unittest.SkipTest("disposable emulator not enabled (ROUTE2UNIKL_DISPOSABLE_EMULATOR=1)")
+    host = os.environ.get("FIRESTORE_EMULATOR_HOST", "")
+    problems = []
+    if os.environ.get("ROUTE2UNIKL_FIREBASE_MODE") != "emulator":
+        problems.append("ROUTE2UNIKL_FIREBASE_MODE must be emulator")
+    if os.environ.get("ROUTE2UNIKL_EMULATOR_PROJECT_ID") != PROJECT:
+        problems.append(f"the project must be {PROJECT}")
+    if not core_firebase.is_loopback_host_port(host) or host.rsplit(":", 1)[-1] == "8080":
+        problems.append("FIRESTORE_EMULATOR_HOST must be a loopback address on a port other than 8080")
+    if problems:
+        raise RuntimeError("refusing to run: " + "; ".join(problems))
+    db = core_firebase.initialize_firebase()
+    config = core_firebase.initialized_config()
+    if config is None or config.mode != "emulator" or config.project_id != PROJECT or db.project != PROJECT \
+            or getattr(db, "_emulator_host", None) != host:
+        raise RuntimeError("refusing to run: the Firestore client does not target the disposable project")
+    if db.project == MAIN_PROJECT:
+        raise RuntimeError("refusing to run against the main development project")
+    for name in COLLECTIONS:
+        if any(True for _ in db.collection(name).limit(1).stream()):
+            raise RuntimeError(f"refusing to run: collection {name} is not empty (not a fresh disposable emulator)")
+    # Test seeding only: account-access records (the real guard reads them) and one pre-Batch-1 legacy results record.
+    for uid, state, role in ((STUDENT_UID, "active", "spm_leaver"), (OTHER_STUDENT_UID, "active", "spm_leaver"),
+                             (LEGACY_UID, "active", "spm_leaver"), (DISABLED_UID, "disabled", "spm_leaver"),
+                             (SCHOOL_UID, "active", "form_4_5")):
+        db.collection("account_access").document(uid).create({"state": state, "version": 1})
+        db.collection("users").document(uid).create({"name": "Synthetic Student", "role": role})
+    db.collection("results").document(LEGACY_UID).create({
+        "userId": LEGACY_UID, "email": "legacy@example.test", "status": "verified",
+        "results": [{"subject": "BAHASA MELAYU", "grade": "A"}, {"subject": "SEJARAH", "grade": "B"},
+                    {"subject": "PEND. ISLAM", "grade": "A-"}]})
+    STATE["db"] = db
+
+
+def stored(uid):
+    snapshot = STATE["db"].collection("results").document(uid).get()
+    return snapshot.to_dict() if snapshot.exists else None
+
+
+def payload(**changes):
+    body = {"qualification": "SPM", "exam_year": 2025, "intended_intake": "2027-JUL", "declaration_complete": True,
+            "expected_revision": None,
+            "results": [{"subject_id": "BAHASA_MELAYU", "grade": "A"}, {"subject_id": "BAHASA_INGGERIS", "grade": "B+"},
+                        {"subject_id": "MATEMATIK", "grade": "A-"}, {"subject_id": "SEJARAH", "grade": "B"},
+                        {"subject_id": "FIZIK", "grade": "TH"}]}
+    body.update(changes)
+    return body
+
+
+class StudentProfileDisposableEmulatorTests(unittest.TestCase):
+    """Ordered (unittest runs methods alphabetically): each test leaves the state the next expects."""
+
+    def setUp(self):
+        for target, kwargs in (("core.auth.firebase_auth.verify_id_token", {"side_effect": verify}),
+                               ("core.auth._ensure_firebase_app", {})):
+            patcher = mock.patch(target, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        app = FastAPI()
+        app.include_router(routes.router, prefix="/api/me")
+        app.include_router(routes.simulation_router, prefix="/api/me")
+        self.client = TestClient(app)
+        for name in ("services.academic_profile_service", "auth", "core.student_access"):
+            logging.getLogger(name).setLevel(logging.CRITICAL)
+            self.addCleanup(logging.getLogger(name).setLevel, logging.NOTSET)
+
+    def test_01_first_save_creates_only_the_callers_document(self):
+        response = self.client.put(URL, json=payload(), headers=STUDENT)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual((body["readiness"]["state"], body["profile"]["revision"]), ("ready", 1))
+        doc = stored(STUDENT_UID)
+        profile = doc["academicProfile"]
+        self.assertEqual((profile["revision"], profile["source"], profile["examYear"]), (1, "manual_entry", 2025))
+        self.assertIsInstance(profile["updatedAt"], datetime.datetime)          # real server timestamp
+        self.assertEqual((doc["userId"], doc["email"], doc["status"]), (STUDENT_UID, "student@example.test",
+                                                                        "manual_entry"))
+        self.assertEqual(doc["results"][0], {"subject": "BAHASA MELAYU", "grade": "A"})
+        self.assertIsNone(stored(OTHER_STUDENT_UID))
+        # The legacy recommender still reads the mirrored fields.
+        self.assertEqual(legacy.resolve_results(doc["results"])["MATEMATIK"], "A-")
+
+    def test_02_another_student_sees_and_writes_only_their_own_record(self):
+        before = stored(STUDENT_UID)
+        response = self.client.get(URL, headers=OTHER)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual((response.json()["profile"], response.json()["readiness"]["state"]), (None, "not_started"))
+        forged = payload(user_id=STUDENT_UID)                                   # extra fields are refused outright
+        self.assertEqual(self.client.put(URL, json=forged, headers=OTHER).status_code, 422)
+        response = self.client.put(URL, json=payload(results=[{"subject_id": "MATEMATIK", "grade": "C"}],
+                                                     declaration_complete=False), headers=OTHER)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["readiness"]["state"], "incomplete")
+        self.assertEqual(stored(OTHER_STUDENT_UID)["userId"], OTHER_STUDENT_UID)
+        self.assertEqual(stored(STUDENT_UID), before)
+
+    def test_03_stale_revisions_and_real_preconditions_prevent_lost_updates(self):
+        before = stored(STUDENT_UID)
+        self.assertEqual(self.client.put(URL, json=payload(expected_revision=None), headers=STUDENT).status_code, 409)
+        self.assertEqual(self.client.put(URL, json=payload(expected_revision=7), headers=STUDENT).status_code, 409)
+        self.assertEqual(stored(STUDENT_UID), before)
+        # A write that lands between the read and the commit fails Firestore's last-update-time precondition.
+        ref = STATE["db"].collection("results").document(STUDENT_UID)
+        old_snapshot = ref.get()
+        ok = self.client.put(URL, json=payload(expected_revision=1, intended_intake="2027-OCT"), headers=STUDENT)
+        self.assertEqual(ok.status_code, 200, ok.text)
+        with self.assertRaises(profiles.AcademicProfileError) as ctx:
+            profiles._commit(old_snapshot, ref, {"academicProfile": {"revision": 99}}, STUDENT_UID, "test")
+        self.assertEqual(ctx.exception.code, profiles.PROFILE_CHANGED)
+        self.assertEqual(stored(STUDENT_UID)["academicProfile"]["revision"], 2)
+        # A create that races another create fails with AlreadyExists, reported the same way.
+        missing = STATE["db"].collection("results").document("race-uid").get()
+        STATE["db"].collection("results").document("race-uid").create({"userId": "race-uid"})
+        with self.assertRaises(profiles.AcademicProfileError) as ctx:
+            profiles._commit(missing, STATE["db"].collection("results").document("race-uid"),
+                             {"academicProfile": {"revision": 1}}, "race-uid", "test")
+        self.assertEqual(ctx.exception.code, profiles.PROFILE_CHANGED)
+        self.assertEqual(stored("race-uid"), {"userId": "race-uid"})
+        STATE["db"].collection("results").document("race-uid").delete()      # test cleanup only
+
+    def test_04_invalid_input_writes_nothing(self):
+        before = stored(STUDENT_UID)
+        for body in (payload(expected_revision=2, results=[{"subject_id": "MATEMATIK", "grade": "A"},
+                                                           {"subject_id": "MATEMATIK", "grade": "B"}]),
+                     payload(expected_revision=2, results=[{"subject_id": "NOT_A_SUBJECT", "grade": "A"}]),
+                     payload(expected_revision=2, results=[{"subject_id": "MATEMATIK", "grade": "A++"}]),
+                     payload(expected_revision=2, intended_intake="2030-JAN"),
+                     payload(expected_revision=2, qualification="STPM")):
+            with self.subTest(body=body):
+                self.assertEqual(self.client.put(URL, json=body, headers=STUDENT).status_code, 422)
+        self.assertEqual(stored(STUDENT_UID), before)
+
+    def test_05_the_real_account_access_guard_refuses_a_disabled_account(self):
+        for method, kwargs in (("get", {}), ("put", {"json": payload()}), ("post", {})):
+            path = f"{URL}/ocr-draft/simulate" if method == "post" else URL
+            with self.subTest(method=method):
+                self.assertEqual(getattr(self.client, method)(path, headers=DISABLED, **kwargs).status_code, 403)
+        self.assertIsNone(stored(DISABLED_UID))
+
+    def test_06_legacy_results_are_offered_for_review_and_never_back_filled(self):
+        before = stored(LEGACY_UID)
+        response = self.client.get(URL, headers=LEGACY)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertIsNone(body["profile"])
+        self.assertEqual([e["subject_id"] for e in body["legacy_results"]["entries"]],
+                         ["BAHASA_MELAYU", "SEJARAH", None])
+        self.assertEqual(stored(LEGACY_UID), before)                            # reading changes nothing
+        response = self.client.put(URL, json=payload(), headers=LEGACY)
+        self.assertEqual(response.status_code, 200, response.text)
+        doc = stored(LEGACY_UID)
+        self.assertEqual((doc["academicProfile"]["revision"], doc["status"]), (1, "manual_entry"))
+        self.assertEqual(len(doc["results"]), 5)
+
+    def test_07_ocr_draft_review_confirm_and_discard(self):
+        simulated = self.client.post(f"{URL}/ocr-draft/simulate", headers=STUDENT)
+        self.assertEqual(simulated.status_code, 200, simulated.text)
+        draft = stored(STUDENT_UID)["ocrDraft"]
+        self.assertEqual((draft["status"], draft["origin"]), ("ocr_unconfirmed", "simulated"))
+        self.assertIsInstance(draft["expiresAt"], datetime.datetime)
+        self.assertEqual(stored(STUDENT_UID)["academicProfile"]["revision"], 2)  # the draft never touches the profile
+        confirmed = self.client.post(f"{URL}/ocr-draft/confirm", json=payload(expected_revision=2), headers=STUDENT)
+        self.assertEqual(confirmed.status_code, 200, confirmed.text)
+        doc = stored(STUDENT_UID)
+        self.assertNotIn("ocrDraft", doc)                                       # consumed in the same write
+        self.assertEqual((doc["academicProfile"]["revision"], doc["academicProfile"]["source"]), (3, "ocr_confirmed"))
+        again = self.client.post(f"{URL}/ocr-draft/confirm", json=payload(expected_revision=3), headers=STUDENT)
+        self.assertEqual(again.status_code, 404)
+        self.client.post(f"{URL}/ocr-draft/simulate", headers=OTHER)
+        self.assertEqual(self.client.post(f"{URL}/ocr-draft/discard", headers=OTHER).status_code, 200)
+        self.assertNotIn("ocrDraft", stored(OTHER_STUDENT_UID))
+        self.assertEqual(stored(OTHER_STUDENT_UID)["academicProfile"]["revision"], 1)
+        self.assertEqual(stored(STUDENT_UID)["academicProfile"]["revision"], 3)
+
+    def test_08_school_grades_are_classified_by_the_server_and_intake_feasibility_is_enforced(self):
+        year = profiles._now().year
+        refused = self.client.put(URL, json=payload(exam_year=year + 1, intended_intake=f"{year + 1}-JUL"),
+                                  headers=SCHOOL)
+        self.assertEqual(refused.status_code, 422, refused.text)                 # UAT case: intake in the SPM year
+        self.assertIsNone(stored(SCHOOL_UID))
+        response = self.client.put(URL, json=payload(exam_year=year + 1, intended_intake=profiles.INTAKE_NOT_LISTED),
+                                   headers=SCHOOL)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual((body["readiness"]["intake"]["state"], body["readiness"]["assessment"]["allowed"]),
+                         ("not_listed", True))
+        self.assertEqual(stored(SCHOOL_UID)["academicProfile"]["evidenceType"], "current_school_grades")
+        self.assertEqual(stored(STUDENT_UID)["academicProfile"]["evidenceType"], "actual_spm")
+        self.assertEqual(self.client.post(f"{URL}/ocr-draft/simulate", headers=SCHOOL).status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()

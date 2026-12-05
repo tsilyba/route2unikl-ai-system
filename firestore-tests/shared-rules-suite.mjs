@@ -333,10 +333,23 @@ export const defineRegressionTests = ({ ownerCanDeleteProfile = true } = {}) => 
       await assertFails(updateDoc(ref, { unexpectedField: 'value' }));
     });
 
-    it('rejects invalid results payloads', async () => {
+    it('refuses EVERY browser results write, valid or not: the backend is the only writer (Student Batch 1)', async () => {
       const db = dbAs(STUDENT_A);
       const ref = doc(db, 'results', STUDENT_A.uid);
       const base = manualResultsPayload(STUDENT_A);
+      // Negative controls: these exact payloads were accepted before Student Batch 1.
+      await assertFails(setDoc(ref, base));
+      await assertFails(setDoc(ref, ocrResultsPayload(STUDENT_A)));
+      // Forged academic profile, readiness or OCR draft fields.
+      await assertFails(setDoc(ref, { ...base, academicProfile: { qualification: 'SPM', examYear: 2025,
+        intendedIntake: '2027-JUL', results: [{ subjectId: 'MATEMATIK', grade: 'A+' }], declarationComplete: true,
+        source: 'manual_entry', revision: 1 } }));
+      await assertFails(setDoc(ref, { ...base, ocrDraft: { status: 'ocr_unconfirmed', entries: [] } }));
+      // Partial updates and legacy full-document overwrites of an existing record.
+      const ownB = doc(dbAs(STUDENT_B), 'results', STUDENT_B.uid);
+      await assertFails(updateDoc(ownB, { 'academicProfile.declarationComplete': true }));
+      await assertFails(updateDoc(ownB, { results: sampleGrades() }));
+      await assertFails(setDoc(ownB, manualResultsPayload(STUDENT_B)));
       await assertFails(setDoc(ref, { ...base, status: 'verified' })); // mixed status/method combination
       await assertFails(setDoc(ref, { ...base, verificationMethod: 'AI_OCR_GEMINI' }));
       await assertFails(setDoc(ref, { ...base, email: 'other@example.test' }));
@@ -446,8 +459,8 @@ export const defineRegressionTests = ({ ownerCanDeleteProfile = true } = {}) => 
       await assertSucceeds(getDocs(collection(db, 'programs')));
       // ProfileIngestion.jsx
       await assertSucceeds(updateDoc(userRef, profileIngestionUpdate()));
-      // UploadResults.jsx (SPM leaver, OCR path)
-      await assertSucceeds(setDoc(doc(db, 'results', NEW_STUDENT.uid), ocrResultsPayload(NEW_STUDENT)));
+      // UploadResults.jsx: results are saved through the backend (PUT /api/me/academic-profile), never here
+      await assertFails(setDoc(doc(db, 'results', NEW_STUDENT.uid), ocrResultsPayload(NEW_STUDENT)));
       await assertSucceeds(updateDoc(userRef, { hasUploadedResults: true }));
       // DummyAI.jsx
       await assertSucceeds(getDoc(doc(db, 'results', NEW_STUDENT.uid)));
@@ -463,14 +476,15 @@ export const defineRegressionTests = ({ ownerCanDeleteProfile = true } = {}) => 
     it('Form 4/5 student: registration and manual grade entry', async () => {
       const db = dbAs(NEW_STUDENT);
       await assertSucceeds(setDoc(doc(db, 'users', NEW_STUDENT.uid), registrationPayload(NEW_STUDENT, 'form_4_5')));
-      await assertSucceeds(setDoc(doc(db, 'results', NEW_STUDENT.uid), manualResultsPayload(NEW_STUDENT)));
+      // ManualGradeEntry.jsx saves through the backend; a browser write is refused.
+      await assertFails(setDoc(doc(db, 'results', NEW_STUDENT.uid), manualResultsPayload(NEW_STUDENT)));
       await assertSucceeds(updateDoc(doc(db, 'users', NEW_STUDENT.uid), { hasUploadedResults: true }));
     });
 
-    it('retaking the assessment and re-saving results overwrites own documents', async () => {
+    it('retaking the assessment overwrites own documents; results are re-saved only through the backend', async () => {
       const db = dbAs(STUDENT_B);
       await assertSucceeds(setDoc(doc(db, 'ai_assessments', STUDENT_B.uid), assessmentPayload(STUDENT_B, { isDemoMode: false })));
-      await assertSucceeds(setDoc(doc(db, 'results', STUDENT_B.uid), manualResultsPayload(STUDENT_B)));
+      await assertFails(setDoc(doc(db, 'results', STUDENT_B.uid), manualResultsPayload(STUDENT_B)));
     });
 
     it('revisiting the profile step (currentStep back to 2) is allowed', async () => {
@@ -576,11 +590,11 @@ export const defineRegressionTests = ({ ownerCanDeleteProfile = true } = {}) => 
     const userDocWith = (email) => ({ name: 'Test User', email, role: 'spm_leaver', createdAt: new Date() });
     const resultsWith = (uid, email) => ({ ...manualResultsPayload({ uid, email: 'placeholder' }), email });
 
-    it('a legitimate Email/Password student can register and save results with their own email', async () => {
+    it('a legitimate Email/Password student can register; results go through the backend even with their own email', async () => {
       const db = dbAs(NEW_STUDENT);
       await assertSucceeds(setDoc(doc(db, 'users', NEW_STUDENT.uid), registrationPayload(NEW_STUDENT)));
-      await assertSucceeds(setDoc(doc(db, 'results', NEW_STUDENT.uid), manualResultsPayload(NEW_STUDENT)));
-      await assertSucceeds(setDoc(doc(db, 'results', NEW_STUDENT.uid), ocrResultsPayload(NEW_STUDENT)));
+      await assertFails(setDoc(doc(db, 'results', NEW_STUDENT.uid), manualResultsPayload(NEW_STUDENT)));
+      await assertFails(setDoc(doc(db, 'results', NEW_STUDENT.uid), ocrResultsPayload(NEW_STUDENT)));
     });
 
     it('accounts without an email claim cannot create users or results documents', async () => {
@@ -622,7 +636,7 @@ export const defineRegressionTests = ({ ownerCanDeleteProfile = true } = {}) => 
       await assertFails(updateDoc(refA, { email: null }));
       await assertFails(updateDoc(refA, { email: '' }));
 
-      await assertSucceeds(setDoc(doc(dbAs(STUDENT_B), 'results', STUDENT_B.uid), manualResultsPayload(STUDENT_B)));
+      await assertFails(setDoc(doc(dbAs(STUDENT_B), 'results', STUDENT_B.uid), manualResultsPayload(STUDENT_B)));
       await assertSucceeds(getDoc(doc(dbAs(STUDENT_B), 'results', STUDENT_B.uid)));
     });
   });

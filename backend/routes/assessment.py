@@ -16,6 +16,7 @@ from core.firebase import initialize_firebase
 from core.auth import AuthenticatedUser, ensure_same_user
 # M3B-3: get_current_user plus, in emulator mode, refusal of accounts being deleted or deleted (JL1).
 from core.student_access import require_student_data_access
+from services import academic_profile_service as academic_profiles
 
 logger = logging.getLogger("assessment_route")
 router = APIRouter()
@@ -26,6 +27,9 @@ RECOMMENDATIONS_UNAVAILABLE = "RECOMMENDATIONS_UNAVAILABLE"
 # M4-3B: the student's own users / results / ai_assessments documents could not be read. Answered with 503 and this
 # code; a read failure is never treated as missing results.
 STUDENT_RECORDS_UNAVAILABLE = "STUDENT_RECORDS_UNAVAILABLE"
+# Student Batch 1 UAT: questions are generated only for a complete academic profile with a feasible intake decision
+# (services/academic_profile_service.assessment_gate). Checked before any provider is called; 409 with this code.
+ACADEMIC_PROFILE_NOT_READY = "ACADEMIC_PROFILE_NOT_READY"
 
 # M4-3B: `recommendation_state` of a successful (200) recommendation response.
 STATE_MATCHES_FOUND = "MATCHES_FOUND"                      # 1 to MAX_RECOMMENDATIONS eligible programmes
@@ -78,6 +82,23 @@ class RecommendationRequest(BaseModel):
     assessmentScore: Optional[float] = Field(default=None, description="Score on AI assessment out of 100")
 
 
+def require_ready_academic_profile(uid: str) -> None:
+    """Refuses question generation (before any ChromaDB or provider call) unless the caller's own academic profile
+    allows the assessment. A read failure is 503, never treated as ready."""
+    try:
+        gate = academic_profiles.assessment_gate(uid)
+    except academic_profiles.AcademicProfileError:
+        raise HTTPException(status_code=503, detail={
+            "code": STUDENT_RECORDS_UNAVAILABLE,
+            "message": "Your saved results could not be read right now. Please try again later.",
+        }) from None
+    if not gate.get("allowed"):
+        raise HTTPException(status_code=409, detail={
+            "code": ACADEMIC_PROFILE_NOT_READY, "reason": gate.get("reason"),
+            "message": "Complete and save your academic results, with a suitable intake, before the assessment.",
+        })
+
+
 @router.post("/generate-questions")
 async def generate_questions_endpoint(
     payload: AssessmentRequest,
@@ -92,6 +113,7 @@ async def generate_questions_endpoint(
     4. Returns 10 MCQs covering Cognitive & Strengths dimensions.
     """
     ensure_same_user(user, payload.userId)
+    require_ready_academic_profile(user.uid)
     try:
         interests = payload.interests or []
         result = await generate_rag_assessment(interests)

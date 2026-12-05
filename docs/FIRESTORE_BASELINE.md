@@ -96,6 +96,14 @@ deployed rule still allows the owner's delete (see W1 below; PROJECT_STATUS.md s
   `MANUAL_ENTRY`) or (`verified`, `OFFICIAL_SPM_CERT`, `AI_OCR_GEMINI`).
 - The contents of each entry in `results` are not validated.
 
+> **Pending change, NOT deployed (Student Batch 1, 4 Dec 2026; PROJECT_STATUS.md section 8 AQ).** The repository's
+> `firestore.rules` (and the experimental rules) now allow the owner only `get` on `results/{uid}`; every browser
+> create, update and delete is refused, and the backend (`services/academic_profile_service.py`) is the only writer.
+> Rules tests: production suite 44/44, experimental 104/104 on an isolated emulator. Deploying it requires the frontend
+> from the same change (the old pages write `results` from the browser) and the backend serving `/api/me/academic-profile`
+> in production mode, then the change procedure below with owner approval. Until then the table above describes the
+> deployed rules.
+
 **`ai_assessments/{uid}`**, written by `DummyAI.jsx`:
 
 - Exactly `userId`, `userRole`, `academicSnapshot`, `answers`, `scoresByPathway`, `completedAt`, `isDemoMode`.

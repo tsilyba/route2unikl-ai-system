@@ -114,6 +114,8 @@ class AuthTestBase(unittest.TestCase):
             new_callable=mock.AsyncMock,
             return_value=dict(MOCK_AI_RESULT),
         )
+        # The academic-profile gate (Student Batch 1) is tested in tests/test_academic_profile.py.
+        self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
         self.recs_mock = self.patch(
             "routes.assessment.calculate_program_recommendations",
             return_value=list(MOCK_RECOMMENDATIONS),
@@ -355,6 +357,7 @@ class StaticFallbackPreservedTests(unittest.TestCase):
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")
         self.patch("services.rag_orchestrator.retrieve_program_context", return_value=dict(self.PROGRAM_CONTEXT))
+        self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
         self.provider_mocks = [
             self.patch(f"services.rag_orchestrator.{name}", new_callable=mock.AsyncMock, return_value=None)
             for name in ("call_openai_cloud", "call_gemma_cloud", "call_ollama_cloud")

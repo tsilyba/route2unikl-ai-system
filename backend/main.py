@@ -15,6 +15,8 @@ from routes.admin_programs import (programme_writes_enabled, router as admin_pro
 from routes.admin_programme_drafts import (router as admin_drafts_router,
                                            write_router as admin_drafts_write_router)
 from routes.admin_overview import router as admin_overview_router
+from routes.student_academic_profile import (ocr_simulation_enabled, router as student_profile_router,
+                                              simulation_router as student_ocr_simulation_router)
 from routes.admin_system import (public_router as announcements_public_router, router as admin_system_router,
                                  write_router as admin_system_write_router)
 
@@ -53,6 +55,11 @@ app.include_router(admin_drafts_router, prefix="/api/admin/programme-drafts", ta
 app.include_router(admin_overview_router, prefix="/api/admin", tags=["Admin Overview"])
 app.include_router(admin_system_router, prefix="/api/admin/system", tags=["Admin System"])
 app.include_router(announcements_public_router, prefix="/api/announcements", tags=["Announcements"])
+# Student academic profile (Student Batch 1): the only writer of results/{uid}; identity from the verified token.
+app.include_router(student_profile_router, prefix="/api/me", tags=["Student academic profile"])
+if ocr_simulation_enabled():
+    app.include_router(student_ocr_simulation_router, prefix="/api/me",
+                       tags=["Student academic profile (local emulator only)"])
 if programme_writes_enabled():
     app.include_router(admin_programs_write_router, prefix="/api/admin/programs",
                        tags=["Admin Programmes (local emulator only)"])

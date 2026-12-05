@@ -21,6 +21,7 @@ export const CAPABILITY_NAMES = Object.freeze([
   'loginAccessProbe',
   'studentSelfDeletion',
   'adminAccountActions',
+  'ocrSimulation',
 ]);
 
 // Missing, unknown or invalid environments, and staging (until a staging milestone enables something).
@@ -30,6 +31,7 @@ export const NO_CAPABILITIES = Object.freeze({
   loginAccessProbe: false,
   studentSelfDeletion: false,
   adminAccountActions: false,
+  ocrSimulation: false,
 });
 
 const CAPABILITIES_BY_ENVIRONMENT = Object.freeze({
@@ -41,6 +43,8 @@ const CAPABILITIES_BY_ENVIRONMENT = Object.freeze({
     loginAccessProbe: true,
     studentSelfDeletion: true,
     adminAccountActions: true,
+    // Student Batch 1: a fixed synthetic result-slip reading to exercise the OCR review flow (no provider, no image).
+    ocrSimulation: true,
   }),
   // Staging: nothing yet. In particular, no browser registration, so no account is created there.
   [STAGING_ENVIRONMENT]: NO_CAPABILITIES,
@@ -51,6 +55,7 @@ const CAPABILITIES_BY_ENVIRONMENT = Object.freeze({
     loginAccessProbe: false,
     studentSelfDeletion: false,
     adminAccountActions: false,
+    ocrSimulation: false,
   }),
 });
 

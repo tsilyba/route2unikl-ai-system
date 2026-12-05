@@ -80,7 +80,9 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
         self.ai = mock.AsyncMock(return_value={"questions": [], "source": "stub", "model_used": "none"})
         self.recommend = mock.Mock(return_value=[])
         for target, replacement in (("routes.assessment.generate_rag_assessment", self.ai),
-                                    ("routes.assessment.calculate_program_recommendations", self.recommend)):
+                                    ("routes.assessment.calculate_program_recommendations", self.recommend),
+                                    ("routes.assessment.academic_profiles.assessment_gate",
+                                     mock.Mock(return_value={"allowed": True, "reason": None}))):
             patcher = mock.patch(target, replacement)
             patcher.start()
             self.addCleanup(patcher.stop)

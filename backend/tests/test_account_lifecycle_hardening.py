@@ -571,6 +571,7 @@ class StrictStudentDataAccessTests(ActionTestBase):
         self.emulator = self.patch("core.student_access._emulator_mode", return_value=True)
         self.ai = self.patch("routes.assessment.generate_rag_assessment",
                              new=mock.AsyncMock(return_value={"questions": [], "source": "stub", "model_used": "none"}))
+        self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
         self.recommend = self.patch("routes.assessment.calculate_program_recommendations", return_value=[])
         self.patch("routes.assessment.initialize_firebase")
 

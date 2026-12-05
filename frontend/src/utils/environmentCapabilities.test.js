@@ -28,6 +28,7 @@ const EXPECTED = Object.freeze({
     loginAccessProbe: true,
     studentSelfDeletion: true,
     adminAccountActions: true,
+    ocrSimulation: true,
   },
   staging: {
     backendRegistration: false,
@@ -35,6 +36,7 @@ const EXPECTED = Object.freeze({
     loginAccessProbe: false,
     studentSelfDeletion: false,
     adminAccountActions: false,
+    ocrSimulation: false,
   },
   production: {
     backendRegistration: false,
@@ -42,6 +44,7 @@ const EXPECTED = Object.freeze({
     loginAccessProbe: false,
     studentSelfDeletion: false,
     adminAccountActions: false,
+    ocrSimulation: false,
   },
 });
 
@@ -54,9 +57,9 @@ const INVALID_ENVIRONMENTS = [
 
 // ---------------------------------------------------------------------------------------------
 describe('capabilitiesFor: the capability matrix', () => {
-  test('the capability names are exactly the five agreed ones', () => {
+  test('the capability names are exactly the agreed ones', () => {
     assert.deepEqual([...CAPABILITY_NAMES], ['backendRegistration', 'browserRegistration', 'loginAccessProbe',
-      'studentSelfDeletion', 'adminAccountActions']);
+      'studentSelfDeletion', 'adminAccountActions', 'ocrSimulation']);
   });
 
   test('each environment has exactly the agreed capabilities, as booleans', () => {
@@ -71,7 +74,7 @@ describe('capabilitiesFor: the capability matrix', () => {
   test('staging and production enable no account-lifecycle capability', () => {
     for (const environment of ['staging', 'production']) {
       const capabilities = capabilitiesFor(environment);
-      for (const name of ['backendRegistration', 'loginAccessProbe', 'studentSelfDeletion', 'adminAccountActions']) {
+      for (const name of ['backendRegistration', 'loginAccessProbe', 'studentSelfDeletion', 'adminAccountActions', 'ocrSimulation']) {
         assert.equal(capabilities[name], false, `${environment}.${name}`);
       }
     }

@@ -119,7 +119,7 @@ const existingDocumentOps = (db, owner) => [
   ['get results', () => getDoc(doc(db, 'results', owner.uid))],
   ['get ai_assessments', () => getDoc(doc(db, 'ai_assessments', owner.uid))],
   ['update users', () => updateDoc(doc(db, 'users', owner.uid), { currentStep: 3, updatedAt: new Date() })],
-  ['update results', () => setDoc(doc(db, 'results', owner.uid), manualResultsPayload(owner))],
+  // Student Batch 1: no browser write to results (the backend is the only writer).
   ['update ai_assessments', () => setDoc(doc(db, 'ai_assessments', owner.uid), assessmentPayload(owner))],
 ];
 
@@ -130,7 +130,6 @@ const ownerDeleteOps = (db, owner) => ['users', 'results', 'ai_assessments'].map
 // Every create the rules permit (NEW_STUDENT owns no documents yet).
 const createOps = (db, owner) => [
   ['create users', () => setDoc(doc(db, 'users', owner.uid), registrationPayload(owner))],
-  ['create results', () => setDoc(doc(db, 'results', owner.uid), manualResultsPayload(owner))],
   ['create ai_assessments', () => setDoc(doc(db, 'ai_assessments', owner.uid), assessmentPayload(owner))],
 ];
 
@@ -145,7 +144,7 @@ describe('0. Rules inventory: every allow on a private collection is guarded (M3
     ['/users/{uid}', 'update', 'isActiveOwner(uid) && isValidUserUpdate()'],
     // M3C: no '/users/{uid}' delete. Deletion is the protected backend workflow only.
     ['/results/{uid}', 'get', 'isActiveOwner(uid)'],
-    ['/results/{uid}', 'create,update', 'isActiveOwner(uid) && isValidResults(uid)'],
+    // Student Batch 1: no browser create/update of results (FastAPI writes with the Admin SDK).
     ['/ai_assessments/{uid}', 'get', 'isActiveOwner(uid)'],
     ['/ai_assessments/{uid}', 'create,update', 'isActiveOwner(uid) && isValidAssessment(uid)'],
     ['/account_access/{uid}', 'read,write', 'false'],
@@ -168,7 +167,7 @@ describe('0. Rules inventory: every allow on a private collection is guarded (M3
     assert.equal((code.match(/\ballow\b/g) ?? []).length, allows.length, 'every allow statement is on one line and was parsed');
     assert.deepEqual(allows, EXPECTED_ALLOWS);
     const privateAllows = allows.filter(([path]) => PRIVATE_PATHS.includes(path));
-    assert.equal(privateAllows.length, 7);
+    assert.equal(privateAllows.length, 6);
     for (const [path, methods, condition] of privateAllows) {
       assert.match(condition, /^isActiveOwner\(uid\)( && |$)/, `${path} ${methods}`);
       assert.doesNotMatch(methods, /delete|write/, `${path}: no browser delete of student documents (M3C)`);
@@ -264,7 +263,8 @@ describe('14. Re-enabled accounts: the session must start after sessionsValidAft
   const session = (authTime) => ({ auth_time: authTime });
   const readAndWrite = (db) => [
     ['get users', () => getDoc(doc(db, 'users', STUDENT_B.uid))],
-    ['update results', () => setDoc(doc(db, 'results', STUDENT_B.uid), manualResultsPayload(STUDENT_B))],
+    // Student Batch 1: results are backend-written, so an ai_assessments write is the browser write under test.
+    ['update ai_assessments', () => setDoc(doc(db, 'ai_assessments', STUDENT_B.uid), assessmentPayload(STUDENT_B))],
   ];
 
   // [threshold label, threshold, auth_time, allowed, reason]

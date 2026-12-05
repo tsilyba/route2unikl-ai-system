@@ -6,10 +6,14 @@ import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
 import ApiAuthErrorPanel from '../../components/ApiAuthErrorPanel';
 import { authFetch, ApiAuthError } from '../../utils/apiClient';
+import { fetchAcademicProfile } from '../../utils/academicProfileApi';
+import { continueBlocker } from '../../utils/academicProfile';
 
 const DummyAIAssessment = () => {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
+  // Student Batch 1 UAT: the academic profile must allow the assessment before any question is requested.
+  const [profileBlock, setProfileBlock] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [selectedAnswers, setSelectedAnswers] = useState({});
@@ -59,6 +63,25 @@ const DummyAIAssessment = () => {
       // Store them in state so we can attach them to the final save
       setUserData({ role, grades, interests });
 
+      // Student Batch 1 UAT: check the server's assessment gate first, so no question generation (and no AI provider
+      // call) starts for an incomplete profile or an infeasible intake. The backend route enforces the same gate.
+      try {
+        const academic = await fetchAcademicProfile();
+        if (!academic.readiness?.assessment?.allowed) {
+          setProfileBlock(continueBlocker({ assessment: academic.readiness?.assessment }));
+          setLoading(false);
+          return;
+        }
+      } catch (gateErr) {
+        if (gateErr instanceof ApiAuthError) {
+          setAuthError(gateErr);
+        } else {
+          setProfileBlock('Your saved results could not be checked right now. Please try again later.');
+        }
+        setLoading(false);
+        return;
+      }
+
       // 2. Request 10 MCQ from FastAPI RAG Orchestrator (ChromaDB + cloud LLM providers)
       //    Authenticated with the user's Firebase ID token (Authorization: Bearer).
       try {
@@ -70,6 +93,12 @@ const DummyAIAssessment = () => {
           })
         });
 
+        if (response.status === 409) {
+          // ACADEMIC_PROFILE_NOT_READY: never replaced by fallback questions.
+          setProfileBlock('Complete and save your academic results, with a suitable intake, before the assessment.');
+          setLoading(false);
+          return;
+        }
         if (!response.ok) {
           console.warn(`AI assessment API returned HTTP ${response.status}; using dynamic fallback questions.`);
         } else {
@@ -237,6 +266,22 @@ const DummyAIAssessment = () => {
 
   if (authError) {
     return <ApiAuthErrorPanel error={authError} />;
+  }
+
+  if (profileBlock) {
+    const resultsPath = userData.role === 'form_4_5' ? '/manual-grade-entry' : '/upload-results';
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+        <div role="alert" className="p-8 bg-white rounded-xl shadow-lg w-full max-w-md border border-gray-100 text-center">
+          <h2 className="text-2xl font-bold mb-3 text-blue-600">Your results are not ready yet</h2>
+          <p className="text-gray-600 text-sm mb-6">{profileBlock}</p>
+          <button type="button" onClick={() => navigate(resultsPath)}
+            className="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition duration-300 cursor-pointer">
+            Back to my results
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (loading) {

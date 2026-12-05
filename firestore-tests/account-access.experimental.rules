@@ -182,35 +182,15 @@ service cloud.firestore {
     }
 
     // ----------------------------------------------------- results/{uid}
-    // Written (full overwrite) by ManualGradeEntry.jsx and UploadResults.jsx.
-    // Read by DummyAI.jsx and Recommendation.jsx.
-
-    function isValidResults(uid) {
-      let data = request.resource.data;
-      let fields = ['userId', 'email', 'results', 'updatedAt', 'status',
-                    'recordType', 'verificationMethod'];
-      return data.keys().hasAll(fields)
-          && data.keys().hasOnly(fields)
-          && data.userId == uid
-          && isOwnTokenEmail(data.email)
-          && data.results is list
-          && data.results.size() >= 1
-          && data.results.size() <= 20
-          && data.updatedAt is timestamp
-          && (
-            (data.status == 'manual_entry'
-              && data.recordType == 'PREDICTED_GRADES'
-              && data.verificationMethod == 'MANUAL_ENTRY')
-            || (data.status == 'verified'
-              && data.recordType == 'OFFICIAL_SPM_CERT'
-              && data.verificationMethod == 'AI_OCR_GEMINI')
-          );
-    }
+    // Since Student Batch 1 (M4-4A) the backend is the ONLY writer: PUT /api/me/academic-profile (Admin SDK) stores
+    // the server-validated academicProfile, the OCR draft and the legacy fields (userId, email, results, status, ...)
+    // that DummyAI.jsx, Recommendation.jsx and the backend still read. Browser writes are denied, so a student can
+    // neither forge academic fields nor overwrite the document with a legacy full-document write.
+    // Read by the owner only.
 
     match /results/{uid} {
       allow get: if isActiveOwner(uid);
-      allow create, update: if isActiveOwner(uid) && isValidResults(uid);
-      // delete / list: not allowed.
+      // create / update / delete / list: not allowed (FastAPI writes with the Admin SDK).
     }
 
     // ---------------------------------------------- ai_assessments/{uid}
