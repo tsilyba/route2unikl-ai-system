@@ -18,6 +18,7 @@ from routes.admin_overview import router as admin_overview_router
 from routes.student_academic_profile import (ocr_simulation_enabled, router as student_profile_router,
                                               simulation_router as student_ocr_simulation_router)
 from routes.student_ocr import router as student_ocr_router
+from routes.student_recommendations import router as student_recommendations_router
 from routes.admin_system import (public_router as announcements_public_router, router as admin_system_router,
                                  write_router as admin_system_write_router)
 
@@ -34,7 +35,7 @@ app.add_middleware(
     allow_headers=["*"], # Allows all headers
 )
 
-# Mount AI Assessment RAG Router
+# AI assessment (server-owned sessions) and the legacy recommendation endpoint
 app.include_router(assessment_router, prefix="/api/assessment", tags=["AI Assessment"])
 
 # Mount read-only authentication / admin-authorization check endpoints
@@ -62,6 +63,9 @@ app.include_router(student_profile_router, prefix="/api/me", tags=["Student acad
 # students by policy (none is today) and current consent is recorded. The local developer demonstration (emulator
 # only, listed developer uids, approved fictional slips only) is gated separately in services/ocr_service.py.
 app.include_router(student_ocr_router, prefix="/api/me/ocr", tags=["Student result-slip reading"])
+# Structured recommendations (Student Batch 2, M4-4C): answers 404 unless ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS is
+# exactly "enabled" AND the backend runs in Firebase emulator mode (checked per request).
+app.include_router(student_recommendations_router, prefix="/api/me", tags=["Student structured recommendations"])
 if ocr_simulation_enabled():
     app.include_router(student_ocr_simulation_router, prefix="/api/me",
                        tags=["Student academic profile (local emulator only)"])

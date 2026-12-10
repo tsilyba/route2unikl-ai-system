@@ -138,7 +138,7 @@ ACTIONS = (DISABLE, ENABLE, DELETE)
 
 # The student-owned documents a deletion removes: {collection}/{uid}. No other student data store exists
 # (no Firebase Storage, Realtime Database, backend files or ChromaDB student data; see PROJECT_STATUS.md).
-STUDENT_DATA_COLLECTIONS = ("users", "results", "ai_assessments", "ocr_consents")
+STUDENT_DATA_COLLECTIONS = ("users", "results", "ai_assessments", "ocr_consents", "assessment_sessions")
 
 # Account states shown to administrators
 STATE_ACTIVE = "active"

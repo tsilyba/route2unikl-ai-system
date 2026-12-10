@@ -141,13 +141,29 @@ results/{uid}
     reading can be wrong and must be checked. v2 consents are outdated.
   - Gemini stays limited to the local fictional-slip demonstration; real students and cloud deployments stay blocked.
 
+  Student Batch 2 (10 Dec 2026, accepted after owner browser UAT and committed, not pushed; PROJECT_STATUS.md section 8 AS):
+  - Assessment: `POST /api/assessment/start` / `submit`, `GET /api/assessment/current`; server-owned
+    `assessment_sessions/{uid}`, server scoring, no answer keys in the browser, one submission; one configured provider
+    (`ROUTE2UNIKL_ASSESSMENT_PROVIDER` + `ROUTE2UNIKL_ASSESSMENT_MODEL`, none by default), no fallback; Gemini not
+    permitted; `synthetic_demo` for the emulator. `/generate-questions` and `rag_orchestrator.py` were removed.
+  - `GET /api/me/recommendations` (contract v3) behind `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled`, emulator only.
+    Batch 3 (M4-4D/E) switches `Recommendation.jsx` / `PreparationPlan.jsx` to it and retires `/recommend`.
+  - UAT corrections (section 8 AS.1): autosave/resume through `PUT /api/assessment/progress` (revision-checked; a stale
+    tab never overwrites newer progress); result page shows per-area percentages only; only programmes in the selected
+    interests are ranked, other eligible ones are in `explore_other_programmes`; assessment comparability is judged
+    within that group; demonstration evidence is flagged; `ranking.status` may be `all_tied`.
+  - Owner UAT (section 8 AS.2): assessment flow, autosave recovery, results page and the Sejarah TH synthetic student
+    (200, ready, final, no_candidates, 0 positive, 31 excluded, 3 requirements not established) passed. Backend
+    1129/1129, frontend 317/317, build PASS, disposable emulator 100/100; the migrated-catalogue module refuses the
+    disposable project by design; 17 pre-existing legacy lint problems remain.
+
 ## 5. Remaining tasks (PROPOSED order; each step separately approved)
 
 | Step | Scope |
 |---|---|
 | **M4-4A** Academic profile (backend first) — **IMPLEMENTED (Student Batch 1, committed)** | Storage decision (section 3); `GET`/`PUT /api/me/academic-profile` (or `/me/results`); server validation with the subject catalogue; completeness computed server-side; rules change (browser no longer writes `results`, or `isValidResults` extended); unit and rules tests |
 | **M4-4B** Frontend entry — **IMPLEMENTED (Student Batch 1, committed)** | Reuse `ManualGradeEntry.jsx` / `gradeEntry.js`: canonical subject picker (backend subject list), grade drop-down, duplicate prevention; qualification, exam year and intake selectors; interests kept as canonical categories |
-| **M4-4C** Recommendation endpoint | `POST /api/me/recommendations` behind a disabled flag; server reads the caller's stored profile and interests; `structured_recommendation.recommend()`; `other_routes` and an admissions-review section; ranking decisions 1–10 (section 7); assessment `not_used` |
+| **M4-4C** Recommendation endpoint — **DONE (Student Batch 2, accepted and committed; disabled by default)** | `GET /api/me/recommendations` behind a disabled flag; server reads the caller's stored profile, interests and server-scored assessment; `structured_recommendation.recommend()`; ranking limited to the selected interests (others in `explore_other_programmes`); `other_routes` and an admissions-review section; ranking decisions 1–10 (section 7); field-specific assessment within the interest-matched group. Assessment autosave/resume (`PUT /api/assessment/progress`) and the approved result design (PROJECT_STATUS 8 AS.1) |
 | **M4-4D** Frontend states | `Recommendation.jsx` and `PreparationPlan.jsx` use the endpoint and `/api/programs`; states final, preliminary, unavailable, unranked, conditional, admissions review; remove the JSON imports and fallback; `AllPrograms.jsx` uses `/api/programs` |
 | **M4-4E** Cut-over | `routes/assessment.py` and `rag_orchestrator.py` through the repository; E3/E4 resolved; ChromaDB re-index from Firestore (approved run); legacy recommender retired after owner verification |
 

@@ -50,11 +50,14 @@ from google.cloud.firestore import SERVER_TIMESTAMP  # noqa: E402
 from core import firebase as core_firebase  # noqa: E402
 from services import academic_profile_service as profiles  # noqa: E402
 from services import account_action_service as actions  # noqa: E402
+from services import assessment_providers  # noqa: E402
+
+SYNTHETIC_CONFIGURATION = assessment_providers.Configuration("synthetic_demo", "synthetic-question-bank-v1", True, None)
 
 USERS = "/api/admin/users"
 SELF_DELETE = "/api/account/delete"
 INCOMPLETE = "/api/admin/account-operations/incomplete-deletions"
-STUDENT_DATA = ("users", "results", "ai_assessments", "ocr_consents")
+STUDENT_DATA = ("users", "results", "ai_assessments", "ocr_consents", "assessment_sessions")
 OWNER = {"Authorization": "Bearer owner"}  # the Firestore emulator's administrative credential (emulator only)
 # A complete SPM profile (Student Batch 1): question generation is gated on a ready academic profile with a feasible
 # intake (routes/assessment.require_ready_academic_profile). Fixtures save it through the real service, never by
@@ -87,9 +90,13 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
 
     def setUp(self):
         self.db = core_firebase.initialize_firebase()
-        self.ai = mock.AsyncMock(return_value={"questions": [], "source": "stub", "model_used": "none"})
+        # Student Batch 2: the REAL assessment service with the emulator-only synthetic question bank (no AI provider);
+        # self.ai counts question generations.
+        self.ai = mock.Mock(wraps=assessment_providers.synthetic_questions)
         self.recommend = mock.Mock(return_value=[])
-        for target, replacement in (("routes.assessment.generate_rag_assessment", self.ai),
+        for target, replacement in (("services.assessment_providers.synthetic_questions", self.ai),
+                                    ("services.assessment_service.provider_configuration",
+                                     mock.Mock(return_value=SYNTHETIC_CONFIGURATION)),
                                     ("routes.assessment.calculate_program_recommendations", self.recommend)):
             patcher = mock.patch(target, replacement)
             patcher.start()
@@ -109,6 +116,8 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
             self.db.collection("ocr_consents").document(student.uid).set(      # Student Batch 1B consent record
                 {"version": "ocr-consent-test", "purpose": "spm_result_slip_reading", "provider": "gemini",
                  "decision": "declined", "recordedAt": SERVER_TIMESTAMP})
+            self.db.collection("assessment_sessions").document(student.uid).set(   # Student Batch 2 session
+                {"uid": student.uid, "sessionId": "test-session-0000000000", "status": "submitted"})
         return student
 
     def session(self, student):
@@ -120,10 +129,10 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
         return getattr(self.client, method)(f"{USERS}/{uid}/{action}", headers=bearer(self.admin_token),
                                             **({"json": body} if body is not None else {}))
 
-    def assessment(self, token, path="generate-questions"):
-        return self.client.post(f"/api/assessment/{path}", headers=bearer(token),
-                                json={"interests": ["engineering"], "grades": [{"subject": "Mathematics", "grade": "A"}],
-                                      "assessmentScore": 50})
+    def assessment(self, token, path="start"):
+        body = {} if path == "start" else {"interests": ["engineering"],
+                                           "grades": [{"subject": "Mathematics", "grade": "A"}], "assessmentScore": 50}
+        return self.client.post(f"/api/assessment/{path}", headers=bearer(token), json=body)
 
     def self_delete(self, token, confirm_uid):
         return self.client.post(SELF_DELETE, headers=bearer(token), json={"confirm_uid": confirm_uid})
@@ -165,7 +174,7 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
     def test_01_only_an_active_record_reaches_the_student_data_endpoints(self):
         student = self.registered_student()
         token, _ = self.session(student)
-        for path in ("generate-questions", "recommend"):
+        for path in ("start", "recommend"):
             self.assertEqual(self.assessment(token, path).status_code, 200, path)
 
         # The academic readiness gate still applies to an active account: no saved profile, no questions.
@@ -191,10 +200,10 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
             self.assertEqual(self.admin_call("post", partial.uid, "disable").status_code, 503)
         self.assertFalse(firebase_auth.get_user(partial.uid).disabled)
         self.assertEqual(self.record(partial.uid)["state"], "disabled")
-        for path in ("generate-questions", "recommend"):
+        for path in ("start", "recommend"):
             self.assertEqual(self.code(self.assessment(partial_token, path)), (403, "ACCOUNT_ACCESS_DENIED"), path)
         self.assertEqual(self.browser(partial_token, "GET", "users", partial.uid), 403, "guard agrees")
-        self.assertEqual((self.ai.await_count, self.recommend.call_count), (1, 1), "only the active student reached them")
+        self.assertEqual((self.ai.call_count, self.recommend.call_count), (1, 1), "only the active student reached them")
 
     def test_02_old_sessions_stay_blocked_after_enable_including_a_refreshed_one(self):
         student = self.registered_student()

@@ -1,275 +1,185 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { db, auth } from '../../firebase';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
 import ApiAuthErrorPanel from '../../components/ApiAuthErrorPanel';
-import { authFetch, ApiAuthError } from '../../utils/apiClient';
+import { ApiAuthError } from '../../utils/apiClient';
 import { fetchAcademicProfile } from '../../utils/academicProfileApi';
 import { continueBlocker } from '../../utils/academicProfile';
+import { fetchCurrentAssessment, saveAssessmentProgress, startAssessment, submitAssessment } from '../../utils/assessmentApi';
+import {
+  RESULT_CAVEAT, RESULT_USE, SAVE_MESSAGES, answersFromProgress, canStart, describeAssessmentError, isAnswered,
+  performanceAreas, progressPayload, resumeIndex, sourceLabel, submissionPayload,
+} from '../../utils/assessment';
 
-const DummyAIAssessment = () => {
+// Student Batch 2: the assessment is started explicitly by the student and owned by the server. Questions arrive
+// without answer keys; the server scores the submitted option indices once. Nothing is generated on page load, and a
+// provider failure is shown as a failure (never replaced by fallback questions). Selections are autosaved to the
+// server session (revision-checked, so a stale tab never overwrites newer progress) and restored after a refresh.
+const AIAssessment = () => {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
-  // Student Batch 1 UAT: the academic profile must allow the assessment before any question is requested.
   const [profileBlock, setProfileBlock] = useState(null);
-  const [questions, setQuestions] = useState([]);
+  const [role, setRole] = useState('');
+  const [view, setView] = useState(null);
+  const [answers, setAnswers] = useState({});
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [selectedAnswers, setSelectedAnswers] = useState({});
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  
-  // Storage for the final database save
-  const [userData, setUserData] = useState({ role: '', grades: [], interests: [] });
-  
-  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [saveState, setSaveState] = useState(null);       // null | 'saving' | 'saved' | 'error' | 'stale'
+  const latestAnswers = useRef({});
+  const revision = useRef(0);
+  const saveInFlight = useRef(false);
+  const savePending = useRef(false);
+
+  // Shows a server view; an in-progress session restores its saved selections and resumes at the first unanswered.
+  const showView = (next) => {
+    setView(next);
+    const session = next?.session;
+    if (next?.state === 'in_progress' && session?.questions?.length) {
+      const restored = answersFromProgress(session.questions, session.progress);
+      latestAnswers.current = restored;
+      revision.current = session.progress?.revision ?? 0;
+      setAnswers(restored);
+      setCurrentIdx(resumeIndex(session.questions, restored));
+      setSaveState(null);
+    }
+  };
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    let cancelled = false;
+    const load = async (user) => {
+      try {
+        const userSnap = await getDoc(doc(db, 'users', user.uid));
+        if (!cancelled) setRole(userSnap.exists() ? userSnap.data().role || '' : '');
+        const academic = await fetchAcademicProfile();
+        if (!academic.readiness?.assessment?.allowed) {
+          if (!cancelled) setProfileBlock(continueBlocker({ assessment: academic.readiness?.assessment }));
+          return;
+        }
+        const current = await fetchCurrentAssessment();
+        if (!cancelled) showView(current);
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiAuthError) setAuthError(err);
+        else setError(describeAssessmentError(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
       if (!user) {
         navigate('/login');
         return;
       }
-      await fetchProfileAndBuildMockQuiz(user.uid);
+      load(user);
     });
-
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, [navigate]);
 
-  const fetchProfileAndBuildMockQuiz = async (uid) => {
-    try {
-      // 1. Fetch data from BOTH unified collections
-      const userDocRef = doc(db, "users", uid);
-      const resultsDocRef = doc(db, "results", uid); // Pointing to your new unified collection!
+  // Warn before leaving while answers are not yet saved.
+  useEffect(() => {
+    if (saveState !== 'saving' && saveState !== 'error') return undefined;
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [saveState]);
 
-      const [userSnap, resultsSnap] = await Promise.all([
-        getDoc(userDocRef),
-        getDoc(resultsDocRef)
-      ]);
-
-      if (!userSnap.exists() || !resultsSnap.exists()) {
-        alert("Missing profile data. Please complete the previous steps.");
-        navigate('/dashboard');
-        return;
-      }
-
-      const uData = userSnap.data();
-      const rData = resultsSnap.data();
-
-      const interests = uData.chosenInterests || ["General Studies"];
-      const grades = rData.results || [];
-      const role = uData.role || "unknown";
-
-      // Store them in state so we can attach them to the final save
-      setUserData({ role, grades, interests });
-
-      // Student Batch 1 UAT: check the server's assessment gate first, so no question generation (and no AI provider
-      // call) starts for an incomplete profile or an infeasible intake. The backend route enforces the same gate.
-      try {
-        const academic = await fetchAcademicProfile();
-        if (!academic.readiness?.assessment?.allowed) {
-          setProfileBlock(continueBlocker({ assessment: academic.readiness?.assessment }));
-          setLoading(false);
-          return;
-        }
-      } catch (gateErr) {
-        if (gateErr instanceof ApiAuthError) {
-          setAuthError(gateErr);
-        } else {
-          setProfileBlock('Your saved results could not be checked right now. Please try again later.');
-        }
-        setLoading(false);
-        return;
-      }
-
-      // 2. Request 10 MCQ from FastAPI RAG Orchestrator (ChromaDB + cloud LLM providers)
-      //    Authenticated with the user's Firebase ID token (Authorization: Bearer).
-      try {
-        const response = await authFetch("/api/assessment/generate-questions", {
-          method: "POST",
-          body: JSON.stringify({
-            userId: uid,
-            interests: interests
-          })
-        });
-
-        if (response.status === 409) {
-          // ACADEMIC_PROFILE_NOT_READY: never replaced by fallback questions.
-          setProfileBlock('Complete and save your academic results, with a suitable intake, before the assessment.');
-          setLoading(false);
-          return;
-        }
-        if (!response.ok) {
-          console.warn(`AI assessment API returned HTTP ${response.status}; using dynamic fallback questions.`);
-        } else {
-          const data = await response.json();
-          console.log(
-            `🤖 [AI Assessment] Model Used: ${data.model_used || 'N/A'} | Source: ${data.source} | Matched Programme: ${data.matched_program?.title}`
-          );
-          if (data.questions && data.questions.length > 0) {
-            setQuestions(data.questions);
-            setLoading(false);
-            return;
-          }
-        }
-      } catch (backendErr) {
-        // Authentication/authorization failures must be shown, never masked by fallback questions.
-        if (backendErr instanceof ApiAuthError) {
-          console.error(`AI assessment request rejected (HTTP ${backendErr.status}): ${backendErr.message}`);
-          setAuthError(backendErr);
-          setLoading(false);
-          return;
-        }
-        console.warn("FastAPI backend not running at :8000, using dynamic fallback:", backendErr);
-      }
-
-      // Fallback generator if backend is offline
-      buildDynamicMockQuestions(interests, grades);
-
-    } catch (error) {
-      console.error("Error setting up demo assessment:", error);
-      setLoading(false);
-    }
-  };
-
-  const buildDynamicMockQuestions = (interests, grades) => {
-    // Grab their top interest and top subject to make it feel personalized
-    const primaryInterest = interests.length > 0 ? interests[0] : "your chosen field";
-    const topSubject = grades.length > 0 ? grades[0].subject : "your core subjects";
-
-    // 5 General, non-complex questions that inject the user's actual data
-    const generatedQuestions = [
-      {
-        category: primaryInterest,
-        question: `As someone interested in ${primaryInterest}, how would you prioritize tasks if you were assigned a major group project?`,
-        options: [
-          "Do all the work myself to ensure quality.",
-          "Divide tasks based on team members' strengths.",
-          "Wait for the leader to tell me what to do.",
-          "Pick the easiest task first."
-        ],
-        correctIndex: 1
-      },
-      {
-        category: primaryInterest,
-        question: `In the field of ${primaryInterest}, technology changes rapidly. How do you adapt to learning a new system?`,
-        options: [
-          "Read the official documentation and practice.",
-          "Stick to the old system as long as possible.",
-          "Ask someone else to do it for me.",
-          "Ignore it until it becomes mandatory."
-        ],
-        correctIndex: 0
-      },
-      {
-        category: "General Logic",
-        question: `Applying that logical thinking, what is the best way to troubleshoot a recurring error?`,
-        options: [
-          "Restart the process repeatedly.",
-          "Identify the pattern of when the error occurs.",
-          "Delete the project and start over.",
-          "Assume it is a hardware issue."
-        ],
-        correctIndex: 1
-      },
-      {
-        category: "Professionalism",
-        question: "You have a strict deadline tomorrow, but you discover a minor flaw in your work. What do you do?",
-        options: [
-          "Submit it and hope no one notices.",
-          "Fix it immediately, even if it takes extra time.",
-          "Blame the flaw on a team member.",
-          "Ask for a one-week extension."
-        ],
-        correctIndex: 1
-      },
-      {
-        category: "Problem Solving",
-        question: "When faced with a complex scenario that you don't immediately understand, what is your first step?",
-        options: [
-          "Give up and choose a different path.",
-          "Break the complex problem down into smaller, manageable pieces.",
-          "Guess the answer to save time.",
-          "Search for the exact answer online without understanding it."
-        ],
-        correctIndex: 1
-      }
-    ];
-
-    setQuestions(generatedQuestions);
-    setLoading(false);
-  };
-
-  const handleOptionSelect = (optionIdx) => {
-    setSelectedAnswers({
-      ...selectedAnswers,
-      [currentIdx]: optionIdx
-    });
-  };
-
-  const handleNext = async () => {
-    if (selectedAnswers[currentIdx] === undefined) {
-      alert("Please select an option before moving forward.");
+  // Saves the latest selections; one request at a time, then the newest selections if they changed meanwhile.
+  const persist = async () => {
+    if (saveInFlight.current) {
+      savePending.current = true;
       return;
     }
-
-    if (currentIdx < questions.length - 1) {
-      setCurrentIdx(currentIdx + 1);
-    } else {
-      await saveAssessmentAndProceed();
-    }
-  };
-
-  const saveAssessmentAndProceed = async () => {
-    setIsSubmitting(true);
+    const session = view?.session;
+    if (!session?.session_id) return;
+    saveInFlight.current = true;
+    setSaveState('saving');
     try {
-      const user = auth.currentUser;
-      if (user) {
-        const assessmentDocRef = doc(db, "ai_assessments", user.uid);
-        
-        const detailedAnswers = questions.map((q, idx) => ({
-          category: q.category,
-          question: q.question,
-          selectedOption: q.options[selectedAnswers[idx]],
-          isCorrect: selectedAnswers[idx] === q.correctIndex
-        }));
-
-        const performanceBreakdown = {};
-        detailedAnswers.forEach(ans => {
-          performanceBreakdown[ans.category] = ans.isCorrect ? 1 : 0;
-        });
-
-        // 3. Save EVERYTHING back to the database
-        await setDoc(assessmentDocRef, {
-          userId: user.uid,
-          userRole: userData.role,           // Saving the role
-          academicSnapshot: userData.grades, // Saving the grades payload
-          answers: detailedAnswers,
-          scoresByPathway: performanceBreakdown,
-          completedAt: new Date(),
-          isDemoMode: true                   // Flag for your presentation
-        });
-
-        const userProfileRef = doc(db, "users", user.uid);
-        await updateDoc(userProfileRef, { currentStep: 3 });
-
-        alert("Demo Assessment complete! Processing metrics... 🎉");
-        navigate('/recommendation');
+      do {
+        savePending.current = false;
+        const saved = await saveAssessmentProgress(progressPayload(session, latestAnswers.current, revision.current));
+        revision.current = saved.progress.revision;
+      } while (savePending.current);
+      setSaveState('saved');
+    } catch (err) {
+      savePending.current = false;
+      if (err instanceof ApiAuthError) {
+        setAuthError(err);
+      } else if (err?.code === 'ASSESSMENT_PROGRESS_STALE' && err.detail?.progress) {
+        const newer = answersFromProgress(session.questions, err.detail.progress);   // another tab saved first
+        latestAnswers.current = newer;
+        revision.current = err.detail.progress.revision;
+        setAnswers(newer);
+        setSaveState('stale');
+      } else if (err?.code === 'ASSESSMENT_ALREADY_SUBMITTED' || err?.code === 'ASSESSMENT_SESSION_EXPIRED') {
+        setSaveState(null);
+        setError(describeAssessmentError(err));
+        try {
+          showView(await fetchCurrentAssessment());
+        } catch {
+          // the error above is already shown
+        }
+      } else {
+        setSaveState('error');                // the selections stay on this page; Retry or Submit sends them
       }
-    } catch (error) {
-      console.error("Error saving assessment answers:", error);
-      alert("Failed to save. Check your console.");
     } finally {
-      setIsSubmitting(false);
+      saveInFlight.current = false;
     }
   };
 
-  if (authError) {
-    return <ApiAuthErrorPanel error={authError} />;
-  }
+  const select = (index, option) => {
+    const next = { ...latestAnswers.current, [index]: option };
+    latestAnswers.current = next;
+    setAnswers(next);
+    persist();
+  };
+
+  const run = async (action) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      if (err instanceof ApiAuthError) setAuthError(err);
+      else setError(describeAssessmentError(err));
+      if (err?.code === 'ASSESSMENT_PROGRESS_STALE' && err.detail?.progress && view?.session) {
+        const newer = answersFromProgress(view.session.questions, err.detail.progress);  // submitted from a stale tab
+        latestAnswers.current = newer;
+        revision.current = err.detail.progress.revision;
+        setAnswers(newer);
+        setSaveState('stale');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleStart = () => run(async () => {
+    showView(await startAssessment());
+  });
+
+  const handleSubmit = () => run(async () => {
+    const submitted = await submitAssessment(submissionPayload(view.session, latestAnswers.current, revision.current));
+    setSaveState(null);
+    setView(submitted);
+    const user = auth.currentUser;
+    if (user) await updateDoc(doc(db, 'users', user.uid), { currentStep: 3 });
+  });
+
+  if (authError) return <ApiAuthErrorPanel error={authError} />;
 
   if (profileBlock) {
-    const resultsPath = userData.role === 'form_4_5' ? '/manual-grade-entry' : '/upload-results';
+    const resultsPath = role === 'form_4_5' ? '/manual-grade-entry' : '/upload-results';
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
         <div role="alert" className="p-8 bg-white rounded-xl shadow-lg w-full max-w-md border border-gray-100 text-center">
@@ -288,73 +198,178 @@ const DummyAIAssessment = () => {
     return (
       <div className="min-h-screen flex flex-col justify-center items-center bg-gray-50">
         <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600 mb-4"></div>
-        <p className="text-gray-600 font-bold">Generating personalized presentation mock...</p>
+        <p className="text-gray-600 font-bold">Loading your assessment...</p>
       </div>
     );
   }
 
-  const currentQuestion = questions[currentIdx];
+  const session = view?.session;
+  const state = view?.state ?? 'not_started';
+  const provider = view?.provider;
+  const errorBox = error && (
+    <p role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{error}</p>
+  );
 
+  // ---------------------------------------------------------------- submitted: the server's result (approved design)
+  // No overall percentage and no raw marks: a percentage and a bar per area, brief learning notes, and how the result
+  // is used. The server keeps the overall score and marks for its own calculations.
+  if (state === 'submitted' && session?.result) {
+    const areas = performanceAreas(session.result);
+    return (
+      <div className="min-h-screen bg-gray-50 py-10 px-4">
+        <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-8">
+          <Stepper currentStep={3} />
+          <h2 className="text-2xl font-bold text-gray-800 mb-2">Assessment completed!</h2>
+          <p className="text-sm text-gray-500 mb-2">{sourceLabel(session)}</p>
+          {session.demonstration && (
+            <p className="mb-4 inline-block rounded-full bg-purple-100 px-3 py-1 text-xs font-bold text-purple-800">Demonstration result</p>
+          )}
+
+          <section aria-labelledby="performance-heading" className="mt-4 mb-6">
+            <h3 id="performance-heading" className="text-lg font-bold text-gray-800 mb-4">Performance by area</h3>
+            <ul className="space-y-5">
+              {areas.map((area) => (
+                <li key={area.label}>
+                  <div className="flex justify-between items-baseline mb-1">
+                    <span className="font-semibold text-gray-700">{area.label}</span>
+                    <span className="font-bold text-blue-700">{area.percent}%</span>
+                  </div>
+                  <div role="progressbar" aria-label={`${area.label} performance`} aria-valuemin={0} aria-valuemax={100}
+                    aria-valuenow={area.percent} className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
+                    <div className={`h-full rounded-full ${area.kind === 'general' ? 'bg-blue-400' : 'bg-blue-600'}`}
+                      style={{ width: `${area.percent}%` }} />
+                  </div>
+                  <p className="mt-1.5 text-sm text-gray-600">{area.insight}</p>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-4 text-xs text-gray-500">{RESULT_CAVEAT}</p>
+          </section>
+
+          <section aria-labelledby="use-heading" className="mb-6 rounded-xl bg-blue-50 p-4">
+            <h3 id="use-heading" className="text-sm font-bold text-blue-900 mb-1">How this assessment is used</h3>
+            <p className="text-sm text-blue-900">{RESULT_USE}</p>
+            <p className="mt-2 text-xs text-blue-800">{view.notice}</p>
+          </section>
+
+          {errorBox}
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" onClick={handleStart} disabled={busy || !provider?.configured}
+              className="px-6 py-3 rounded-xl border-2 border-blue-200 font-bold text-blue-700 disabled:opacity-50">
+              {busy ? 'Preparing...' : 'Take a new assessment'}
+            </button>
+            <button type="button" onClick={() => navigate('/recommendation')}
+              className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition">
+              Continue to recommendations
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------- not started / expired: explicit start
+  if (canStart(view) || !session?.questions?.length) {
+    return (
+      <div className="min-h-screen bg-gray-50 py-10 px-4">
+        <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-8">
+          <Stepper currentStep={3} />
+          <h2 className="text-2xl font-bold text-gray-800 mb-3">Assessment</h2>
+          <p className="text-gray-600 mb-4">
+            Ten short multiple-choice questions on general reasoning and the fields you selected. Your answers are scored
+            by the server once you submit.
+          </p>
+          <p className="mb-4 rounded-xl bg-blue-50 p-3 text-xs text-blue-900">{view?.notice}</p>
+          {state === 'expired' && <p className="mb-4 text-sm font-semibold text-amber-700">Your previous assessment expired. Start a new one.</p>}
+          {provider?.configured && provider.demonstration && (
+            <p className="mb-4 inline-block rounded-full bg-purple-100 px-3 py-1 text-xs font-bold text-purple-800">
+              Demonstration questions (local development only)
+            </p>
+          )}
+          {!provider?.configured && (
+            <p role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              The assessment is not available yet. You can continue to your recommendations without it.
+            </p>
+          )}
+          {errorBox}
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" onClick={() => navigate('/recommendation')}
+              className="px-6 py-3 rounded-xl border-2 border-gray-200 font-bold text-gray-600">
+              Skip for now
+            </button>
+            <button type="button" onClick={handleStart} disabled={busy || !provider?.configured}
+              className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition disabled:bg-gray-300">
+              {busy ? 'Preparing questions...' : 'Start assessment'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // ---------------------------------------------------------------- in progress
+  const questions = session.questions;
+  const currentQuestion = questions[currentIdx];
+  const last = currentIdx === questions.length - 1;
   return (
     <div className="min-h-screen bg-gray-50 py-10 px-4">
       <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-8">
-        
         <Stepper currentStep={3} />
-
-        {/* Stepper Header indicator */}
-        <div className="flex justify-between items-center mb-8 text-sm font-bold text-gray-400">
+        <div className="flex justify-between items-center mb-2 text-sm font-bold text-gray-400">
           <span>
-            {currentQuestion.category}
-            {currentQuestion.dimension && (
-              <span className="text-blue-600 ml-2 bg-blue-50 px-2.5 py-0.5 rounded-full text-xs font-bold border border-blue-100">
-                {currentQuestion.dimension}
-              </span>
-            )}
+            {currentQuestion.field_label}
+            <span className="text-blue-600 ml-2 bg-blue-50 px-2.5 py-0.5 rounded-full text-xs font-bold border border-blue-100">
+              {currentQuestion.mqf_label}
+            </span>
           </span>
           <span className="text-blue-600">Question {currentIdx + 1} of {questions.length}</span>
         </div>
-
+        <p className="mb-6 text-xs text-gray-500">{sourceLabel(session)}</p>
         <div className="w-full bg-gray-100 h-2 rounded-full mb-8 overflow-hidden">
-          <div 
-            className="bg-blue-600 h-full transition-all duration-300" 
-            style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }}
-          />
+          <div className="bg-blue-600 h-full transition-all duration-300" style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }} />
         </div>
-
-        {currentQuestion && (
-          <div>
-            <h3 className="text-xl font-bold text-gray-800 mb-6">{currentQuestion.question}</h3>
-            
-            <div className="space-y-3">
-              {currentQuestion.options.map((option, oIdx) => (
-                <button
-                  key={oIdx}
-                  onClick={() => handleOptionSelect(oIdx)}
-                  className={`w-full p-4 text-left rounded-xl border-2 transition font-medium
-                    ${selectedAnswers[currentIdx] === oIdx 
-                      ? 'border-blue-500 bg-blue-50 text-blue-700 font-bold' 
-                      : 'border-gray-200 hover:border-blue-200 bg-white text-gray-700'
-                    }`}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-8 flex justify-end">
-              <button
-                onClick={handleNext}
-                disabled={isSubmitting}
-                className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition disabled:bg-gray-300"
-              >
-                {isSubmitting ? "Saving..." : currentIdx === questions.length - 1 ? "Submit Assessment" : "Next Question"}
-              </button>
-            </div>
-          </div>
-        )}
+        <h3 className="text-xl font-bold text-gray-800 mb-6">{currentQuestion.question}</h3>
+        <div className="space-y-3" role="radiogroup" aria-label={`Question ${currentIdx + 1}`}>
+          {currentQuestion.options.map((option, oIdx) => (
+            <button key={oIdx} type="button" role="radio" aria-checked={answers[currentIdx] === oIdx}
+              onClick={() => select(currentIdx, oIdx)}
+              className={`w-full p-4 text-left rounded-xl border-2 transition font-medium ${answers[currentIdx] === oIdx
+                ? 'border-blue-500 bg-blue-50 text-blue-700 font-bold' : 'border-gray-200 hover:border-blue-200 bg-white text-gray-700'}`}>
+              {option}
+            </button>
+          ))}
+        </div>
+        <div className="mt-6 min-h-6 text-xs" aria-live="polite">
+          {saveState && (
+            <p className={saveState === 'error' ? 'font-semibold text-amber-700' : saveState === 'stale' ? 'font-semibold text-blue-700' : 'text-gray-400'}>
+              {SAVE_MESSAGES[saveState]}
+              {saveState === 'error' && (
+                <button type="button" onClick={persist} className="ml-2 underline font-bold text-amber-800">Try again</button>
+              )}
+            </p>
+          )}
+        </div>
+        <div className="mt-2">{errorBox}</div>
+        <div className="flex justify-between">
+          <button type="button" onClick={() => setCurrentIdx(currentIdx - 1)} disabled={currentIdx === 0 || busy}
+            className="px-6 py-3 rounded-xl border-2 border-gray-200 font-bold text-gray-600 disabled:opacity-40">
+            Previous
+          </button>
+          {last ? (
+            <button type="button" onClick={handleSubmit} disabled={busy || saveState === 'saving' || !isAnswered(questions, answers)}
+              className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition disabled:bg-gray-300">
+              {busy ? 'Submitting...' : 'Submit assessment'}
+            </button>
+          ) : (
+            <button type="button" onClick={() => setCurrentIdx(currentIdx + 1)} disabled={answers[currentIdx] === undefined}
+              className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition disabled:bg-gray-300">
+              Next question
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
 };
 
-export default DummyAIAssessment;
+export default AIAssessment;

@@ -9,13 +9,17 @@ unless ALL of these hold (checked before anything is written):
   * ROUTE2UNIKL_DISPOSABLE_EMULATOR=1 (explicit opt-in; without it every test is skipped);
   * the backend is in emulator mode for the project demo-route2unikl-disposable (never demo-route2unikl);
   * FIRESTORE_EMULATOR_HOST is a loopback address on a port other than 8080;
-  * the collections this module touches (results, account_access, users, ocr_consents) are empty at the start.
+  * the collections this module touches (results, account_access, users, ocr_consents, assessment_sessions,
+    ai_assessments, programs) are empty at the start.
 
 How to run: exactly as integration_tests/test_admin_writes_disposable_emulator.py (Firebase CLI from a directory
 OUTSIDE the repository, `firebase emulators:exec --only firestore --project demo-route2unikl-disposable --config
 <scratch firebase.json>`), with the module name integration_tests.test_student_profile_disposable_emulator.
 Token verification is replaced by the shared fake tokens (no Auth emulator, no account is created); synthetic students
 and results only; no AI provider or result slip is involved (test_09 uploads a synthetic image built here).
+Student Batch 2: test_10 runs an assessment session with the emulator-only synthetic question bank (no AI provider);
+test_11 writes SYNTHETIC programmes (legacy JSON records plus test eligibility fixtures) to this disposable project only
+and checks that the structured endpoint reflects Firestore changes on the next request.
 """
 import datetime
 import io
@@ -47,11 +51,14 @@ from services import academic_profile_service as profiles  # noqa: E402
 from services import ocr_providers as ocr_providers  # noqa: E402
 from services import ocr_service as ocr  # noqa: E402
 from services import recommendation_service as legacy  # noqa: E402
+from routes import assessment as assessment_routes  # noqa: E402
+from routes import student_recommendations as recommendation_routes  # noqa: E402
+from services import assessment_service  # noqa: E402
 from tests.test_auth import STUDENT_UID, OTHER_STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 
 PROJECT = "demo-route2unikl-disposable"
 MAIN_PROJECT = "demo-route2unikl"
-COLLECTIONS = ("results", "account_access", "users", "ocr_consents")
+COLLECTIONS = ("results", "account_access", "users", "ocr_consents", "assessment_sessions", "ai_assessments", "programs")
 URL = "/api/me/academic-profile"
 DISABLED_UID = "disabled-student-uid-321"
 LEGACY_UID = "legacy-student-uid-654"
@@ -120,6 +127,25 @@ def payload(**changes):
     return body
 
 
+# Student Batch 2 (test_10, test_11): synthetic programmes for the disposable project only (legacy JSON records with the
+# A01 test eligibility fixture: provisional rules, minimum three credits, documented 2027-JUL baseline).
+import copy  # noqa: E402
+import json  # noqa: E402
+
+COMPUTING = "Computing & Digital Technology"
+IT_ID, NURSING_ID, MULTIMEDIA_ID = ("unikl_miit_diploma_it", "unikl_rcmp_diploma_nursing", "unikl_miit_diploma_multimedia")
+_LEGACY = {r["program_id"]: r for r in json.loads(
+    (BACKEND_DIR.parent / "frontend" / "src" / "assets" / "unikl_foundation_testplan.json").read_text(encoding="utf-8"))}
+_A01 = next(f["eligibility"] for f in json.loads(
+    (BACKEND_DIR / "tests" / "fixtures" / "eligibility_schema_fixtures.json").read_text(encoding="utf-8"))["fixtures"]
+    if f["fixture_id"] == "A01-MIN-CREDITS")
+
+
+def synthetic_programme(pid):
+    return dict(copy.deepcopy(_LEGACY[pid]), status="active", eligibility=copy.deepcopy(_A01),
+                application_intakes=["2027-JUL"])
+
+
 class StudentProfileDisposableEmulatorTests(unittest.TestCase):
     """Ordered (unittest runs methods alphabetically): each test leaves the state the next expects."""
 
@@ -133,6 +159,8 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
         app.include_router(routes.router, prefix="/api/me")
         app.include_router(routes.simulation_router, prefix="/api/me")
         app.include_router(ocr_routes.router, prefix="/api/me/ocr")
+        app.include_router(assessment_routes.router, prefix="/api/assessment")
+        app.include_router(recommendation_routes.router, prefix="/api/me")
         self.client = TestClient(app)
         for name in ("services.academic_profile_service", "auth", "core.student_access"):
             logging.getLogger(name).setLevel(logging.CRITICAL)
@@ -306,6 +334,93 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
         self.assertEqual(after["ocrDraft"]["origin"], "provider")
         self.assertEqual((after["academicProfile"], after["results"]), (before["academicProfile"], before["results"]))
         self.assertIsNone(STATE["db"].collection("ocr_consents").document(OTHER_STUDENT_UID).get().to_dict())
+
+
+    def test_10_assessment_session_with_real_preconditions_and_ownership(self):
+        """Student Batch 2: server-owned session, server scoring, one submission, legacy mirror, ownership."""
+        current = self.client.get(URL, headers=STUDENT).json()["profile"]
+        saved = self.client.put(URL, json=payload(expected_revision=current["revision"]), headers=STUDENT)
+        self.assertEqual(saved.status_code, 200, saved.text)
+        db = STATE["db"]
+        STATE["db"].collection("users").document(STUDENT_UID).update({"chosenInterests": [COMPUTING]})
+        with mock.patch.dict("os.environ", {"ROUTE2UNIKL_ASSESSMENT_PROVIDER": "synthetic_demo"}):
+            started = self.client.post("/api/assessment/start", json={}, headers=STUDENT)
+            self.assertEqual(started.status_code, 200, started.text)
+            session = started.json()["session"]
+            self.assertNotIn("correct_index", started.text)
+            resumed = self.client.post("/api/assessment/start", json={}, headers=STUDENT).json()["session"]
+            self.assertEqual(resumed["session_id"], session["session_id"])
+        doc = db.collection("assessment_sessions").document(STUDENT_UID).get().to_dict()
+        self.assertEqual((doc["uid"], doc["status"], doc["demonstration"]), (STUDENT_UID, "in_progress", True))
+        self.assertIsInstance(doc["expiresAt"], datetime.datetime)
+        key = [q["correct_index"] for q in doc["questions"]]
+        other = self.client.post("/api/assessment/submit", json={"session_id": session["session_id"], "answers": key},
+                                 headers=OTHER)
+        self.assertEqual(other.status_code, 404, "another student's session is never reachable")
+        forged = self.client.post("/api/assessment/submit", headers=STUDENT,
+                                  json={"session_id": session["session_id"], "answers": key, "score": 100})
+        self.assertEqual(forged.status_code, 422)
+        # UAT correction: autosaved progress with real update-time preconditions; a stale tab is refused.
+        progress_url = "/api/assessment/progress"
+        partial = key[:4] + [None] * 6
+        saved = self.client.put(progress_url, headers=STUDENT,
+                                json={"session_id": session["session_id"], "answers": partial, "revision": 0})
+        self.assertEqual((saved.status_code, saved.json()["progress"]["revision"]), (200, 1), saved.text)
+        stale = self.client.put(progress_url, headers=STUDENT,
+                                json={"session_id": session["session_id"], "answers": [0] * 10, "revision": 0})
+        self.assertEqual((stale.status_code, stale.json()["detail"]["code"]), (409, "ASSESSMENT_PROGRESS_STALE"))
+        self.assertEqual(stale.json()["detail"]["progress"]["answers"], partial)
+        other_save = self.client.put(progress_url, headers=OTHER,
+                                     json={"session_id": session["session_id"], "answers": [0] * 10, "revision": 1})
+        self.assertEqual(other_save.status_code, 404)
+        stored_progress = db.collection("assessment_sessions").document(STUDENT_UID).get().to_dict()["progress"]
+        self.assertEqual((stored_progress["answers"], stored_progress["revision"]), (partial, 1))
+        self.assertIsInstance(stored_progress["savedAt"], datetime.datetime)
+        reloaded = self.client.get("/api/assessment/current", headers=STUDENT).json()["session"]
+        self.assertEqual((reloaded["session_id"], reloaded["progress"]["answers"]), (session["session_id"], partial))
+        self.assertNotIn("correct_index", json.dumps(reloaded))
+        submitted = self.client.post("/api/assessment/submit", headers=STUDENT,
+                                     json={"session_id": session["session_id"], "answers": key, "revision": 1})
+        self.assertEqual(submitted.status_code, 200, submitted.text)
+        after = self.client.put(progress_url, headers=STUDENT,
+                                json={"session_id": session["session_id"], "answers": key, "revision": 1})
+        self.assertEqual((after.status_code, after.json()["detail"]["code"]), (409, "ASSESSMENT_ALREADY_SUBMITTED"))
+        self.assertEqual(submitted.json()["session"]["result"]["overall"]["score"], 100.0)
+        again = self.client.post("/api/assessment/submit", json={"session_id": session["session_id"], "answers": key},
+                                 headers=STUDENT)
+        self.assertEqual((again.status_code, again.json()["detail"]["code"]), (409, "ASSESSMENT_ALREADY_SUBMITTED"))
+        legacy_record = db.collection("ai_assessments").document(STUDENT_UID).get().to_dict()
+        self.assertEqual((legacy_record["isDemoMode"], len(legacy_record["answers"])), (True, 10))
+        self.assertIsInstance(legacy_record["completedAt"], datetime.datetime)       # real server timestamp
+        evidence = assessment_service.trusted_evidence(STUDENT_UID)
+        self.assertEqual((evidence.score, evidence.field_scores), (100.0, {COMPUTING: 100.0}))
+        self.assertIsNone(db.collection("assessment_sessions").document(OTHER_STUDENT_UID).get().to_dict())
+
+    def test_11_structured_recommendations_follow_firestore_programme_changes(self):
+        """Student Batch 2: flag-gated endpoint over SYNTHETIC programmes written to this disposable project."""
+        db = STATE["db"]
+        for pid in (IT_ID, NURSING_ID, MULTIMEDIA_ID):
+            db.collection("programs").document(pid).create(synthetic_programme(pid))
+        with mock.patch.dict("os.environ", {recommendation_routes.FLAG_ENV: ""}):
+            self.assertEqual(self.client.get("/api/me/recommendations", headers=STUDENT).status_code, 404)
+        with mock.patch.dict("os.environ", {recommendation_routes.FLAG_ENV: "enabled"}):
+            first = self.client.get("/api/me/recommendations", headers=STUDENT)
+            self.assertEqual(first.status_code, 200, first.text)
+            body = first.json()
+            listed = [i["program_id"] for i in body["recommendations"] + body["unranked_eligible"]]
+            self.assertEqual(listed, [IT_ID], "only the student's interest (Computing) is ranked")
+            self.assertEqual(body["ranking"]["components_used"], ["academic", "interest", "assessment"])
+            self.assertEqual({i["program_id"] for i in body["explore_other_programmes"]}, {NURSING_ID, MULTIMEDIA_ID})
+            self.assertEqual(body["assessment"]["status"], "server_validated")
+            db.collection("programs").document(NURSING_ID).update({"status": "archived"})
+            db.collection("programs").document(MULTIMEDIA_ID).update({
+                "eligibility.revision": 2, "eligibility.pathways": [dict(
+                    synthetic_programme(MULTIMEDIA_ID)["eligibility"]["pathways"][0], min_credits=9)]})
+            second = self.client.get("/api/me/recommendations", headers=STUDENT).json()
+        self.assertNotIn(NURSING_ID, json.dumps(second), "an archived programme disappears on the next request")
+        changed = next(e for e in second["excluded"] if e["program_id"] == MULTIMEDIA_ID)
+        self.assertEqual((changed["rules"]["revision"], changed["category"]), (2, "academic_requirements_not_met"))
+        self.assertEqual([i["program_id"] for i in second["recommendations"]], [IT_ID])
 
 
 if __name__ == "__main__":

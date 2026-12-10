@@ -569,14 +569,15 @@ class StrictStudentDataAccessTests(ActionTestBase):
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=verify_with_auth_time)
         self.patch("core.auth._ensure_firebase_app")
         self.emulator = self.patch("core.student_access._emulator_mode", return_value=True)
-        self.ai = self.patch("routes.assessment.generate_rag_assessment",
+        self.ai = self.patch("routes.assessment.start_assessment_session",
                              new=mock.AsyncMock(return_value={"questions": [], "source": "stub", "model_used": "none"}))
         self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
         self.recommend = self.patch("routes.assessment.calculate_program_recommendations", return_value=[])
         self.patch("routes.assessment.initialize_firebase")
 
-    def call(self, auth_time, path="generate-questions"):
-        body = {"interests": ["engineering"], "grades": [{"subject": "Math", "grade": "A"}], "assessmentScore": 5}
+    def call(self, auth_time, path="start"):
+        body = {} if path == "start" else {"interests": ["engineering"], "grades": [{"subject": "Math", "grade": "A"}],
+                                           "assessmentScore": 5}
         return self.client.post(f"/api/assessment/{path}", headers=bearer(token(auth_time=auth_time)), json=body)
 
     def assert_refused(self, response, status_code, code):
@@ -599,7 +600,7 @@ class StrictStudentDataAccessTests(ActionTestBase):
             ({"state": "active", "version": 1}, None, 200, None),
         ]
         for record, auth_time, status_code, code in cases:
-            for path in ("generate-questions", "recommend"):
+            for path in ("start", "recommend"):
                 with self.subTest(record=record, auth_time=auth_time, path=path):
                     self.store.docs.clear()
                     if record is not None:
@@ -626,8 +627,7 @@ class StrictStudentDataAccessTests(ActionTestBase):
 
     def test_administrators_are_not_exempt(self):
         self.auth.add(OTHER_ADMIN, admin=True)
-        response = self.client.post("/api/assessment/generate-questions", headers=bearer(token(OTHER_ADMIN, admin=True)),
-                                    json={"interests": []})
+        response = self.client.post("/api/assessment/start", headers=bearer(token(OTHER_ADMIN, admin=True)), json={})
         self.assert_refused(response, 403, "ACCOUNT_ACCESS_DENIED")
 
     def test_production_mode_is_unchanged_and_reads_no_record(self):

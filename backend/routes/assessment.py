@@ -1,9 +1,26 @@
 # backend/routes/assessment.py
+"""
+AI assessment (Student Batch 2) and the legacy recommendation endpoint.
+
+Assessment: explicit, server-owned sessions (services/assessment_service.py). POST /start generates (or resumes) the
+caller's session after the academic-profile gate; the browser receives questions without answer keys. POST /submit
+sends option indices only (no score; extra fields are refused); the server scores once. PUT /progress autosaves
+the selections so far (revision-checked; a stale tab never overwrites newer progress). GET /current returns the
+caller's session and the provider configuration (never a key). The previous /generate-questions endpoint (answer keys
+sent to the browser, provider fallback chain, static fallback questions, browser scoring) was removed.
+"""
 import logging
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional, Dict, Any
-from services.rag_orchestrator import generate_rag_assessment
+from services.assessment_service import (
+    AssessmentError,
+    current_session as current_assessment_session,
+    save_progress as save_assessment_progress,
+    start_session as start_assessment_session,
+    submit_answers as submit_assessment_answers,
+)
+from services import assessment_service
 from services.recommendation_service import (
     MAX_RECOMMENDATIONS,
     ProgramCatalogueEmpty,
@@ -54,25 +71,65 @@ class StudentRecordsUnavailable(Exception):
     """The student's own records could not be read from Firestore."""
 
 
-class MCQOption(BaseModel):
-    id: int
-    dimension: str
-    category: str
-    question: str
-    options: List[str]
-    correctIndex: int
-    explanation: Optional[str] = None
-
-
 USER_ID_FIELD_DESCRIPTION = (
     "Optional, kept for backward compatibility. Identity comes from the Firebase ID token; "
     "if provided, it must match the authenticated user or the request is rejected (403)."
 )
 
 
-class AssessmentRequest(BaseModel):
-    interests: Optional[List[str]] = Field(default_factory=list, description="Declared student academic interests")
+class StartAssessmentRequest(BaseModel):
+    """Interests are read from the student's own profile on the server, never from the request."""
+    model_config = ConfigDict(extra="forbid")
     userId: Optional[str] = Field(default=None, description=USER_ID_FIELD_DESCRIPTION)
+
+
+class SubmitAssessmentRequest(BaseModel):
+    """Option indices only. A score, answer key or any other field is refused (422)."""
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(description="The session ID returned by /start")
+    answers: List[Any] = Field(description="One option index (0-3) per question, in question order")
+    revision: Optional[Any] = Field(default=None, description="The progress revision this tab last saw (optional)")
+    userId: Optional[str] = Field(default=None, description=USER_ID_FIELD_DESCRIPTION)
+
+
+class SaveProgressRequest(BaseModel):
+    """Selections so far (option index or null per question) and the progress revision this tab last saw."""
+    model_config = ConfigDict(extra="forbid")
+    session_id: str = Field(description="The session ID returned by /start")
+    answers: List[Any] = Field(description="One option index (0-3) or null per question, in question order")
+    revision: Any = Field(description="The progress revision this tab last saw")
+    userId: Optional[str] = Field(default=None, description=USER_ID_FIELD_DESCRIPTION)
+
+
+ASSESSMENT_ERRORS = {
+    assessment_service.PROFILE_NOT_READY: (409, "Complete and save your academic results, with a suitable intake, "
+                                                "before the assessment."),
+    assessment_service.RECORDS_UNAVAILABLE: (503, "Your saved information could not be read right now. Please try "
+                                                  "again later."),
+    assessment_service.NOT_CONFIGURED: (503, "The assessment is not available yet: no question provider is "
+                                             "configured."),
+    assessment_service.NOT_PERMITTED: (503, "The assessment is not available: the configured question provider is "
+                                            "not permitted for students."),
+    assessment_service.PROVIDER_UNAVAILABLE: (503, "The question provider did not respond. Please try again later."),
+    assessment_service.INVALID_OUTPUT: (502, "The question provider returned questions that failed validation. "
+                                             "Please try again later."),
+    assessment_service.MODEL_MISMATCH: (502, "The question provider answered with a different model than "
+                                             "configured, so the questions were not used."),
+    assessment_service.RATE_LIMITED: (429, "You have started the assessment too many times today. Please try again "
+                                           "tomorrow."),
+    assessment_service.SESSION_NOT_FOUND: (404, "This assessment session was not found."),
+    assessment_service.SESSION_EXPIRED: (409, "This assessment session has expired. Start a new one."),
+    assessment_service.ALREADY_SUBMITTED: (409, "This assessment has already been submitted."),
+    assessment_service.ANSWERS_INVALID: (422, "Answer every question with one of its options."),
+    assessment_service.SESSION_CHANGED: (409, "Your assessment changed in another window. Reload and try again."),
+    assessment_service.PROGRESS_STALE: (409, "Your answers were changed in another window. The latest saved answers "
+                                             "are shown."),
+}
+
+
+def _assessment_http_error(error: AssessmentError) -> HTTPException:
+    status, message = ASSESSMENT_ERRORS.get(error.code, (500, "The assessment failed. Please try again later."))
+    return HTTPException(status_code=status, detail={"code": error.code, "message": message, **error.detail})
 
 
 class RecommendationRequest(BaseModel):
@@ -82,46 +139,64 @@ class RecommendationRequest(BaseModel):
     assessmentScore: Optional[float] = Field(default=None, description="Score on AI assessment out of 100")
 
 
-def require_ready_academic_profile(uid: str) -> None:
-    """Refuses question generation (before any ChromaDB or provider call) unless the caller's own academic profile
-    allows the assessment. A read failure is 503, never treated as ready."""
-    try:
-        gate = academic_profiles.assessment_gate(uid)
-    except academic_profiles.AcademicProfileError:
-        raise HTTPException(status_code=503, detail={
-            "code": STUDENT_RECORDS_UNAVAILABLE,
-            "message": "Your saved results could not be read right now. Please try again later.",
-        }) from None
-    if not gate.get("allowed"):
-        raise HTTPException(status_code=409, detail={
-            "code": ACADEMIC_PROFILE_NOT_READY, "reason": gate.get("reason"),
-            "message": "Complete and save your academic results, with a suitable intake, before the assessment.",
-        })
-
-
-@router.post("/generate-questions")
-async def generate_questions_endpoint(
-    payload: AssessmentRequest,
+@router.post("/start")
+async def start_assessment_endpoint(
+    payload: Optional[StartAssessmentRequest] = None,
     user: AuthenticatedUser = Depends(require_student_data_access),
 ):
-    """
-    RAG Orchestration Endpoint (requires a valid Firebase ID token):
-    1. Reads declared interests from payload.
-    2. Queries ChromaDB for matching Foundation programme in unikl_foundation_testplan.json.
-    3. Calls the configured cloud LLM providers with the retrieved context
-       (static fallback questions if all providers fail — see `source` / `model_used`).
-    4. Returns 10 MCQs covering Cognitive & Strengths dimensions.
-    """
-    ensure_same_user(user, payload.userId)
-    require_ready_academic_profile(user.uid)
+    """Starts (or resumes) the caller's assessment session: academic-profile gate (409 ACADEMIC_PROFILE_NOT_READY)
+    before any provider call; one configured provider, validated questions, no fallback. Questions are returned
+    WITHOUT answer keys."""
+    ensure_same_user(user, payload.userId if payload else None)
     try:
-        interests = payload.interests or []
-        result = await generate_rag_assessment(interests)
-        return result
+        return await start_assessment_session(user.uid)
+    except AssessmentError as error:
+        raise _assessment_http_error(error) from None
     except Exception as exc:
         # Log only the exception type: provider errors can embed request URLs/keys.
-        logger.error("Assessment generation failed for uid=%s: %s", user.uid, type(exc).__name__)
-        raise HTTPException(status_code=500, detail="Failed to generate assessment. Please try again later.")
+        logger.error("Assessment start failed for uid=%s: %s", user.uid, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Failed to start the assessment. Please try again later.")
+
+
+@router.post("/submit")
+async def submit_assessment_endpoint(
+    payload: SubmitAssessmentRequest,
+    user: AuthenticatedUser = Depends(require_student_data_access),
+):
+    """Scores the caller's own in-progress session once, on the server."""
+    ensure_same_user(user, payload.userId)
+    try:
+        return submit_assessment_answers(user.uid, payload.session_id, payload.answers, payload.revision)
+    except AssessmentError as error:
+        raise _assessment_http_error(error) from None
+    except Exception as exc:
+        logger.error("Assessment submission failed for uid=%s: %s", user.uid, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Failed to submit the assessment. Please try again later.")
+
+
+@router.put("/progress")
+async def save_assessment_progress_endpoint(
+    payload: SaveProgressRequest,
+    user: AuthenticatedUser = Depends(require_student_data_access),
+):
+    """Autosave: the caller's selections so far for their own in-progress session (not scored; no answer keys)."""
+    ensure_same_user(user, payload.userId)
+    try:
+        return save_assessment_progress(user.uid, payload.session_id, payload.answers, payload.revision)
+    except AssessmentError as error:
+        raise _assessment_http_error(error) from None
+    except Exception as exc:
+        logger.error("Assessment progress save failed for uid=%s: %s", user.uid, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Failed to save your answers. Please try again.")
+
+
+@router.get("/current")
+async def current_assessment_endpoint(user: AuthenticatedUser = Depends(require_student_data_access)):
+    """The caller's current session (answer keys only after submission) and the provider configuration."""
+    try:
+        return current_assessment_session(user.uid)
+    except AssessmentError as error:
+        raise _assessment_http_error(error) from None
 
 
 def _read_student_documents(uid: str, need_interests: bool, need_grades: bool, need_assessment: bool):

@@ -48,10 +48,13 @@ from google.cloud.firestore import SERVER_TIMESTAMP  # noqa: E402
 from core import firebase as core_firebase  # noqa: E402
 from services import account_access_service as access  # noqa: E402
 from services import account_action_service as actions  # noqa: E402
+from services import assessment_providers  # noqa: E402
+
+SYNTHETIC_CONFIGURATION = assessment_providers.Configuration("synthetic_demo", "synthetic-question-bank-v1", True, None)
 
 USERS = "/api/admin/users"
 INCOMPLETE = "/api/admin/account-operations/incomplete-deletions"
-STUDENT_DATA = ("users", "results", "ai_assessments", "ocr_consents")
+STUDENT_DATA = ("users", "results", "ai_assessments", "ocr_consents", "assessment_sessions")
 OWNER = {"Authorization": "Bearer owner"}  # the Firestore emulator's administrative credential (emulator only)
 
 
@@ -77,9 +80,13 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
     def setUp(self):
         self.db = core_firebase.initialize_firebase()
         # No AI provider and no recommendation run in this module: a request that reaches a handler gets a stub.
-        self.ai = mock.AsyncMock(return_value={"questions": [], "source": "stub", "model_used": "none"})
+        # Student Batch 2: the REAL assessment service with the emulator-only synthetic question bank (no AI provider);
+        # self.ai counts question generations.
+        self.ai = mock.Mock(wraps=assessment_providers.synthetic_questions)
         self.recommend = mock.Mock(return_value=[])
-        for target, replacement in (("routes.assessment.generate_rag_assessment", self.ai),
+        for target, replacement in (("services.assessment_providers.synthetic_questions", self.ai),
+                                    ("services.assessment_service.provider_configuration",
+                                     mock.Mock(return_value=SYNTHETIC_CONFIGURATION)),
                                     ("routes.assessment.calculate_program_recommendations", self.recommend),
                                     ("routes.assessment.academic_profiles.assessment_gate",
                                      mock.Mock(return_value={"allowed": True, "reason": None}))):
@@ -101,6 +108,8 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
             self.db.collection("ocr_consents").document(student.uid).set(      # Student Batch 1B consent record
                 {"version": "ocr-consent-test", "purpose": "spm_result_slip_reading", "provider": "gemini",
                  "decision": "accepted", "recordedAt": SERVER_TIMESTAMP})
+            self.db.collection("assessment_sessions").document(student.uid).set(   # Student Batch 2 session
+                {"uid": student.uid, "sessionId": "test-session-0000000000", "status": "submitted"})
         return student
 
     def session(self, student):
@@ -137,9 +146,9 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
         return requests.request(method.upper(), url, json=body, headers=bearer(token), timeout=10).status_code
 
     def assessment(self, token, path):
-        return self.client.post(f"/api/assessment/{path}", headers=bearer(token),
-                                json={"interests": ["engineering"],
-                                      "grades": [{"subject": "Mathematics", "grade": "A"}], "assessmentScore": 50})
+        body = {} if path == "start" else {"interests": ["engineering"],
+                                           "grades": [{"subject": "Mathematics", "grade": "A"}], "assessmentScore": 50}
+        return self.client.post(f"/api/assessment/{path}", headers=bearer(token), json=body)
 
     def me(self, token):
         return self.client.get("/api/auth/me", headers=bearer(token)).status_code
@@ -341,7 +350,7 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
         self.assertEqual(self.remaining(student.uid), dict.fromkeys(STUDENT_DATA, True))
 
         # JL1 closed for deletion: the backend's student-data endpoints refuse the still-valid token.
-        for path in ("recommend", "generate-questions"):
+        for path in ("recommend", "start"):
             with self.subTest(path=path):
                 response = self.assessment(id_token, path)
                 self.assertEqual((response.status_code, response.json()["detail"]["code"]), (403, "ACCOUNT_DELETED"))
@@ -448,15 +457,15 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
     def test_11_only_active_records_reach_the_assessment_handlers(self):
         student = self.registered_student()
         id_token, _ = self.session(student)
-        self.assertEqual(self.assessment(id_token, "generate-questions").status_code, 200)
+        self.assertEqual(self.assessment(id_token, "start").status_code, 200)
         self.assertEqual(self.assessment(id_token, "recommend").status_code, 200)
-        self.assertEqual((self.ai.await_count, self.recommend.call_count), (1, 1), "stubs only, no provider")
+        self.assertEqual((self.ai.call_count, self.recommend.call_count), (1, 1), "stubs only, no provider")
         # M3C: strict enforcement. An account without a record (registered before the records existed) is
         # refused, as the experimental guard refuses it (before M3C it reached the handlers).
         legacy = new_student()
-        response = self.assessment(sign_in(legacy).json()["idToken"], "generate-questions")
+        response = self.assessment(sign_in(legacy).json()["idToken"], "start")
         self.assertEqual((response.status_code, response.json()["detail"]["code"]), (403, "ACCOUNT_ACCESS_DENIED"))
-        self.assertEqual(self.ai.await_count, 1)
+        self.assertEqual(self.ai.call_count, 1)
 
     def test_12_production_mode_has_no_deletion_routes(self):
         student = self.registered_student()

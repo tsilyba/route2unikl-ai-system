@@ -128,7 +128,7 @@ class FakeFirestore:
         self.read_error = self.write_error = None
 
     def collection(self, name):
-        if name not in ("results", "users", "ocr_consents"):
+        if name not in ("results", "users", "ocr_consents", "assessment_sessions", "ai_assessments"):
             raise AssertionError(f"unexpected collection {name}")
         return FakeCollection(self, name)
 
@@ -489,14 +489,27 @@ class AssessmentGateTests(ProfileTestCase):
         app = FastAPI()
         app.include_router(assessment_routes.router, prefix="/api/assessment")
         self.assessment = TestClient(app)
-        patcher = mock.patch("routes.assessment.generate_rag_assessment", new_callable=mock.AsyncMock,
-                             return_value={"questions": [], "source": "stub", "model_used": "none"})
+        # Student Batch 2: the gate runs inside the real assessment service before any question source is used.
+        from services import assessment_providers, assessment_service
+        for target, kwargs in (
+                ("services.assessment_service.provider_configuration",
+                 {"return_value": assessment_providers.Configuration("synthetic_demo", "synthetic-question-bank-v1",
+                                                                     True, None)}),
+                ("services.assessment_service.generation_context",
+                 {"return_value": {"fields": [], "ignored_interests": 0, "programmes": {}, "role": "spm_leaver"}}),
+                ("services.assessment_service._write_session", {}),
+                ("services.assessment_service._get_db", {"return_value": self.db})):
+            patcher = mock.patch(target, **kwargs)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch("services.assessment_providers.synthetic_questions",
+                             wraps=assessment_providers.synthetic_questions)
         self.ai = patcher.start()
         self.addCleanup(patcher.stop)
+        self.assertIs(assessment_service.profiles, profiles)
 
     def generate(self):
-        return self.assessment.post("/api/assessment/generate-questions", json={"interests": ["Computing"]},
-                                    headers=STUDENT)
+        return self.assessment.post("/api/assessment/start", json={}, headers=STUDENT)
 
     def test_no_question_generation_without_a_ready_profile(self):
         for setup in (lambda: None, lambda: self.save(declaration_complete=False)):
@@ -509,7 +522,7 @@ class AssessmentGateTests(ProfileTestCase):
     def test_generation_with_a_ready_profile_and_feasible_intake(self):
         self.save()
         self.assertEqual(self.generate().status_code, 200)
-        self.ai.assert_awaited_once()
+        self.ai.assert_called_once()
 
     def test_an_unreadable_profile_is_503_never_ready(self):
         self.db.read_error = google_exceptions.ServiceUnavailable(SECRET)

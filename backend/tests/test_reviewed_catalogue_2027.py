@@ -243,7 +243,7 @@ class ArtefactShapeTests(unittest.TestCase):
         # M4-3D4B: the read-only migration planner is the ONLY reader (explicitly, for planning); see below.
         for path in (BACKEND_DIR / "scripts" / "import_programs_emulator.py",
                      BACKEND_DIR / "services" / "program_repository.py", BACKEND_DIR / "services" / "recommendation_service.py",
-                     BACKEND_DIR / "services" / "rag_orchestrator.py", *sorted((BACKEND_DIR / "routes").glob("*.py"))):
+                     BACKEND_DIR / "services" / "assessment_service.py", *sorted((BACKEND_DIR / "routes").glob("*.py"))):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("reviewed", text.lower().replace("reviewed_by", ""), path.name)
             self.assertNotIn("PREPARATION_NOT_FOR_IMPORT", text, path.name)
@@ -584,10 +584,11 @@ class MimetBridgingTests(NoFirestore):
         programmes = [record("R03"), record("R04")]
         response = sr.recommend(uid="u", student_input=student(MIMET_BRIDGING), intended_intake=JUL, programs=programmes)
         self.assertEqual(response["recommendations"] + response["conditional_alternatives"], [])
+        self.assertEqual(response["admissions_review"], [])
         for item in response["excluded"]:
-            # LIMITATION (activation blocker): the student would be shown "not met" with no machine-readable
-            # admissions-review marker and without the disputed route; other_routes is not in the response.
-            self.assertEqual(item["category"], sr.EXCLUDED_STUDENT)
+            # LIMITATION (MIMET-2, activation blocker): the student would be shown "not met" with no machine-readable
+            # admissions-review marker and without the disputed route; the route's text is not in the entry.
+            self.assertEqual(item["category"], sr.EXCLUDED_NOT_MET)
             self.assertIn("ACADEMIC_NOT_MET", [r["code"] for r in item["reasons"]])
             self.assertNotIn("other_routes", item)
             self.assertNotIn("DISPUTED-BRIDGING", json.dumps(item))
@@ -644,6 +645,11 @@ STRONG = [("Bahasa Melayu", "A"), ("English", "A"), ("Sejarah", "A"), ("Matemati
           ("Fizik", "A"), ("Kimia", "A"), ("Biologi", "A"), ("Ekonomi", "A"), ("Geografi", "A")]
 
 
+LISTS = ("recommendations", "unranked_eligible", "explore_other_programmes", "conditional_alternatives", "availability_unconfirmed",
+         "applicability_review", "admissions_review", "more_information_needed", "requirements_not_established",
+         "other_routes", "excluded")
+
+
 class FullCatalogueRecommendationTests(NoFirestore):
     @classmethod
     def setUpClass(cls):
@@ -655,21 +661,43 @@ class FullCatalogueRecommendationTests(NoFirestore):
     @staticmethod
     def listed(response):
         return {name: [i["programme_code"] for i in response[name]]
-                for name in ("recommendations", "conditional_alternatives", "availability_unconfirmed", "applicability_review")}
+                for name in ("recommendations", "unranked_eligible", "explore_other_programmes", "conditional_alternatives",
+                             "availability_unconfirmed", "applicability_review")}
 
     def test_all_35_records_are_valid_and_evaluated_once(self):
         self.assertEqual(len(self.programmes), 35)
         response = self.recommend()
-        seen = [i["programme_code"] for name in ("recommendations", "conditional_alternatives", "availability_unconfirmed",
-                                                  "applicability_review", "excluded") for i in response[name]]
+        seen = [i["programme_code"] for name in LISTS for i in response[name]]
         self.assertEqual(len(seen), len(set(seen)), "no programme listed twice")
+        self.assertEqual(len(seen), 35, "every programme is accounted for")
         self.assertEqual(response["recommendation_status"], sr.FINAL)
 
-    def test_at_most_three_and_conditional_alternatives_kept_separate(self):
+    def test_no_distinguishing_evidence_gives_an_explicitly_unranked_group(self):
+        # All-A results, no interests, no assessment: every eligible programme has the same academic suitability.
         response = self.recommend()
+        self.assertEqual((response["ranking"]["status"], response["recommendations"]), (sr.UNRANKED, []))
+        self.assertGreater(len(response["unranked_eligible"]), 3)
+        self.assertEqual(response["ranking"]["distinguishing_components"], [])
+        self.assertTrue(all(i["rank"] is None for i in response["unranked_eligible"]))
+
+    def test_a_programme_outside_the_selected_interest_is_explored_not_recommended(self):
+        # Batch 2 UAT, synthetic Student B: a moderate commerce leaver interested in Business only.
+        results = [("Bahasa Melayu", "C"), ("English", "C+"), ("Sejarah", "D"), ("Matematik", "C"), ("Ekonomi", "B"),
+                   ("Perniagaan", "B+"), ("Prinsip Perakaunan", "C"), ("Geografi", "E")]
+        business = "Business Management & Logistics"
+        response = self.recommend(results, intake=JF, interests=[business])
         listed = self.listed(response)
-        self.assertEqual(len(listed["recommendations"]), 3)
-        self.assertLessEqual(len(listed["conditional_alternatives"]), 3)
+        self.assertTrue(listed["recommendations"])
+        self.assertLessEqual(len(listed["recommendations"]), 3)
+        self.assertTrue(all(i["interest_category"] == business for i in response["recommendations"]))
+        self.assertNotIn("R05", listed["recommendations"])
+        self.assertIn("R05", listed["explore_other_programmes"])
+        self.assertTrue(all(i["rank"] is None for i in response["explore_other_programmes"]))
+
+    def test_at_most_three_and_conditional_alternatives_kept_separate(self):
+        response = self.recommend(interests=["Health & Medical Sciences"])
+        listed = self.listed(response)
+        self.assertLessEqual(len(listed["recommendations"]), 3)
         self.assertTrue(listed["conditional_alternatives"])
         self.assertFalse(set(listed["recommendations"]) & set(CONDITIONAL_PROGRAMMES))
         self.assertTrue(set(listed["conditional_alternatives"]) <= set(CONDITIONAL_PROGRAMMES))
@@ -684,9 +712,9 @@ class FullCatalogueRecommendationTests(NoFirestore):
             positive = {c for codes in self.listed(response).values() for c in codes}
             self.assertFalse(positive & set(INCOMPLETE), intake)
         response = self.recommend()
-        excluded = {i["programme_code"]: i for i in response["excluded"]}
+        not_established = {i["programme_code"] for i in response["requirements_not_established"]}
         for code in INCOMPLETE:
-            self.assertEqual(excluded[code]["category"], sr.EXCLUDED_PROGRAMME)
+            self.assertIn(code, not_established)
             self.assertIn(BY_CODE[code]["program_id"], [d["program_id"] for d in response["programme_data_issues"]])
 
     def test_every_claim_is_provisional(self):

@@ -78,6 +78,7 @@ class DeletionFlowTests(DeletionTestBase):
             ("auth", "disabled"),                       # no sign-in, no token refresh
             ("users", "delete"), ("results", "delete"), ("ai_assessments", "delete"),
             ("ocr_consents", "delete"),                 # Student Batch 1B: the result-slip consent record
+            ("assessment_sessions", "delete"),          # Student Batch 2: the server-owned assessment session
             ("account_access", "update", "deleting"),   # the same atomic batch fences the record
             ("auth", "deleted"),                        # only after the data is confirmed gone
             ("account_access", "update", "deleted"),    # the tombstone, last
@@ -103,7 +104,7 @@ class DeletionFlowTests(DeletionTestBase):
         self.assertEqual(self.data(), ALL_ABSENT)
         self.assertEqual(self.record(), {"state": "deleted", "version": 5})
         self.assertEqual(self.audits()[0]["dataPresentBefore"], {"users": True, "results": False, "ai_assessments": False,
-                                                              "ocr_consents": False})
+                                                              "ocr_consents": False, "assessment_sessions": False})
 
     def test_a_student_without_documents_is_deleted_without_an_empty_batch(self):
         self.student(record=ACTIVE)
@@ -349,7 +350,7 @@ class DeletionRecoveryTests(DeletionTestBase):
         self.assertEqual((error.failed_step, error.reason), (actions.STEP_VERIFY, "DATA_REMAINS"))
         [audit] = self.audits()
         self.assertEqual(audit["dataPresentAfter"], {"users": False, "results": True, "ai_assessments": False,
-                                                 "ocr_consents": False})
+                                                 "ocr_consents": False, "assessment_sessions": False})
         # The tombstone is final, so a resume does not delete the late document: it reports it, never success.
         error = self.assert_error(actions.OPERATION_INCOMPLETE, self.delete)
         self.assertEqual((error.failed_step, error.reason), (actions.STEP_CONFIRM_DATA_REMOVED, "DATA_REMAINS"))
@@ -651,7 +652,7 @@ class StudentDataAccessTests(DeletionTestBase):
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")
         self.emulator = self.patch("core.student_access._emulator_mode", return_value=True)
-        self.ai = self.patch("routes.assessment.generate_rag_assessment",
+        self.ai = self.patch("routes.assessment.start_assessment_session",
                              new=mock.AsyncMock(return_value={"questions": [], "source": "test", "model_used": "none"}))
         self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
         self.recommend = self.patch("routes.assessment.calculate_program_recommendations", return_value=[])
@@ -668,7 +669,7 @@ class StudentDataAccessTests(DeletionTestBase):
         for state in ("deleting", "deleted"):
             with self.subTest(state=state):
                 self.store.put("account_access", STUDENT_UID, {"state": state, "version": 3})
-                for path, body in (("generate-questions", {"interests": ["engineering"]}),
+                for path, body in (("start", {}),
                                    ("recommend", {"interests": ["engineering"], "grades": [{"subject": "Math", "grade": "A"}],
                                                   "assessmentScore": 5})):
                     response = self.call(path, body)
@@ -681,26 +682,26 @@ class StudentDataAccessTests(DeletionTestBase):
         # M3C: strict, fail-closed enforcement (the guard's decision). Before M3C, disabled and missing records
         # reached the handlers (JL1); now only a well-formed 'active' record does.
         self.store.put("account_access", STUDENT_UID, ACTIVE)
-        self.assertEqual(self.call("generate-questions", {"interests": ["engineering"]}).status_code, 200)
+        self.assertEqual(self.call("start", {}).status_code, 200)
         for record in ({"state": "disabled", "version": 2}, None, {"state": "active", "version": 1, "x": 1}):
             with self.subTest(record=record):
                 self.store.docs.clear()
                 if record:
                     self.store.put("account_access", STUDENT_UID, record)
-                response = self.call("generate-questions", {"interests": ["engineering"]})
+                response = self.call("start", {})
                 self.assertEqual((response.status_code, response.json()["detail"]["code"]), (403, "ACCOUNT_ACCESS_DENIED"))
         self.assertEqual(self.ai.await_count, 1)
 
     def test_an_unreadable_record_fails_closed(self):
         self.store.fail[("get", "account_access")] = google_exceptions.ServiceUnavailable("down")
-        response = self.call("generate-questions", {"interests": ["engineering"]})
+        response = self.call("start", {})
         self.assertEqual((response.status_code, response.json()["detail"]["code"]), (503, "ACCOUNT_STATUS_UNAVAILABLE"))
         self.ai.assert_not_called()
 
     def test_production_mode_is_unchanged_and_reads_no_record(self):
         self.emulator.return_value = False
         self.store.put("account_access", STUDENT_UID, {"state": "deleted", "version": 3})
-        self.assertEqual(self.call("generate-questions", {"interests": ["engineering"]}).status_code, 200)
+        self.assertEqual(self.call("start", {}).status_code, 200)
         self.assertEqual(self.reads, [], "no Firestore read in production mode")
 
     def test_emulator_mode_is_taken_from_the_initialised_configuration(self):

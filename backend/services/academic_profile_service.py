@@ -331,10 +331,7 @@ def readiness(profile: Optional[Dict[str, Any]], account_evidence: Optional[str]
         state = READY if all(c["ok"] for c in checks) else INCOMPLETE
         if type(year) is int:
             # The evaluator's own input validation: any issue it reports means the profile needs correction.
-            prepared = evaluator.prepare_student({
-                "qualification": SPM, "exam_year": year, "profile_complete": profile.get("declarationComplete") is True,
-                "results": [{"subject": catalogue.subjects[r["subjectId"]]["name_ms"], "grade": r["grade"]}
-                            for r in results if isinstance(r, dict) and r.get("subjectId") in catalogue.subjects]})
+            prepared = evaluator.prepare_student(evaluator_input(profile))
             unknown = [r for r in results if not isinstance(r, dict) or r.get("subjectId") not in catalogue.subjects]
             blocking = [i for i in prepared.issues if i["code"] not in (sc.ABSENT_RESULT,)]
             if prepared.status != evaluator.STUDENT_SUPPORTED or prepared.errors or blocking or unknown:
@@ -454,6 +451,28 @@ def get_profile(uid: str) -> Dict[str, Any]:
 def assessment_gate(uid: str) -> Dict[str, Any]:
     """The caller's assessment gate (used by routes/assessment.py before any question generation)."""
     return get_profile(uid)["readiness"]["assessment"]
+
+
+def evaluator_input(profile: Dict[str, Any]) -> Dict[str, Any]:
+    """The eligibility evaluator's raw input for a stored academicProfile: canonical subject IDs become their
+    catalogue names (the evaluator matches names exactly); grades are passed unchanged (TH included)."""
+    catalogue = _catalogue()
+    results = profile.get("results") or []
+    return {"qualification": SPM, "exam_year": profile.get("examYear"),
+            "profile_complete": profile.get("declarationComplete") is True,
+            "results": [{"subject": catalogue.subjects[r["subjectId"]]["name_ms"], "grade": r["grade"]}
+                        for r in results if isinstance(r, dict) and r.get("subjectId") in catalogue.subjects]}
+
+
+def load_confirmed_profile(uid: str) -> Dict[str, Any]:
+    """The caller's stored (confirmed) academicProfile with its server-computed readiness, for the recommendation
+    endpoint. An unconfirmed OCR draft is never returned. Read failures raise AcademicProfileError(UNAVAILABLE)."""
+    account_evidence = _account_evidence(uid)
+    snapshot = _snapshot(uid)
+    data = (snapshot.to_dict() or {}) if getattr(snapshot, "exists", False) else {}
+    stored = data.get(PROFILE_FIELD) if isinstance(data.get(PROFILE_FIELD), dict) else None
+    return {"profile": stored, "readiness": readiness(stored, account_evidence),
+            "account_evidence_type": account_evidence}
 
 
 # ------------------------------------------------------------------------------------------------ writes

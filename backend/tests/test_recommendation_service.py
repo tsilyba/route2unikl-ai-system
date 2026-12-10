@@ -659,7 +659,7 @@ class RecommendEndpointTests(FirestoreBackedTestCase):
             patcher = mock.patch(target, **kwargs)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = mock.patch("routes.assessment.generate_rag_assessment", new_callable=mock.AsyncMock)
+        patcher = mock.patch("routes.assessment.start_assessment_session", new_callable=mock.AsyncMock)
         self.ai = patcher.start()
         self.addCleanup(patcher.stop)
         patcher = mock.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})

@@ -5,7 +5,7 @@ Milestone 1.5A: FastAPI authentication & authorization tests.
 Run from the backend directory:
     python -m unittest discover -s tests -t . -v
 
-Safety: Firebase token verification, Firestore and the AI orchestrator are
+Safety: Firebase token verification, Firestore and the assessment service are
 mocked. These tests make no network calls, load no credentials, consume no
 AI provider quota, and never open ChromaDB.
 """
@@ -35,13 +35,14 @@ from firebase_admin import exceptions as firebase_exceptions  # noqa: E402
 from core import auth as core_auth  # noqa: E402
 from routes import assessment as assessment_routes  # noqa: E402
 from routes import auth_check as auth_check_routes  # noqa: E402
-from services import rag_orchestrator  # noqa: E402
+from services import assessment_providers  # noqa: E402
+from services import assessment_service  # noqa: E402
 
 STUDENT_UID = "student-uid-123"
 OTHER_STUDENT_UID = "other-student-uid-456"
 ADMIN_UID = "admin-uid-789"
 
-GENERATE_URL = "/api/assessment/generate-questions"
+START_URL = "/api/assessment/start"
 RECOMMEND_URL = "/api/assessment/recommend"
 ME_URL = "/api/auth/me"
 ADMIN_VERIFY_URL = "/api/admin/verify"
@@ -110,7 +111,7 @@ class AuthTestBase(unittest.TestCase):
         self.verify_mock = self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")  # never load the service account
         self.ai_mock = self.patch(
-            "routes.assessment.generate_rag_assessment",
+            "routes.assessment.start_assessment_session",
             new_callable=mock.AsyncMock,
             return_value=dict(MOCK_AI_RESULT),
         )
@@ -140,7 +141,7 @@ class AuthTestBase(unittest.TestCase):
 
 
 PROTECTED_ENDPOINTS = [
-    ("post", GENERATE_URL, {"interests": ["Computing"]}),
+    ("post", START_URL, {}),
     ("post", RECOMMEND_URL, COMPLETE_RECOMMEND_PAYLOAD),
     ("get", ME_URL, None),
     ("get", ADMIN_VERIFY_URL, None),
@@ -160,7 +161,7 @@ class TokenValidationTests(AuthTestBase):
         self.assert_no_protected_work_done()
 
     def test_non_bearer_scheme_returns_401(self):
-        response = self.call("post", GENERATE_URL, {"interests": []}, {"Authorization": "Basic c3R1ZGVudDpwYXNz"})
+        response = self.call("post", START_URL, {}, {"Authorization": "Basic c3R1ZGVudDpwYXNz"})
         self.assertEqual(response.status_code, 401)
         self.assert_no_protected_work_done()
 
@@ -207,7 +208,7 @@ class TokenValidationTests(AuthTestBase):
 
     def test_firebase_app_initialization_failure_returns_503_with_code(self):
         self.patch("core.auth._ensure_firebase_app", side_effect=FileNotFoundError("service account missing"))
-        response = self.call("post", GENERATE_URL, {"interests": []}, bearer("student-token"))
+        response = self.call("post", START_URL, {}, bearer("student-token"))
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json()["detail"]["code"], core_auth.AUTH_SERVICE_UNAVAILABLE)
         self.verify_mock.assert_not_called()
@@ -226,18 +227,23 @@ class TokenValidationTests(AuthTestBase):
 class StudentDataAuthorizationTests(AuthTestBase):
     """Scenarios 1, 2 & 5: own data allowed, other students' data rejected."""
 
-    def test_student_generates_questions_and_ai_fields_are_preserved(self):
-        response = self.call("post", GENERATE_URL, {"userId": STUDENT_UID, "interests": ["Computing"]}, bearer("student-token"))
+    def test_student_starts_own_assessment_with_the_token_uid(self):
+        response = self.call("post", START_URL, {"userId": STUDENT_UID}, bearer("student-token"))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), MOCK_AI_RESULT)  # incl. `source` and `model_used`, unchanged
-        self.ai_mock.assert_awaited_once_with(["Computing"])
+        self.assertEqual(response.json(), MOCK_AI_RESULT)
+        self.ai_mock.assert_awaited_once_with(STUDENT_UID)
 
-    def test_student_generates_questions_without_user_id(self):
-        response = self.call("post", GENERATE_URL, {"interests": ["Computing"]}, bearer("student-token"))
-        self.assertEqual(response.status_code, 200)
+    def test_student_starts_assessment_without_user_id_or_body(self):
+        self.assertEqual(self.call("post", START_URL, {}, bearer("student-token")).status_code, 200)
+        self.assertEqual(self.client.post(START_URL, headers=bearer("student-token")).status_code, 200)
 
-    def test_generate_questions_for_another_user_returns_403(self):
-        response = self.call("post", GENERATE_URL, {"userId": OTHER_STUDENT_UID, "interests": []}, bearer("student-token"))
+    def test_client_supplied_interests_are_refused(self):
+        response = self.call("post", START_URL, {"interests": ["Computing"]}, bearer("student-token"))
+        self.assertEqual(response.status_code, 422)
+        self.ai_mock.assert_not_awaited()
+
+    def test_start_assessment_for_another_user_returns_403(self):
+        response = self.call("post", START_URL, {"userId": OTHER_STUDENT_UID}, bearer("student-token"))
         self.assertEqual(response.status_code, 403)
         self.ai_mock.assert_not_awaited()
 
@@ -314,9 +320,9 @@ class ErrorDisclosureTests(AuthTestBase):
     def test_ai_failure_returns_generic_500(self):
         self.ai_mock.side_effect = RuntimeError(self.SECRET)
         with self.assertLogs("assessment_route", level="ERROR") as logs:
-            response = self.call("post", GENERATE_URL, {"interests": []}, bearer("student-token"))
+            response = self.call("post", START_URL, {}, bearer("student-token"))
         self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json()["detail"], "Failed to generate assessment. Please try again later.")
+        self.assertEqual(response.json()["detail"], "Failed to start the assessment. Please try again later.")
         self.assertNotIn(self.SECRET, response.text)
         self.assertNotIn(self.SECRET, "\n".join(logs.output))
 
@@ -330,41 +336,26 @@ class ErrorDisclosureTests(AuthTestBase):
         self.assertNotIn(self.SECRET, "\n".join(logs.output))
 
 
-class StaticFallbackPreservedTests(unittest.TestCase):
-    """Authenticated request + every AI provider failing -> the backend's existing
-    static fallback questions are still returned.
-
-    Runs the REAL orchestrator (`generate_rag_assessment`, prompt builder and
-    static fallback). Only the ChromaDB lookup and the three provider calls are
-    mocked, so no AI request is made and ChromaDB is never opened.
-    """
-
-    PROGRAM_CONTEXT = {
-        "program_id": "unikl_miit_foundation_computer",
-        "title": "Foundation in Computer Technology",
-        "campuses": "UniKL MIIT",
-        "pathway_category": "Computing & Digital Technology",
-        "specialisation": "Information Technology",
-        "document_text": "Foundation in Computer Technology (test context).",
-        "distance": 0.0,
-    }
+class NoStaticFallbackTests(unittest.TestCase):
+    """Student Batch 2: a provider failure is reported (503), never replaced by static fallback questions, another
+    provider or another model. Runs the REAL assessment service; only the profile gate, the session read, the
+    generation context and the single provider request are mocked (no AI request, no Firestore, no ChromaDB)."""
 
     def setUp(self):
         app = FastAPI()
         app.include_router(assessment_routes.router, prefix="/api/assessment")
         self.client = TestClient(app)
-
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")
-        self.patch("services.rag_orchestrator.retrieve_program_context", return_value=dict(self.PROGRAM_CONTEXT))
         self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
-        self.provider_mocks = [
-            self.patch(f"services.rag_orchestrator.{name}", new_callable=mock.AsyncMock, return_value=None)
-            for name in ("call_openai_cloud", "call_gemma_cloud", "call_ollama_cloud")
-        ]
-        # Mark every provider as configured so each one is attempted (and fails).
-        for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "OLLAMA_API_KEY"):
-            self.patch(f"services.rag_orchestrator.{key}", new="test-placeholder-not-a-real-key")
+        self.patch("services.assessment_service._snapshot", return_value=mock.MagicMock(exists=False))
+        self.patch("services.assessment_service.generation_context",
+                   return_value={"fields": [], "ignored_interests": 0, "programmes": {}, "role": "spm_leaver"})
+        self.patch("services.assessment_service.provider_configuration",
+                   return_value=assessment_providers.Configuration("openai", "approved-test-model", True, None))
+        self.provider = self.patch("services.assessment_providers.generate", new_callable=mock.AsyncMock,
+                                   side_effect=assessment_providers.ProviderError("unavailable"))
+        self.write = self.patch("services.assessment_service._write_session")
 
     def patch(self, target, **kwargs):
         patcher = mock.patch(target, **kwargs)
@@ -372,29 +363,21 @@ class StaticFallbackPreservedTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return mocked
 
-    def test_route_uses_the_real_orchestrator(self):
-        self.assertIs(assessment_routes.generate_rag_assessment, rag_orchestrator.generate_rag_assessment)
+    def test_route_uses_the_real_assessment_service(self):
+        self.assertIs(assessment_routes.start_assessment_session, assessment_service.start_session)
 
-    def test_static_fallback_returned_when_all_ai_providers_fail(self):
-        # The orchestrator print()s an emoji notice on this path; capture stdout so the
-        # test does not depend on the console encoding (pre-existing behaviour, untouched).
-        with contextlib.redirect_stdout(io.StringIO()) as console:
-            response = self.client.post(GENERATE_URL, json={"interests": ["Computing"]}, headers=bearer("student-token"))
-        self.assertIn("static fallback", console.getvalue())
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["source"], "RAG_CONTEXT_ENHANCED_FALLBACK")
-        self.assertEqual(body["model_used"], "static_fallback")
-        self.assertEqual(body["total_questions"], len(body["questions"]))
-        self.assertEqual(len(body["questions"]), 10)
-        for provider in self.provider_mocks:
-            provider.assert_awaited_once()
+    def test_provider_failure_is_reported_without_fallback_questions(self):
+        response = self.client.post(START_URL, json={}, headers=bearer("student-token"))
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"]["code"], "ASSESSMENT_PROVIDER_UNAVAILABLE")
+        self.assertNotIn("\"questions\"", response.text)
+        self.provider.assert_awaited_once()
+        self.write.assert_not_called()
 
     def test_authentication_is_checked_before_any_ai_provider(self):
-        response = self.client.post(GENERATE_URL, json={"interests": ["Computing"]})
+        response = self.client.post(START_URL, json={})
         self.assertEqual(response.status_code, 401)
-        for provider in self.provider_mocks:
-            provider.assert_not_awaited()
+        self.provider.assert_not_awaited()
 
 
 class MainAppWiringTests(unittest.TestCase):
