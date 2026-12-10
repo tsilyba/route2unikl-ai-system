@@ -106,6 +106,12 @@ class FakeRef:
             else:
                 doc[name] = _resolve(copy.deepcopy(value), now)
 
+    def set(self, data, retry=None, timeout=None):        # used only for OCR consent records (Student Batch 1B)
+        self.db.writes.append(("set", self.collection, self.id))
+        if self.db.write_error:
+            raise self.db.write_error
+        self.db.docs[self._key()] = _resolve(copy.deepcopy(data), self._tick())
+
 
 class FakeCollection:
     def __init__(self, db, name):
@@ -122,7 +128,7 @@ class FakeFirestore:
         self.read_error = self.write_error = None
 
     def collection(self, name):
-        if name not in ("results", "users"):
+        if name not in ("results", "users", "ocr_consents"):
             raise AssertionError(f"unexpected collection {name}")
         return FakeCollection(self, name)
 
@@ -468,6 +474,8 @@ class SuggestionTests(unittest.TestCase):
     def test_abbreviations_are_suggested_never_matched(self):
         self.assertEqual(profiles.abbreviation_suggestions("PEND. ISLAM"), ["PENDIDIKAN_ISLAM"])
         self.assertEqual(profiles.abbreviation_suggestions("Mate. Tamb."), ["MATEMATIK_TAMBAHAN"])
+        self.assertEqual(profiles.abbreviation_suggestions("B. MELAYU"), ["BAHASA_MELAYU"])
+        self.assertEqual(profiles.abbreviation_suggestions("SEJ."), ["SEJARAH"])
         for text in ("XYZ", "P. I.", "", None, "MA"):
             with self.subTest(text=text):
                 self.assertEqual(profiles.abbreviation_suggestions(text), [])

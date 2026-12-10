@@ -51,7 +51,7 @@ from services import account_action_service as actions  # noqa: E402
 
 USERS = "/api/admin/users"
 INCOMPLETE = "/api/admin/account-operations/incomplete-deletions"
-STUDENT_DATA = ("users", "results", "ai_assessments")
+STUDENT_DATA = ("users", "results", "ai_assessments", "ocr_consents")
 OWNER = {"Authorization": "Bearer owner"}  # the Firestore emulator's administrative credential (emulator only)
 
 
@@ -98,6 +98,9 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
                 {"results": [{"subject": "Mathematics", "grade": "A"}], "status": "submitted"})
             self.db.collection("ai_assessments").document(student.uid).set(
                 {"answers": [{"questionId": 1, "isCorrect": True}], "score": 100})
+            self.db.collection("ocr_consents").document(student.uid).set(      # Student Batch 1B consent record
+                {"version": "ocr-consent-test", "purpose": "spm_result_slip_reading", "provider": "gemini",
+                 "decision": "accepted", "recordedAt": SERVER_TIMESTAMP})
         return student
 
     def session(self, student):

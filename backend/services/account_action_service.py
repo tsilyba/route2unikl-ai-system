@@ -36,7 +36,8 @@ the whole operation succeeded:
            check_admin_before_data_deletion   the admin claim is re-read: never delete an administrator
            check_no_nested_data   none of the student's documents has subcollections (deleting a document
                              would orphan them); otherwise stop
-           delete_student_data   ONE atomic Firestore batch deletes users/, results/ and ai_assessments/{uid},
+           delete_student_data   ONE atomic Firestore batch deletes users/, results/, ai_assessments/ and
+                             ocr_consents/{uid} (the result-slip reading consent record, Student Batch 1B),
                              fenced by the record (version + 1 with a precondition): all or nothing
            confirm_data_removed   the documents are re-read and must all be absent
            check_admin_before_auth_deletion   the admin claim is re-read again
@@ -137,7 +138,7 @@ ACTIONS = (DISABLE, ENABLE, DELETE)
 
 # The student-owned documents a deletion removes: {collection}/{uid}. No other student data store exists
 # (no Firebase Storage, Realtime Database, backend files or ChromaDB student data; see PROJECT_STATUS.md).
-STUDENT_DATA_COLLECTIONS = ("users", "results", "ai_assessments")
+STUDENT_DATA_COLLECTIONS = ("users", "results", "ai_assessments", "ocr_consents")
 
 # Account states shown to administrators
 STATE_ACTIVE = "active"

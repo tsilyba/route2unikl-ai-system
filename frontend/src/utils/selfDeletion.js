@@ -17,7 +17,7 @@ export const SELF_DELETE_PATH = '/api/account/delete';
 
 export const SELF_DELETE_TEXT = Object.freeze({
   productionUnavailable: 'Deleting your account from the app is not available yet. Please contact the Route2UniKL administrator if you want your account and data deleted.',
-  warning: 'This permanently deletes your sign-in account and all your Route2UniKL data (profile, SPM results and AI assessment). It cannot be undone.',
+  warning: 'This permanently deletes your sign-in account and all your Route2UniKL data (profile, SPM results, result-slip reading consent and AI assessment). It cannot be undone.',
   passwordLabel: 'Enter your password to confirm',
   confirmLabel: 'Delete my account permanently',
   pendingLabel: 'Deleting…',

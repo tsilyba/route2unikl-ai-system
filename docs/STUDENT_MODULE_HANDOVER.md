@@ -104,6 +104,42 @@ results/{uid}
 - No provider keys in `VITE_*`; AI and OCR only through FastAPI (OCR needs the provider-terms and privacy review).
 - Live AI calls, seeders, `seed_chroma.py`, production or staging starts, and deployments need owner approval each time.
 - Rules changes: FIRESTORE_BASELINE procedure, emulator rules tests, run the Firebase CLI from outside the repository.
+- OCR (Student Batch 1B, PROJECT_STATUS.md section 8 AR): only through `/api/me/ocr/*`. Consent is recorded server-side
+  in `ocr_consents/{uid}` and is never sufficient on its own. Upload stays off until a provider in
+  `services/ocr_providers.POLICIES` is permitted for students; none is. The developer harness in
+  `backend/scripts/ocr_dev/` is for adults and fictional slips only.
+  Since AR.1:
+  - uploads are decoded with Pillow (`backend/requirements-ocr.txt`; without it reading stays off) and re-encoded
+    without metadata;
+  - unclear or missing grades are stored as `gradeUnresolved` and must be chosen by the student before confirming;
+  - `ocr_consents` is deleted with the account.
+
+  Setup: from `backend/`, run `.venv\Scripts\python.exe -m pip install -r requirements-ocr.txt` (also in any future
+  deployment).
+
+  AR.2, live benchmark v2 (6 Dec 2026, `gemini-3.5-flash-lite`, prompt `spm-slip-v2-2026-12-06`):
+  - 5/5 requests; 40/40 subjects; 37/37 readable grades; 3/3 ambiguous grades left unresolved; no identifiers;
+    mean 1,945 ms.
+  - This is accuracy on five **synthetic fictional slips** only, not real-world OCR accuracy on actual SPM slips,
+    which has not been measured.
+  - Reports stay outside the repository (`%USERPROFILE%\route2unikl-ocr-dev\`), never committed.
+  - Gemini remains blocked for students.
+
+  AR.3 (7 Dec 2026):
+  - Owner and supervisor kept Google AI Studio (Gemini) as the provider. That decision does not resolve Gemini's
+    under-18 terms, so live OCR stays off for real students and cloud deployments.
+  - A local developer demonstration exists, off by default. It needs all of: emulator mode, a uid listed in
+    `ROUTE2UNIKL_OCR_DEMO_DEVELOPER_UIDS`, a verified fixture folder, and the key in the server environment only.
+    Only byte-identical fictional fixtures are sent to Gemini; everything else in the pipeline is unchanged.
+
+  AR.4 (10 Dec 2026, accepted and committed):
+  - Owner live browser UAT of the demonstration passed: consent modal; a fictional slip read by
+    `gemini-3.5-flash-lite`; all six subjects recognised; all three ambiguous grades highlighted and left unresolved;
+    manual correction and confirmation; the profile persisted after a refresh. One synthetic slip, not a real-world
+    accuracy measure.
+  - Consent notice v3 (`ocr-consent-2026-12-10-v3`): no longer promises that grades are "never guessed"; it says the
+    reading can be wrong and must be checked. v2 consents are outdated.
+  - Gemini stays limited to the local fictional-slip demonstration; real students and cloud deployments stay blocked.
 
 ## 5. Remaining tasks (PROPOSED order; each step separately approved)
 

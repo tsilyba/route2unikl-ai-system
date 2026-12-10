@@ -15,7 +15,9 @@ Covers: strict student-data enforcement with real emulator tokens (auth_time fro
 old sessions after Enable (including a refreshed earlier session, audit finding M3), missing and malformed
 records, Disable/Enable lock hardening and concurrency, stale Enable, and the student self-service
 deletion (recent sign-in, own account only, recovery). No AI provider is called: the assessment handlers'
-AI and recommendation functions are replaced by stubs.
+AI and recommendation functions are replaced by stubs. Student fixtures save a ready academic profile through
+services/academic_profile_service (the Student Batch 1 assessment gate is exercised, never bypassed; test_01 also
+checks that a student without a profile is refused with 409 ACADEMIC_PROFILE_NOT_READY).
 """
 import os
 import sys
@@ -46,13 +48,22 @@ from firebase_admin import exceptions as firebase_exceptions  # noqa: E402
 from google.cloud.firestore import SERVER_TIMESTAMP  # noqa: E402
 
 from core import firebase as core_firebase  # noqa: E402
+from services import academic_profile_service as profiles  # noqa: E402
 from services import account_action_service as actions  # noqa: E402
 
 USERS = "/api/admin/users"
 SELF_DELETE = "/api/account/delete"
 INCOMPLETE = "/api/admin/account-operations/incomplete-deletions"
-STUDENT_DATA = ("users", "results", "ai_assessments")
+STUDENT_DATA = ("users", "results", "ai_assessments", "ocr_consents")
 OWNER = {"Authorization": "Bearer owner"}  # the Firestore emulator's administrative credential (emulator only)
+# A complete SPM profile (Student Batch 1): question generation is gated on a ready academic profile with a feasible
+# intake (routes/assessment.require_ready_academic_profile). Fixtures save it through the real service, never by
+# writing a document that only looks ready.
+READY_PROFILE = {"qualification": "SPM", "exam_year": 2025, "intended_intake": "2027-JUL", "declaration_complete": True,
+                 "expected_revision": None,
+                 "results": [{"subject_id": "BAHASA_MELAYU", "grade": "A"}, {"subject_id": "BAHASA_INGGERIS", "grade": "B+"},
+                             {"subject_id": "MATEMATIK", "grade": "A-"}, {"subject_id": "SEJARAH", "grade": "B"},
+                             {"subject_id": "FIZIK", "grade": "C+"}]}
 
 
 class AccountLifecycleEmulatorTests(unittest.TestCase):
@@ -91,8 +102,13 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
         student = SimpleNamespace(uid=firebase_auth.get_user_by_email(body["email"]).uid,
                                   email=body["email"], password=body["password"])
         if with_records:
-            self.db.collection("results").document(student.uid).set({"results": [{"subject": "Mathematics", "grade": "A"}]})
+            # The academic profile (and its legacy mirror in results/{uid}) through the same validation as the API.
+            profiles.save_profile(student.uid, student.email, dict(READY_PROFILE))
+            self.assertTrue(profiles.assessment_gate(student.uid)["allowed"], "fixture: a ready academic profile")
             self.db.collection("ai_assessments").document(student.uid).set({"answers": [{"isCorrect": True}]})
+            self.db.collection("ocr_consents").document(student.uid).set(      # Student Batch 1B consent record
+                {"version": "ocr-consent-test", "purpose": "spm_result_slip_reading", "provider": "gemini",
+                 "decision": "declined", "recordedAt": SERVER_TIMESTAMP})
         return student
 
     def session(self, student):
@@ -151,6 +167,13 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
         token, _ = self.session(student)
         for path in ("generate-questions", "recommend"):
             self.assertEqual(self.assessment(token, path).status_code, 200, path)
+
+        # The academic readiness gate still applies to an active account: no saved profile, no questions.
+        unprepared = self.registered_student(with_records=False)
+        unprepared_token, _ = self.session(unprepared)
+        response = self.assessment(unprepared_token)
+        self.assertEqual(self.code(response), (409, "ACADEMIC_PROFILE_NOT_READY"))
+        self.assertEqual(response.json()["detail"]["reason"], "profile_not_ready")
 
         legacy = new_student()  # no access record
         self.assertEqual(self.code(self.assessment(self.session(legacy)[0])), (403, "ACCOUNT_ACCESS_DENIED"))

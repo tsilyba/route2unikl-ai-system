@@ -21,8 +21,8 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 | Database | Cloud Firestore, project `route2unikl` — `firestore.rules`, `firebase.json` |
 | RAG | ChromaDB persistent store `backend/chroma_db/`, ONNX MiniLM-L6-v2 embeddings — `backend/core/chroma.py` |
 | AI (backend) | `backend/services/rag_orchestrator.py`: OpenAI → Gemma via Gemini API → Ollama Cloud → static fallback; keys only in `backend/.env` |
-| AI (browser) | None. Browser-side Gemini OCR is temporarily disabled (M1.5C deferred); `UploadResults.jsx` offers manual results entry |
-| OCR (future) | Preferred: React → authenticated FastAPI → Gemini API, subject to a provider-terms and privacy review |
+| AI (browser) | None. The browser never calls an OCR or AI provider; manual results entry always works |
+| OCR (Student Batch 1B) | React → authenticated FastAPI (`routes/student_ocr.py`, `services/ocr_service.py`, `services/ocr_providers.py`), consent- and policy-gated. **Off for students and every cloud deployment:** no provider is permitted (Gemini's terms exclude under-18 use; the supervisor's provider decision and student consent do not change that). A local developer demonstration (`ROUTE2UNIKL_OCR_DEMO_MODE`, emulator mode only, listed developer uids, approved fictional fixtures only) is off by default. Needs Pillow from `backend/requirements-ocr.txt`. Developer harness `backend/scripts/ocr_dev/`: adults, fictional slips, owner-approved live runs only |
 | Programme data | `frontend/src/assets/unikl_foundation_testplan.json` (35 programmes), Firestore `programs`, ChromaDB |
 
 ## Responsibilities and trust boundaries
@@ -48,6 +48,7 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 | Frontend lint / build | `frontend/` | `npm run lint` · `npm run build` (a build needs `VITE_ROUTE2UNIKL_ENV` set in the terminal; without it the bundle shows only an error page) |
 | Frontend unit tests (Node test runner; no browser, Firebase or network) | `frontend/` | `node --test "src/**/*.test.js"` |
 | Backend server, day-to-day (local emulators; frontend expects port 8000) | `backend/` (venv active) | Set `ROUTE2UNIKL_FIREBASE_MODE=emulator` and the emulator variables, then `python -m uvicorn main:app --host 127.0.0.1 --port 8000` (see "Backend Firebase mode" below) |
+| Backend OCR dependency (Pillow; without it OCR reports itself unavailable and the OCR tests fail) | `backend/` | `.venv\Scripts\python.exe -m pip install -r requirements-ocr.txt` |
 | Backend tests (mocked: no network, AI or ChromaDB) | `backend/` | `python -m unittest discover -s tests -t . -v` |
 | Firestore rules tests (local emulator, `demo-route2unikl`) | `firestore-tests/` | `npm test` |
 

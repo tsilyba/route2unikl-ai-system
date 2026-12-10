@@ -231,7 +231,7 @@ export const getConfirmation = (action, { name, resume = false, email, uid } = {
       title: resume ? 'Finish deleting this account?' : 'Permanently delete this account?',
       message: resume
         ? 'The unfinished deletion will continue: the sign-in account and any remaining student data will be permanently deleted.'
-        : `${who}'s sign-in account and all their data (profile, SPM results and AI assessment) will be permanently deleted.`,
+        : `${who}'s sign-in account and all their data (profile, SPM results, result-slip reading consent and AI assessment) will be permanently deleted.`,
       warning: 'This cannot be undone. Deleted accounts and data cannot be restored.',
       confirmLabel: resume ? 'Resume deletion' : 'Delete permanently',
       pendingLabel: 'Deleting…',

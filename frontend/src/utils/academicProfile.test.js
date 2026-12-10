@@ -17,6 +17,7 @@ import {
   readinessInfo,
   rowsFromReview,
   searchSubjects,
+  unresolvedGradeRows,
 } from './academicProfile.js';
 
 const REFERENCE = {
@@ -99,6 +100,31 @@ describe('search and review', () => {
     assert.deepEqual(rows.map((r) => [r.subjectId, r.grade]), [['BAHASA_MELAYU', 'A'], ['', 'A'], ['FIZIK', '']]);
     assert.deepEqual(rows[1].suggestions, ['PENDIDIKAN_ISLAM']);
     assert.equal(rows[1].originalText, 'PEND. ISLAM');
+    assert.deepEqual(rows.map((r) => r.gradeUnresolved), [false, false, true]);
+  });
+
+  test('unresolved OCR grades are never pre-filled, are counted, and block confirmation until corrected', () => {
+    const rows = rowsFromReview([
+      { text: 'BAHASA MELAYU', grade: 'A', subject_id: 'BAHASA_MELAYU', normalised_grade: 'A', grade_needs_correction: false, suggested_subject_ids: [] },
+      { text: 'MATEMATIK', grade: 'A/B', subject_id: 'MATEMATIK', normalised_grade: null, grade_needs_correction: true, suggested_subject_ids: [] },
+      { text: 'SEJARAH', grade: 'B', subject_id: 'SEJARAH', normalised_grade: null, grade_needs_correction: true, suggested_subject_ids: [] },
+    ]);
+    assert.deepEqual(rows.map((r) => r.grade), ['A', '', '']);
+    assert.equal(unresolvedGradeRows(rows).length, 2);
+    const form = { qualification: 'SPM', examYear: 2025, intake: '', rows, declaration: true };
+    const { errors } = checkForm(form, REFERENCE);
+    assert.ok(errors.some((e) => e === 'Row 2: the grade for "MATEMATIK" was not clear on the slip (read as "A/B"). Choose the grade shown on your slip, or remove the row.'));
+    assert.ok(errors.some((e) => e.startsWith('Row 3: the grade for "SEJARAH" was not clear')));
+    const corrected = { ...form, rows: rows.map((r) => (r.grade ? r : { ...r, grade: 'B' })) };
+    assert.equal(unresolvedGradeRows(corrected.rows).length, 0);
+    assert.deepEqual(checkForm(corrected, REFERENCE).errors, []);
+  });
+
+  test('a reviewed row with nothing usable is not silently dropped', () => {
+    const rows = rowsFromReview([{ text: 'XQZ', grade: '', subject_id: null, normalised_grade: null, grade_needs_correction: true, suggested_subject_ids: [] }]);
+    const form = { qualification: 'SPM', examYear: 2025, intake: '', rows, declaration: true };
+    assert.equal(checkForm(form, REFERENCE).errors.length, 2);
+    assert.equal(buildPayload({ ...form, rows: [] }, 1).results.length, 0, 'removing the row is the other correction');
   });
 });
 

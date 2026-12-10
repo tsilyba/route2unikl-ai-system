@@ -17,6 +17,7 @@ from routes.admin_programme_drafts import (router as admin_drafts_router,
 from routes.admin_overview import router as admin_overview_router
 from routes.student_academic_profile import (ocr_simulation_enabled, router as student_profile_router,
                                               simulation_router as student_ocr_simulation_router)
+from routes.student_ocr import router as student_ocr_router
 from routes.admin_system import (public_router as announcements_public_router, router as admin_system_router,
                                  write_router as admin_system_write_router)
 
@@ -57,6 +58,10 @@ app.include_router(admin_system_router, prefix="/api/admin/system", tags=["Admin
 app.include_router(announcements_public_router, prefix="/api/announcements", tags=["Announcements"])
 # Student academic profile (Student Batch 1): the only writer of results/{uid}; identity from the verified token.
 app.include_router(student_profile_router, prefix="/api/me", tags=["Student academic profile"])
+# Result-slip reading (Student Batch 1B): uploads are refused unless a provider is configured AND permitted for
+# students by policy (none is today) and current consent is recorded. The local developer demonstration (emulator
+# only, listed developer uids, approved fictional slips only) is gated separately in services/ocr_service.py.
+app.include_router(student_ocr_router, prefix="/api/me/ocr", tags=["Student result-slip reading"])
 if ocr_simulation_enabled():
     app.include_router(student_ocr_simulation_router, prefix="/api/me",
                        tags=["Student academic profile (local emulator only)"])

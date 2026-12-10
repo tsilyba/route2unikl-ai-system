@@ -9,19 +9,21 @@ unless ALL of these hold (checked before anything is written):
   * ROUTE2UNIKL_DISPOSABLE_EMULATOR=1 (explicit opt-in; without it every test is skipped);
   * the backend is in emulator mode for the project demo-route2unikl-disposable (never demo-route2unikl);
   * FIRESTORE_EMULATOR_HOST is a loopback address on a port other than 8080;
-  * the collections this module touches (results, account_access, users) are empty at the start.
+  * the collections this module touches (results, account_access, users, ocr_consents) are empty at the start.
 
 How to run: exactly as integration_tests/test_admin_writes_disposable_emulator.py (Firebase CLI from a directory
 OUTSIDE the repository, `firebase emulators:exec --only firestore --project demo-route2unikl-disposable --config
 <scratch firebase.json>`), with the module name integration_tests.test_student_profile_disposable_emulator.
 Token verification is replaced by the shared fake tokens (no Auth emulator, no account is created); synthetic students
-and results only; no AI provider, image or result slip is involved.
+and results only; no AI provider or result slip is involved (test_09 uploads a synthetic image built here).
 """
 import datetime
+import io
 import logging
 import os
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -40,13 +42,16 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from core import firebase as core_firebase  # noqa: E402
 from routes import student_academic_profile as routes  # noqa: E402
+from routes import student_ocr as ocr_routes  # noqa: E402
 from services import academic_profile_service as profiles  # noqa: E402
+from services import ocr_providers as ocr_providers  # noqa: E402
+from services import ocr_service as ocr  # noqa: E402
 from services import recommendation_service as legacy  # noqa: E402
 from tests.test_auth import STUDENT_UID, OTHER_STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 
 PROJECT = "demo-route2unikl-disposable"
 MAIN_PROJECT = "demo-route2unikl"
-COLLECTIONS = ("results", "account_access", "users")
+COLLECTIONS = ("results", "account_access", "users", "ocr_consents")
 URL = "/api/me/academic-profile"
 DISABLED_UID = "disabled-student-uid-321"
 LEGACY_UID = "legacy-student-uid-654"
@@ -127,6 +132,7 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
         app = FastAPI()
         app.include_router(routes.router, prefix="/api/me")
         app.include_router(routes.simulation_router, prefix="/api/me")
+        app.include_router(ocr_routes.router, prefix="/api/me/ocr")
         self.client = TestClient(app)
         for name in ("services.academic_profile_service", "auth", "core.student_access"):
             logging.getLogger(name).setLevel(logging.CRITICAL)
@@ -255,6 +261,51 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
         self.assertEqual(stored(SCHOOL_UID)["academicProfile"]["evidenceType"], "current_school_grades")
         self.assertEqual(stored(STUDENT_UID)["academicProfile"]["evidenceType"], "actual_spm")
         self.assertEqual(self.client.post(f"{URL}/ocr-draft/simulate", headers=SCHOOL).status_code, 422)
+
+    def test_09_ocr_consent_and_reading_with_a_mocked_permitted_provider(self):
+        """Student Batch 1B: a stand-in provider (no network) marked as permitted for this test only."""
+        from PIL import Image, ImageDraw, PngImagePlugin        # requirements-ocr.txt: the endpoint decodes uploads
+        picture = Image.new("RGB", (800, 600), "white")
+        ImageDraw.Draw(picture).text((40, 40), "FICTIONAL TEST DATA  SEJARAH A  MATEMATIK A/B", fill="black")
+        info = PngImagePlugin.PngInfo()
+        info.add_text("Comment", "x" * 2048)
+        buffer = io.BytesIO()
+        picture.save(buffer, format="PNG", pnginfo=info)
+        image = buffer.getvalue()
+
+        class StandIn:
+            async def extract(self, data, mime):
+                return [{"subject": "SEJARAH", "grade": "A", "grade_status": "clear"},
+                        {"subject": "MATEMATIK", "grade": "A/B", "grade_status": "unclear"},
+                        {"subject": "NAMA: CALON FIKSYEN", "grade": ""}]
+        policies = {**ocr_providers.POLICIES,
+                    "gemini": replace(ocr_providers.POLICIES["gemini"], student_use_permitted=True)}
+        before = stored(STUDENT_UID)
+        with mock.patch.dict("os.environ", {"ROUTE2UNIKL_OCR_PROVIDER": "gemini"}), \
+                mock.patch.object(ocr_providers, "POLICIES", policies), \
+                mock.patch.object(ocr, "build_provider", return_value=StandIn()):
+            ocr.RATE_LIMITER.reset()
+            upload = {**STUDENT, "Content-Type": "image/png"}
+            refused = self.client.post("/api/me/ocr/result-slip", content=image, headers=upload)
+            self.assertEqual(refused.json()["detail"]["code"], "OCR_CONSENT_REQUIRED")
+            notice = ocr.consent_notice()
+            consent = self.client.post("/api/me/ocr/consent", headers=STUDENT, json={
+                "version": notice["version"], "purpose": notice["purpose"], "provider": notice["provider"],
+                "accepted": True})
+            self.assertEqual(consent.status_code, 200, consent.text)
+            record = STATE["db"].collection("ocr_consents").document(STUDENT_UID).get().to_dict()
+            self.assertEqual(record["decision"], "accepted")
+            self.assertIsInstance(record["recordedAt"], datetime.datetime)       # real server timestamp
+            response = self.client.post("/api/me/ocr/result-slip", content=image, headers=upload)
+            self.assertEqual(response.status_code, 200, response.text)
+        after = stored(STUDENT_UID)
+        self.assertEqual(after["ocrDraft"]["entries"], [{"text": "SEJARAH", "grade": "A"},
+                                                        {"text": "MATEMATIK", "grade": "A/B", "gradeUnresolved": True}])
+        view = self.client.get(URL, headers=STUDENT).json()["ocr_draft"]
+        self.assertEqual((view["grades_needing_correction"], view["entries"][1]["normalised_grade"]), (1, None))
+        self.assertEqual(after["ocrDraft"]["origin"], "provider")
+        self.assertEqual((after["academicProfile"], after["results"]), (before["academicProfile"], before["results"]))
+        self.assertIsNone(STATE["db"].collection("ocr_consents").document(OTHER_STUDENT_UID).get().to_dict())
 
 
 if __name__ == "__main__":

@@ -9,15 +9,17 @@
 // progress, a result-slip reading under review, or while the server's assessment gate does not allow it. The
 // assessment route checks the same gate on the server, so this is not the only protection.
 //
-// Result-slip reading (OCR): uploading a slip stays unavailable until the provider, privacy, age and consent review is
-// complete. A reading stored by the server (later: the provider route; now: the emulator-only simulation) is shown
-// for review; it becomes the profile only when the student corrects and confirms it. SPM leavers only.
+// Result-slip reading (OCR, Student Batch 1B; SPM leavers only): ResultSlipReader shows the server's privacy notice
+// and records consent, and offers an upload only when the server reports a provider permitted by policy (none is
+// today). A reading stored by the server (provider route or the emulator-only simulation) is shown for review; it
+// becomes the profile only when the student corrects and confirms it.
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { auth, capabilities, db } from '../../firebase';
 import AcademicProfileForm from './AcademicProfileForm';
+import ResultSlipReader from './ResultSlipReader';
 import {
   EVIDENCE_LABELS,
   buildPayload,
@@ -231,14 +233,27 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
               <section className="rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50 p-5 text-sm">
                 <h3 className="font-bold text-gray-800">Reading your result slip</h3>
                 {!draft && (
-                  <p className="mt-1 text-gray-600">Uploading a photo of your result slip is not available yet. Please enter your subjects and grades in the form.</p>
+                  <ResultSlipReader disabled={saving || mode.kind === 'ocr'} onReading={(updated) => {
+                    setData(updated);
+                    // Straight to the review of the new reading; nothing is saved until the student confirms.
+                    startMode('ocr', { ...formFromProfile(updated.profile), rows: rowsFromReview(updated.ocr_draft?.entries ?? []), declaration: false });
+                    const unclear = updated.ocr_draft?.grades_needing_correction ?? 0;
+                    setBanner({ tone: 'success', text: `Your result slip has been read. Review the reading: check every subject and grade, correct anything wrong, then confirm.${unclear ? ` ${unclear === 1 ? '1 grade' : `${unclear} grades`} could not be read clearly and must be chosen by you.` : ''}` });
+                  }} />
                 )}
                 {draft && (
                   <div className="mt-2 space-y-2">
                     <p className="text-gray-700">{draft.expired
-                      ? 'A reading of your result slip has expired. Please enter your results instead.'
+                      ? 'A reading of your result slip has expired and can no longer be confirmed. Please enter your results instead; the expired reading is removed when you next save, or you can discard it now.'
                       : 'A reading of your result slip is waiting. Check every subject and grade, correct anything wrong, then confirm.'}</p>
+                    {!draft.expired && draft.grades_needing_correction > 0 && (
+                      <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-amber-900">
+                        {draft.grades_needing_correction === 1 ? '1 grade' : `${draft.grades_needing_correction} grades`} could not be read
+                        clearly. You will need to choose {draft.grades_needing_correction === 1 ? 'it' : 'them'} before confirming.
+                      </p>
+                    )}
                     {draft.origin === 'simulated' && <p className="text-xs text-amber-700">Sample reading for development; not from a real result slip.</p>}
+                    {draft.origin === 'developer_demo' && <p className="text-xs text-purple-800">Developer demonstration reading of a fictional result slip.</p>}
                     <div className="flex flex-wrap gap-2">
                       {!draft.expired && mode.kind !== 'ocr' && (
                         <button type="button" className="rounded-lg bg-blue-600 px-3 py-2 font-bold text-white hover:bg-blue-700 cursor-pointer"

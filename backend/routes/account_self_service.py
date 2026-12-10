@@ -4,7 +4,7 @@ Student self-service account deletion (M3C): LOCAL EMULATOR TESTING ONLY.
 
   POST /api/account/delete   body {"confirm_uid": "<the caller's own uid>"}
                              permanently deletes the signed-in student's own account (Firebase
-                             Authentication account, users/, results/ and ai_assessments/{uid}), or resumes
+                             Authentication account, users/, results/, ai_assessments/ and ocr_consents/{uid}), or resumes
                              the student's own unfinished deletion. Replaces the unsafe browser deletion in
                              Profile.jsx (S4, FL6, DL5).
 

@@ -7,6 +7,10 @@
 // classifies them from the account's student type and computes readiness.
 //
 // Form 4/5 students enter CURRENT SCHOOL GRADES for predictive guidance: never described as SPM results or a slip.
+//
+// Reviewing a result-slip reading (Student Batch 1B): a grade the reader could not resolve (unclear, ambiguous or
+// missing on the slip) is never pre-filled. Its row is highlighted until the student chooses the grade or removes the
+// row, and the submit button stays disabled while any remains. The backend refuses any grade outside the list anyway.
 import { useState } from 'react';
 import SubjectPicker from './SubjectPicker';
 import {
@@ -17,6 +21,7 @@ import {
   intakeChoices,
   qualificationLabel,
   subjectNameFor,
+  unresolvedGradeRows,
 } from '../../utils/academicProfile';
 import { formatIntake } from '../../utils/adminLabels';
 
@@ -29,6 +34,7 @@ const AcademicProfileForm = ({ reference, initialForm, studentType, submitLabel,
   const isSchool = studentType === 'form_4_5';
   const isSpm = form.qualification === 'SPM';
   const { notes } = checkForm(form, reference);
+  const unresolved = unresolvedGradeRows(form.rows).length;
   const chosen = form.rows.map((r) => r.subjectId).filter(Boolean);
   const intakes = intakeChoices(reference, form.examYear);
   const chosenIntake = intakes.find((i) => i.value === form.intake);
@@ -55,7 +61,7 @@ const AcademicProfileForm = ({ reference, initialForm, studentType, submitLabel,
   };
 
   return (
-    <form onSubmit={submit} className="space-y-5">
+    <form id="academic-profile-form" onSubmit={submit} className="space-y-5">
       {intro}
       {isSchool && (
         <p className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
@@ -117,8 +123,17 @@ const AcademicProfileForm = ({ reference, initialForm, studentType, submitLabel,
           <p className="text-xs text-gray-500">
             Search by subject name (Malay or English) or SPM code. Choose “TH” if you did not sit a subject.
           </p>
-          {form.rows.map((row, index) => (
-            <div key={index} className="rounded-xl border bg-white p-2 shadow-sm">
+          {unresolved > 0 && (
+            <p role="alert" className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-sm font-semibold text-amber-900">
+              {unresolved === 1 ? '1 grade' : `${unresolved} grades`} could not be read clearly from your slip and
+              {unresolved === 1 ? ' is' : ' are'} highlighted below. Choose each grade exactly as shown on your slip, or
+              remove the row, before confirming. Check the other grades against your slip too.
+            </p>
+          )}
+          {form.rows.map((row, index) => {
+            const needsGrade = row.gradeUnresolved && !row.grade;
+            return (
+            <div key={index} className={`rounded-xl border p-2 shadow-sm ${needsGrade ? 'border-2 border-amber-400 bg-amber-50' : 'bg-white'}`}>
               {row.originalText && (
                 <p className="mb-1 text-xs text-gray-500">
                   Read as: <span className="font-semibold">{row.originalText}</span> ({row.originalGrade || 'no grade'})
@@ -133,12 +148,21 @@ const AcademicProfileForm = ({ reference, initialForm, studentType, submitLabel,
                   {!row.subjectId && !row.suggestions?.length && <span> · Not recognised: choose the subject yourself.</span>}
                 </p>
               )}
+              {needsGrade && (
+                <p id={`grade-help-${index}`} className="mb-1 text-xs font-bold text-amber-800">
+                  ⚠ Grade not clear on the slip{row.originalGrade ? ` (read as “${row.originalGrade}”)` : ' (no grade read)'}: choose the grade shown on your slip, or remove this row.
+                </p>
+              )}
+              {row.gradeUnresolved && row.grade && (
+                <p className="mb-1 text-xs text-green-700">Grade chosen by you.</p>
+              )}
               <div className="flex gap-2">
                 <SubjectPicker subjects={reference.subjects} value={row.subjectId} excludeIds={chosen} disabled={pending}
                   label={`Subject ${index + 1}`} onChange={(id) => setRow(index, { subjectId: id })} />
                 <select aria-label={`Grade for subject ${index + 1}`} value={row.grade} disabled={pending}
+                  aria-invalid={needsGrade || undefined} aria-describedby={needsGrade ? `grade-help-${index}` : undefined}
                   onChange={(e) => setRow(index, { grade: e.target.value })}
-                  className="w-24 p-2 border rounded-lg text-center font-black text-blue-600 bg-white focus:ring-2 focus:ring-blue-400">
+                  className={`w-24 p-2 border rounded-lg text-center font-black text-blue-600 bg-white focus:ring-2 focus:ring-blue-400 ${needsGrade ? 'border-2 border-amber-500' : ''}`}>
                   <option value="">Grade</option>
                   {reference.grades.map((g) => <option key={g} value={g}>{g}</option>)}
                   <option value={reference.absent_grade}>TH (did not sit)</option>
@@ -148,7 +172,8 @@ const AcademicProfileForm = ({ reference, initialForm, studentType, submitLabel,
                   className="px-2 text-gray-400 hover:text-red-600 cursor-pointer">✕</button>
               </div>
             </div>
-          ))}
+            );
+          })}
           <button type="button" disabled={pending || form.rows.length >= reference.max_results}
             onClick={() => setForm({ ...form, rows: [...form.rows, emptyRow()] })}
             className="text-xs font-bold text-blue-600 hover:underline disabled:text-gray-400 disabled:no-underline cursor-pointer">
@@ -188,8 +213,9 @@ const AcademicProfileForm = ({ reference, initialForm, studentType, submitLabel,
       )}
 
       <div className="flex flex-col gap-3 sm:flex-row">
-        <button type="submit" disabled={pending}
-          className="flex-1 py-3 bg-green-600 text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transition disabled:opacity-60 cursor-pointer">
+        <button type="submit" disabled={pending || unresolved > 0}
+          aria-describedby={unresolved > 0 ? 'unresolved-grades-blocker' : undefined}
+          className="flex-1 py-3 bg-green-600 text-white font-bold rounded-xl shadow-lg hover:bg-green-700 transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer">
           {pending ? 'Saving…' : submitLabel}
         </button>
         {onCancel && (
@@ -197,6 +223,11 @@ const AcademicProfileForm = ({ reference, initialForm, studentType, submitLabel,
             className="py-3 px-6 border border-gray-300 bg-white font-bold rounded-xl hover:bg-gray-50 cursor-pointer">Cancel</button>
         )}
       </div>
+      {unresolved > 0 && (
+        <p id="unresolved-grades-blocker" className="text-sm font-semibold text-amber-800">
+          Choose the {unresolved === 1 ? 'highlighted grade' : `${unresolved} highlighted grades`} (or remove {unresolved === 1 ? 'that row' : 'those rows'}) to continue.
+        </p>
+      )}
     </form>
   );
 };

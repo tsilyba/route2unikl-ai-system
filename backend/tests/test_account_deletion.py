@@ -77,6 +77,7 @@ class DeletionFlowTests(DeletionTestBase):
             ("account_access", "update", "deleting"),   # Firestore and backend access closed first
             ("auth", "disabled"),                       # no sign-in, no token refresh
             ("users", "delete"), ("results", "delete"), ("ai_assessments", "delete"),
+            ("ocr_consents", "delete"),                 # Student Batch 1B: the result-slip consent record
             ("account_access", "update", "deleting"),   # the same atomic batch fences the record
             ("auth", "deleted"),                        # only after the data is confirmed gone
             ("account_access", "update", "deleted"),    # the tombstone, last
@@ -101,7 +102,8 @@ class DeletionFlowTests(DeletionTestBase):
         self.assertNotIn(("auth", "disabled"), self.timeline(), "already disabled")
         self.assertEqual(self.data(), ALL_ABSENT)
         self.assertEqual(self.record(), {"state": "deleted", "version": 5})
-        self.assertEqual(self.audits()[0]["dataPresentBefore"], {"users": True, "results": False, "ai_assessments": False})
+        self.assertEqual(self.audits()[0]["dataPresentBefore"], {"users": True, "results": False, "ai_assessments": False,
+                                                              "ocr_consents": False})
 
     def test_a_student_without_documents_is_deleted_without_an_empty_batch(self):
         self.student(record=ACTIVE)
@@ -346,7 +348,8 @@ class DeletionRecoveryTests(DeletionTestBase):
             error = self.assert_error(actions.OPERATION_INCOMPLETE, self.delete)
         self.assertEqual((error.failed_step, error.reason), (actions.STEP_VERIFY, "DATA_REMAINS"))
         [audit] = self.audits()
-        self.assertEqual(audit["dataPresentAfter"], {"users": False, "results": True, "ai_assessments": False})
+        self.assertEqual(audit["dataPresentAfter"], {"users": False, "results": True, "ai_assessments": False,
+                                                 "ocr_consents": False})
         # The tombstone is final, so a resume does not delete the late document: it reports it, never success.
         error = self.assert_error(actions.OPERATION_INCOMPLETE, self.delete)
         self.assertEqual((error.failed_step, error.reason), (actions.STEP_CONFIRM_DATA_REMOVED, "DATA_REMAINS"))

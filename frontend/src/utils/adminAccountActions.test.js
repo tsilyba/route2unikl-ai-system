@@ -348,7 +348,7 @@ describe('M3B-3 deletion confirmation', () => {
   test('the dialog warns that deletion is permanent and requires the email address typed in full', () => {
     const confirmation = getConfirmation('delete', { name: 'Aisyah', email: 'Aisyah@Example.test', uid: 'uid-1' });
     assert.equal(confirmation.title, 'Permanently delete this account?');
-    assert.match(confirmation.message, /^Aisyah's sign-in account and all their data \(profile, SPM results and AI assessment\)/);
+    assert.match(confirmation.message, /^Aisyah's sign-in account and all their data \(profile, SPM results, result-slip reading consent and AI assessment\)/);
     assert.match(confirmation.warning, /cannot be undone/);
     assert.equal(confirmation.tone, 'danger');
     assert.equal(confirmation.confirmLabel, 'Delete permanently');

@@ -63,16 +63,25 @@ export const formFromProfile = (profile) => (profile
   : { qualification: 'SPM', examYear: '', intake: '', rows: defaultRows(), declaration: false });
 
 // Rows from reviewed text entries (legacy results or an OCR reading): matched subjects are pre-selected; anything
-// unmatched keeps its original text and suggestions so the student can correct it. Nothing is guessed.
+// unmatched keeps its original text and suggestions so the student can correct it. Nothing is guessed: a grade the
+// server could not resolve (unclear, ambiguous or missing on the slip) is left empty and marked for correction.
 export const rowsFromReview = (entries) => entries.map((entry) => ({
   subjectId: entry.subject_id ?? '',
   grade: entry.normalised_grade ?? '',
   originalText: entry.text,
   originalGrade: entry.grade,
+  gradeUnresolved: entry.grade_needs_correction ?? !entry.normalised_grade,
   suggestions: entry.subject_id ? [] : entry.suggested_subject_ids ?? [],
 }));
 
-const isFilled = (row) => Boolean(row.subjectId || row.grade);
+// A reviewed row (it has original text) counts even when empty, so it is never silently dropped: the student
+// corrects it or removes it.
+const isFilled = (row) => Boolean(row.subjectId || row.grade || row.originalText);
+
+// Reviewed rows whose grade could not be read and has not been chosen yet. Confirmation waits for every one.
+export const unresolvedGradeRows = (rows) => (rows ?? []).filter((row) => row.gradeUnresolved && !row.grade);
+
+const readAs = (row) => (row.originalGrade ? ` (read as "${row.originalGrade}")` : '');
 
 // Blocking problems (the server would refuse) and non-blocking notes (the profile can be saved but stays incomplete).
 export const checkForm = (form, reference) => {
@@ -88,7 +97,9 @@ export const checkForm = (form, reference) => {
   filled.forEach((row, index) => {
     const label = `Row ${index + 1}`;
     if (!row.subjectId) errors.push(`${label}: choose a subject from the list.`);
-    if (!row.grade) errors.push(`${label}: choose a grade.`);
+    if (!row.grade && row.gradeUnresolved && row.originalText) {
+      errors.push(`${label}: the grade for "${row.originalText}" was not clear on the slip${readAs(row)}. Choose the grade shown on your slip, or remove the row.`);
+    } else if (!row.grade) errors.push(`${label}: choose a grade.`);
     else if (!grades.includes(row.grade)) errors.push(`${label}: choose a grade from the list.`);
     if (row.subjectId && seen.has(row.subjectId)) errors.push(`${label}: this subject is already listed.`);
     seen.add(row.subjectId);

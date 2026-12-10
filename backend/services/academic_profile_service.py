@@ -9,8 +9,10 @@ module (Admin SDK); firestore.rules let the owner read it and deny every browser
     academicProfile   schemaVersion 1, evidenceType ('actual_spm' | 'current_school_grades'), qualification, examYear,
                       intendedIntake (an intake token or 'NOT_YET_LISTED'), results [{subjectId, grade}],
                       declarationComplete, source ('manual_entry' | 'ocr_confirmed'), revision, updatedAt
-    ocrDraft          status 'ocr_unconfirmed', origin ('provider' | 'simulated'), entries [{text, grade}],
-                      createdAt, expiresAt — never used for eligibility or recommendations
+    ocrDraft          status 'ocr_unconfirmed', origin ('provider' | 'developer_demo' | 'simulated'), entries [{text, grade} plus
+                      gradeUnresolved: true when the reader could not read exactly one grade], createdAt, expiresAt —
+                      never used for eligibility or recommendations. An expired draft cannot be confirmed and is
+                      removed by the next manual save
     legacy mirror     userId, email, results [{subject, grade}], updatedAt, status, recordType, verificationMethod —
                       written with every profile save so the current consumers (recommendations, AI assessment,
                       admin summary) keep working during the transition. Values are the existing manual-entry ones:
@@ -375,7 +377,8 @@ def abbreviation_suggestions(text: Any, limit: int = 3) -> List[str]:
     abbreviated word ('PEND. ISLAM' -> Pendidikan Islam). Suggestions ONLY, shown for the student to choose; never
     applied automatically and never added to the catalogue's matching."""
     words = _words(text)
-    if not words or (len(words) == 1 and len(words[0]) < 3) or any(len(w) < 2 for w in words):
+    # At least one word of 3+ letters ('B. MELAYU' yes; 'P. I.' or 'MA' no).
+    if not words or max(len(w) for w in words) < 3:
         return []
     catalogue = _catalogue()
     found: List[str] = []
@@ -405,13 +408,15 @@ def _review_entries(entries: Any, exam_year: Optional[int]) -> List[Dict[str, An
         normal = catalogue.normalize_grade(grade) if isinstance(grade, str) else None
         if normal is None and isinstance(grade, str) and grade.strip().upper() in ("TH", "TIDAK HADIR"):
             normal = ABSENT_GRADE
+        if entry.get("gradeUnresolved") is True:
+            normal = None                     # the reader was not certain: never pre-filled, the student chooses
         suggestions = list(match.suggestions)
         if match.status != sc.MATCHED and not suggestions:
             suggestions = abbreviation_suggestions(text)
         reviewed.append({"text": text if isinstance(text, str) else "", "grade": grade if isinstance(grade, str) else "",
                          "subject_id": match.subject_id if match.status == sc.MATCHED else None,
                          "suggested_subject_ids": suggestions, "match": match.status,
-                         "normalised_grade": normal})
+                         "normalised_grade": normal, "grade_needs_correction": normal is None})
     return reviewed
 
 
@@ -419,10 +424,15 @@ def _draft_view(draft: Any, exam_year: Optional[int]) -> Optional[Dict[str, Any]
     if not isinstance(draft, dict):
         return None
     expires = draft.get("expiresAt")
+    entries = _review_entries(draft.get("entries"), exam_year)
     return {"status": draft.get("status"), "origin": draft.get("origin"), "created_at": _iso(draft.get("createdAt")),
-            "expires_at": _iso(expires),
-            "expired": isinstance(expires, datetime.datetime) and expires <= _now(),
-            "entries": _review_entries(draft.get("entries"), exam_year)}
+            "expires_at": _iso(expires), "expired": _draft_expired(draft),
+            "entries": entries, "grades_needing_correction": sum(e["grade_needs_correction"] for e in entries)}
+
+
+def _draft_expired(draft: Any) -> bool:
+    expires = draft.get("expiresAt") if isinstance(draft, dict) else None
+    return isinstance(expires, datetime.datetime) and expires <= _now()
 
 
 def get_profile(uid: str) -> Dict[str, Any]:
@@ -493,33 +503,44 @@ def save_profile(uid: str, email: Optional[str], payload: Dict[str, Any], source
         draft = data.get(DRAFT_FIELD)
         if not isinstance(draft, dict) or draft.get("status") != "ocr_unconfirmed":
             raise AcademicProfileError(DRAFT_NOT_FOUND)
-        if isinstance(draft.get("expiresAt"), datetime.datetime) and draft["expiresAt"] <= _now():
+        if _draft_expired(draft):
             raise AcademicProfileError(DRAFT_EXPIRED)
     profile = {"schemaVersion": SCHEMA_VERSION, **cleaned, "source": source, "revision": stored_revision + 1,
                "updatedAt": SERVER_TIMESTAMP}
     fields = {**_legacy_mirror(uid, email, cleaned), PROFILE_FIELD: profile}
     if require_draft:
         fields[DRAFT_FIELD] = DELETE_FIELD                     # the confirmed draft is consumed in the same write
+    elif _draft_expired(data.get(DRAFT_FIELD)):
+        fields[DRAFT_FIELD] = DELETE_FIELD                     # retention: an expired reading goes with the next save
     ref = _get_db().collection(RESULTS_COLLECTION).document(uid)
     _commit(snapshot, ref, fields, uid, "save")
     logger.info("Academic profile saved (uid=%s, source=%s, revision=%s)", uid, source, stored_revision + 1)
     return get_profile(uid)
 
 
-def store_ocr_draft(uid: str, entries: List[Tuple[str, str]], origin: str) -> Dict[str, Any]:
-    """Server-side only (a future OCR provider route, or the emulator simulation). Replaces any earlier draft."""
-    if origin not in ("provider", "simulated") or not entries or len(entries) > MAX_DRAFT_ENTRIES:
+def store_ocr_draft(uid: str, entries: List[Tuple[Any, ...]], origin: str) -> Dict[str, Any]:
+    """Server-side only (services/ocr_service.py, or the emulator simulation). Replaces any earlier draft. Each entry
+    is (text, grade) or (text, grade, unresolved); an unresolved grade is stored with gradeUnresolved: true."""
+    if origin not in ("provider", "developer_demo", "simulated") or not entries or len(entries) > MAX_DRAFT_ENTRIES:
         raise AcademicProfileError(VALIDATION_FAILED, ["OCR draft: invalid entries"])
     if _account_evidence(uid) != EVIDENCE_SPM:
         raise AcademicProfileError(VALIDATION_FAILED, ["a result-slip reading applies only to SPM results"])
     snapshot = _snapshot(uid)
     now = _now()
     draft = {"status": "ocr_unconfirmed", "origin": origin,
-             "entries": [{"text": str(text)[:120], "grade": str(grade)[:20]} for text, grade in entries],
+             "entries": [_draft_entry(entry) for entry in entries],
              "createdAt": SERVER_TIMESTAMP, "expiresAt": now + datetime.timedelta(days=DRAFT_TTL_DAYS)}
     _commit(snapshot, _get_db().collection(RESULTS_COLLECTION).document(uid), {DRAFT_FIELD: draft}, uid, "draft")
     logger.info("OCR draft stored (uid=%s, origin=%s, entries=%d)", uid, origin, len(entries))
     return get_profile(uid)
+
+
+def _draft_entry(entry: Tuple[Any, ...]) -> Dict[str, Any]:
+    text, grade = entry[0], entry[1]
+    stored = {"text": str(text)[:120], "grade": str(grade)[:20]}
+    if len(entry) > 2 and entry[2] is True:
+        stored["gradeUnresolved"] = True
+    return stored
 
 
 def confirm_ocr_draft(uid: str, email: Optional[str], payload: Dict[str, Any]) -> Dict[str, Any]:

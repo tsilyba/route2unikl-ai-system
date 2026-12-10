@@ -138,7 +138,7 @@ describe('describeReauthError', () => {
 
 describe('texts', () => {
   test('the warning states what is deleted and that it is permanent', () => {
-    assert.match(SELF_DELETE_TEXT.warning, /sign-in account and all your Route2UniKL data \(profile, SPM results and AI assessment\)/);
+    assert.match(SELF_DELETE_TEXT.warning, /sign-in account and all your Route2UniKL data \(profile, SPM results, result-slip reading consent and AI assessment\)/);
     assert.match(SELF_DELETE_TEXT.warning, /cannot be undone/);
     assert.match(SELF_DELETE_TEXT.productionUnavailable, /contact the Route2UniKL administrator/);
     assert.match(SELF_DELETE_TEXT.signOutFailed, /has been deleted/);
