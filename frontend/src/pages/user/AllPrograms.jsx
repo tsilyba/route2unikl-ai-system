@@ -1,20 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { db } from '../../firebase';
 import { collection, getDocs } from 'firebase/firestore';
-import { useNavigate } from 'react-router-dom';
+import { activeProgrammes } from '../../utils/programmeCatalogue';
 
 const AllPrograms = () => {
   const [programs, setPrograms] = useState([]);
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedLevel, setSelectedLevel] = useState("");
+  const [selectedLevel] = useState(""); // no level selector is rendered yet
   const [loading, setLoading] = useState(true);
-  const navigate = useNavigate();
 
   useEffect(() => {
     const fetchPrograms = async () => {
       try {
         const querySnapshot = await getDocs(collection(db, 'programs'));
-        const list = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        const list = activeProgrammes(querySnapshot.docs); // archived programmes are not shown (M5-1)
         setPrograms(list);
         setLoading(false);
       } catch (err) {

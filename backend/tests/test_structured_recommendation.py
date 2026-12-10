@@ -18,6 +18,7 @@ import ast
 import copy
 import itertools
 import json
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -809,8 +810,11 @@ class CompatibilityTests(SafeCase):
         self.assertEqual(live["score_breakdown"]["assessment"], 85, "live default unchanged (E4 open in the legacy path)")
         self.assertGreaterEqual(live["match_percentage"], 50)
         # Student Batch 2: only the flag-gated route uses the structured path; the legacy route does not.
+        # M5-1: matched on the module import (admin_system.py reads only the route's on/off switch for System
+        # Information, which never computes a recommendation).
         users = [p.name for p in sorted((BACKEND_DIR / "routes").glob("*.py"))
-                 if "structured_recommendation" in p.read_text(encoding="utf-8")]
+                 if re.search(r"services import structured_recommendation\b|services\.structured_recommendation\b",
+                              p.read_text(encoding="utf-8"))]
         self.assertEqual(users, ["student_recommendations.py"])
         for path in (BACKEND_DIR / "routes" / "assessment.py", BACKEND_DIR / "main.py",
                      BACKEND_DIR / "services" / "recommendation_service.py"):

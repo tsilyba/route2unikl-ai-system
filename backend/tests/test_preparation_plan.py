@@ -28,6 +28,8 @@ isolation.require_guards(isolation.UNIT)
 from services import eligibility_evaluator as ev  # noqa: E402
 from services import eligibility_schema as es  # noqa: E402
 from services import preparation_plan as pp  # noqa: E402
+from google.api_core import exceptions as google_exceptions  # noqa: E402
+from services import program_repository as repo  # noqa: E402
 from services import structured_recommendation as sr  # noqa: E402
 from tests import test_reviewed_catalogue_2027 as catalogue  # noqa: E402
 from tests.test_auth import OTHER_STUDENT_UID, STUDENT_UID, bearer  # noqa: E402
@@ -200,6 +202,17 @@ class PlanEndpointTests(RecommendationRouteTestCase):
         self.assertEqual(body["evidence"]["interests"], [COMPUTING, CREATIVE])
         self.db.seed(STUDENT_UID, {"academicProfile": dict(profile(STRONG), revision=4)})
         self.assertEqual(self.plan().json()["evidence"]["profile_revision"], 4, "recomputed on every request")
+
+    def test_read_failures_are_503_never_an_empty_or_partial_plan(self):
+        """M5-1: safe failure. Programme or student-record read failures answer 503; nothing is built from defaults."""
+        self.listing_error = repo.ProgramRepositoryUnavailable()
+        response = self.plan()
+        self.assertEqual((response.status_code, response.json()["detail"]["code"]), (503, "RECOMMENDATIONS_UNAVAILABLE"))
+        self.listing_error = None
+        self.db.read_error = google_exceptions.ServiceUnavailable("down")
+        response = self.plan()
+        self.assertEqual((response.status_code, response.json()["detail"]["code"]), (503, "STUDENT_RECORDS_UNAVAILABLE"))
+        self.assertNotIn("priorities", response.text)
 
     def test_invalid_unknown_and_archived_programmes_are_one_404(self):
         for pid in (MAINT, "unknown_programme", "../users", "UPPER", "a" * 101, ""):

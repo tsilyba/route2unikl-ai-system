@@ -25,8 +25,11 @@ programme contract (normalize_program) and the storage checks; alternatives must
 eligibility uses the same validation, verification, applicability and provenance guards as programme edits;
 optimistic concurrency with update-time preconditions; withdrawal instead of deletion.
 
-PUBLICATION IS NOT IMPLEMENTED. A published programme would enter the live legacy recommender immediately, which has
-no way to exclude it (the T101 blocker). `publish_readiness` reports this gate and any record problems. T101 (its ID
+PUBLICATION IS NOT IMPLEMENTED. Originally blocked because the live legacy recommender could not exclude a new programme
+(the T101 blocker); that recommender is retired since Student Batch 3 (M4-4E), so the remaining dependency is an
+approved publication process (M5-1 finding): a published programme would immediately enter the structured
+recommendations, preparation plans and assessment retrieval. `publish_readiness` reports this gate and any record
+problems. T101 (its ID
 and code) is refused here: its record stays the protected T101 draft file, which is not for import.
 """
 import copy
@@ -55,9 +58,9 @@ DRAFT_EXISTS = "DRAFT_EXISTS"
 DRAFT_NOT_FOUND = "DRAFT_NOT_FOUND"
 CODE_IN_USE = "PROGRAMME_CODE_IN_USE"
 CLAIMS_COLLECTION = "programme_code_claims"
-PUBLICATION_GATE = ("Publication is disabled: a published programme would immediately appear in the current student "
-                    "recommendations, which cannot keep it out yet. Publishing becomes possible once recommendations "
-                    "use the structured eligibility rules.")
+PUBLICATION_GATE = ("Publication is disabled: no approved publication process exists yet. A published programme would "
+                    "immediately appear in student recommendations, preparation plans and assessment questions, so "
+                    "publishing needs an approved process (record review and owner approval) first.")
 
 
 def _error(code: str, reasons: Optional[List[str]] = None) -> admin.ProgramAdminError:

@@ -81,7 +81,7 @@ def _reference_versions() -> Dict[str, Any]:
     }
 
 
-def system_info(writes_enabled: bool) -> Dict[str, Any]:
+def system_info(writes_enabled: bool, recommendations_enabled: bool = False) -> Dict[str, Any]:
     try:
         mode = core_firebase.firebase_mode()
     except core_firebase.FirebaseConfigError:
@@ -96,15 +96,19 @@ def system_info(writes_enabled: bool) -> Dict[str, Any]:
         "reference_data": versions,
         # States: available | not_active | restricted | unavailable | read_only (plain-language notes for admins).
         "features": [
-            {"name": "Current student recommendations", "state": "available",
-             "note": "Students receive recommendations from the original minimum-grade criteria."},
-            {"name": "Eligibility-rule recommendations", "state": "not_active",
-             "note": "The structured eligibility rules edited here are not yet used for student recommendations; "
-                     "the Student Module will switch them on."},
+            # M5-1: the original minimum-grade recommendations are retired (Student Batch 3); the eligibility rules
+            # edited here are the only recommendation path, switched on only on the local development setup.
+            {"name": "Student recommendations and preparation plans",
+             "state": "available" if recommendations_enabled else "not_active",
+             "note": "Recommendations and preparation plans use the eligibility rules edited here; the original "
+                     "minimum-grade recommendations are retired. "
+                     + ("They are switched on for this local development setup." if recommendations_enabled else
+                        "They are switched off on this server (they run only on the local development setup when "
+                        "switched on).")},
             {"name": "Publishing programme drafts", "state": "restricted",
-             "note": "A published programme would immediately appear in the current student recommendations, which "
-                     "cannot exclude it yet. Publishing becomes possible after the switch to eligibility-rule "
-                     "recommendations."},
+             "note": "Not available yet: a published programme would immediately appear in student recommendations, "
+                     "preparation plans and assessment questions, so publishing needs an approved process (record "
+                     "review and owner approval) first."},
             {"name": "Reading SPM results from an uploaded image", "state": "unavailable",
              "note": "Postponed pending a privacy and provider-terms review; students enter their results manually."},
             {"name": "Admin changes (programmes, drafts, announcements)",

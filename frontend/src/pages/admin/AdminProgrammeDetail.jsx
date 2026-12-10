@@ -192,8 +192,8 @@ const DetailsSection = ({ detail, writable, onSave }) => {
 };
 
 const LegacyCriteriaSection = ({ program }) => (
-  <Section id="legacy-title" title="Current recommendation criteria (read-only)"
-    description="Students' recommendations currently use these simple minimum grades. They cannot be edited here: changing them now would make them disagree with the structured eligibility rules above, which will replace them when the new recommendations are switched on."
+  <Section id="legacy-title" title="Original minimum-grade criteria (read-only)"
+    description="These simple minimum grades are no longer used for student recommendations: students' recommendations and preparation plans use the structured eligibility rules above. They are kept, unchanged and read-only, as part of the programme record."
     actions={<Badge>Read-only</Badge>}>
     <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       <Field label="Minimum SPM credits">{program.min_spm_credits}</Field>
@@ -561,7 +561,7 @@ const EligibilitySection = ({ detail, writable, subjects, onSave }) => {
 
   return (
     <Section id="eligibility-title" title="Structured eligibility rules"
-      description="Detailed entry requirements prepared for the new eligibility-based recommendations. These are not used for students yet: students currently receive recommendations from the simple criteria further below."
+      description="Detailed entry requirements used for students' recommendations and preparation plans (on the local development setup, where recommendations are switched on). Changes apply to the next recommendation a student requests."
       actions={!state && <EditButton onClick={start} enabled={writable} label="Edit rules" />}>
       <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
         <RuleStateBadge state={rules.state} missing={rules.reason === 'missing'} />

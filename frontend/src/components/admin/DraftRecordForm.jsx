@@ -133,7 +133,7 @@ const DraftRecordForm = ({ record, onChange, reference, programmes, disabled }) 
         <Text name="knowledge_context" label="Knowledge context (background for the AI assessment)" record={record} set={set} disabled={disabled} rows={4} />
       </Group>
 
-      <Group title="4. Current recommendation criteria" description="Required by the current programme record format. They would be used by the current student recommendations once publishing becomes possible." columns="md:grid-cols-3">
+      <Group title="4. Original minimum-grade criteria" description="Required by the current programme record format. They are not used for student recommendations, which use the structured eligibility rules." columns="md:grid-cols-3">
         <div className="min-w-0">
           <label htmlFor="draft-min_spm_credits" className="block text-sm font-medium text-slate-700">Minimum SPM credits<Marker /></label>
           <input id="draft-min_spm_credits" type="number" min={0} max={20} disabled={disabled} value={record.min_spm_credits ?? 0}

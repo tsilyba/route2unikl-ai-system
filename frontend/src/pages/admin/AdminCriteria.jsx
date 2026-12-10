@@ -1,9 +1,9 @@
 // frontend/src/pages/admin/AdminCriteria.jsx
 //
 // M5 — Programme Criteria (Admin Batch 2): the structured eligibility rules of every programme side by side, with the
-// legacy recommender criteria for comparison. Read-only overview (GET /api/admin/criteria); rules are edited on each
-// programme's page with the form editor. Editing the legacy criteria stays disabled (live legacy vs structured
-// consistency) until the structured cut-over.
+// original (retired) minimum-grade criteria for comparison. Read-only overview (GET /api/admin/criteria); rules are
+// edited on each programme's page with the form editor. Editing the original criteria stays disabled (M5-1: an owner
+// decision; they no longer drive any student recommendation since Student Batch 3).
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { RuleStateBadge, StatusBadge } from '../../components/admin/ProgrammeBadges';
@@ -43,9 +43,9 @@ const AdminCriteria = () => {
       <section className="space-y-1">
         <h2 className="text-lg font-bold text-slate-900">Programme criteria</h2>
         <p className="text-sm text-slate-600">
-          Detailed eligibility rules across programmes. Open a programme to edit its rules with the form editor. The
-          current recommendation criteria are shown for comparison and cannot be edited here: they will be replaced
-          by these rules when the new recommendations are switched on.
+          Detailed eligibility rules across programmes; students' recommendations and preparation plans use these
+          rules. Open a programme to edit its rules with the form editor. The original minimum-grade criteria are
+          shown for comparison only: they are no longer used for students and cannot be edited here.
         </p>
       </section>
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -81,7 +81,7 @@ const AdminCriteria = () => {
           <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
             <tr><th className="px-3 py-3">Programme</th><th className="px-3 py-3">Rules</th><th className="px-3 py-3">Pathways</th>
               <th className="px-3 py-3">Other conditions</th><th className="px-3 py-3">To resolve</th><th className="px-3 py-3">Confirmed for intakes?</th>
-              <th className="px-3 py-3">Current criteria (read-only)</th><th className="px-3 py-3"><span className="sr-only">Open</span></th></tr>
+              <th className="px-3 py-3">Original criteria (read-only)</th><th className="px-3 py-3"><span className="sr-only">Open</span></th></tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {items.map((item) => (

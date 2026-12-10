@@ -1,11 +1,14 @@
 # backend/services/structured_recommendation.py
 """
-Structured recommendation path (M4-3D3D; contract v3 in Student Batch 2, M4-4C). PURE: no Firestore, network or AI.
+Structured recommendation path (M4-3D3D; contract v3 in Student Batch 2, M4-4C; v4 in Student Batch 3). PURE: no
+Firestore, network or AI.
 
-The only caller is routes/student_recommendations.py (GET /api/me/recommendations), which is disabled by default
-(ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS) and reads the caller's own confirmed academicProfile, canonical interests
-and server-scored assessment. The live legacy endpoint (/api/assessment/recommend) still uses
-services/recommendation_service.py unchanged.
+The only callers are routes/student_recommendations.py (GET /api/me/recommendations and GET /api/me/preparation-plan),
+which are disabled by default (ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS, emulator mode only) and read the caller's own
+confirmed academicProfile, canonical interests and server-scored assessment. This is the ONLY recommendation path: the
+legacy endpoint (/api/assessment/recommend) is retired (410) since Student Batch 3. From the unrouted legacy module
+services/recommendation_service.py only constants and exception types are reused (GRADE_SCALE, MAX_RECOMMENDATIONS,
+RecommendationDataUnavailable, ProgramCatalogueEmpty); none of its scores, defaults or criteria.
 
 One recommendation request:
   1. Student results -> eligibility_evaluator.prepare_student (ONCE per request; the only way to build a profile).

@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.auth import AuthenticatedUser, require_admin
 from routes.admin_programs import _error, programme_writes_enabled, require_local_emulator
+from routes.student_recommendations import structured_recommendations_enabled
 from services import program_admin_service as admin
 from services import system_service as system
 
@@ -82,7 +83,7 @@ class AnnouncementWriteResponse(BaseModel):
 @router.get("/info")
 def system_info(_admin: AuthenticatedUser = Depends(require_admin)):
     try:
-        return system.system_info(programme_writes_enabled())
+        return system.system_info(programme_writes_enabled(), structured_recommendations_enabled())
     except admin.ProgramAdminError as exc:
         raise _error(exc) from None
 

@@ -208,6 +208,15 @@ results/{uid}
   browsers by the catch-all rule; keep it that way.
 - T101 stays blocked; it needs the legacy-recommender exclusion that M4-4E removes.
 
+**M5-1 integration verification (11 Dec 2026, accepted and committed; PROJECT_STATUS.md section 8 AU / AU.1):** admin changes (details, eligibility,
+intakes, resources, archive/reactivate, drafts, announcements, disable/enable/delete) verified end to end against the
+student endpoints in the disposable emulator (`integration_tests/test_admin_student_integration_emulator.py`).
+Corrected: All Programmes and the Dashboard now hide archived programmes (`utils/programmeCatalogue.js`); admin status
+texts no longer describe the retired minimum-grade recommendations as current. Open: announcements are not shown to
+students; repository rules lack the account-access guard; `ai_assessments` is still browser-writable.
+Owner browser UAT passed (archived programme hidden, admin texts corrected). Still open: draft publication, findings F-1
+to F-4, staging and production configuration, live AI question generation, five legacy lint problems.
+
 ## 6a. Admin module status for the student developer (3 Dec 2026)
 
 - Complete and owner-tested (local emulators): Manage Users and account actions, Manage Programmes (details, intakes,

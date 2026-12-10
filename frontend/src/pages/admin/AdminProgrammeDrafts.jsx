@@ -155,9 +155,9 @@ const AdminProgrammeDrafts = () => {
           Prepare new programmes safely. Drafts are never shown to students or used for recommendations.
         </p>
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          <strong>Publishing is not available yet.</strong> A published programme would immediately appear in the current
-          student recommendations, which cannot keep it out. Publishing becomes possible once recommendations use the
-          structured eligibility rules. The protected T101 (MESTECH Diploma in Nursing) record cannot be created here.
+          <strong>Publishing is not available yet.</strong> A published programme would immediately appear in student
+          recommendations, preparation plans and assessment questions, so publishing needs an approved process (record
+          review and owner approval) first. The protected T101 (MESTECH Diploma in Nursing) record cannot be created here.
         </p>
         {!writable && <p className="text-sm text-slate-700">Read-only: drafts can be changed only on the local development setup (Firebase emulators).</p>}
       </section>

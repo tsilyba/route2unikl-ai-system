@@ -25,8 +25,9 @@ Safeguards, applied to every write:
     storage checks (services/firestore_storage.py) before anything is sent.
   * A mandatory reason; an audit record (programme_audit/{operationId}) is created in the SAME atomic batch as the
     change, with the actor's uid, the changed fields and their before/after values.
-  * Not editable here (they drive the live legacy recommender or the catalogue identity, so changing them would make
-    legacy and structured recommendations disagree): title, level, categories, specialisation, the legacy criteria
+  * Not editable here (originally because they drove the live legacy recommender, retired since Student Batch 3, or
+    the catalogue identity; lifting the restriction is an owner decision, M5-1): title, level, categories,
+    specialisation, the legacy criteria
     (min_spm_credits, min_*_grade, requires_science, min_requirements_text), programme_code, institute and the
     alternative pathways. Programme creation is not offered (a new programme would enter the live legacy
     recommender immediately; the same blocker keeps T101 out).
