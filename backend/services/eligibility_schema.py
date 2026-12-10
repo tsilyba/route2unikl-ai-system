@@ -365,8 +365,16 @@ class _Validator:
         """Validates one SPM pathway; returns the item and condition IDs it declares."""
         ids: Set[str] = set()
         if not self.fields(pathway, path, ("id", "label", "requirements", "conditions"),
-                           ("min_credits", "min_at_grade", "bridging", "notes") + _BASIS):
+                           ("min_credits", "min_at_grade", "bridging", "notes", "review_only") + _BASIS):
             return ids
+        # Student Batch 3 (MIMET-2): a published route that, when satisfied, means "admissions review" only.
+        # Optional and backward compatible (schema version 1); when present it must be exactly true and the route
+        # must be explained in `notes`. A review-only pathway can never produce an eligibility claim.
+        if "review_only" in pathway:
+            if pathway["review_only"] is not True:
+                self.err(f"{path}.review_only", "must be true when present")
+            if "notes" not in pathway:
+                self.err(f"{path}.notes", "a review-only pathway must explain the review in notes")
         self.unique_id(pathway.get("id"), f"{path}.id", pathway_ids)
         self.text(pathway.get("label"), f"{path}.label")
         if "notes" in pathway:

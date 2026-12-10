@@ -19,11 +19,11 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 | Backend API | FastAPI on Python 3.12 (venv `backend/.venv`), Firebase Admin SDK — `backend/` |
 | Identity | Firebase Authentication, Email/Password. Admin = custom claim `admin: true` |
 | Database | Cloud Firestore, project `route2unikl` — `firestore.rules`, `firebase.json` |
-| RAG | ChromaDB persistent store `backend/chroma_db/`, ONNX MiniLM-L6-v2 embeddings — `backend/core/chroma.py`. Since Student Batch 2 no runtime route reads it (only `seed_chroma.py`); the assessment uses Firestore programme context |
-| AI (backend) | Assessment (Student Batch 2): server-owned sessions `services/assessment_service.py`; exactly one provider from `ROUTE2UNIKL_ASSESSMENT_PROVIDER` + `ROUTE2UNIKL_ASSESSMENT_MODEL` (`services/assessment_providers.py`), **none by default**; no fallback chain or static questions; Gemini/Gemma via the Gemini API not permitted for students; `synthetic_demo` (labelled, emulator only). Keys only in `backend/.env` |
+| RAG | Assessment retrieval (Student Batch 3): `services/programme_retrieval.py` — passages of the CURRENT active Firestore programmes (traceable passage IDs, content hashes); default deterministic lexical (BM25) retriever; optional isolated ChromaDB vector adapter (`ROUTE2UNIKL_ASSESSMENT_RETRIEVER=vector` + `ROUTE2UNIKL_RETRIEVAL_INDEX_PATH`, a separate development index; local cached MiniLM only, never downloaded; stale hits dropped). The legacy store `backend/chroma_db/` (built from the retired JSON) is protected and never opened at runtime (only `seed_chroma.py`, owner approval) |
+| AI (backend) | Assessment (Student Batch 2): server-owned sessions `services/assessment_service.py`; exactly one provider from `ROUTE2UNIKL_ASSESSMENT_PROVIDER` + `ROUTE2UNIKL_ASSESSMENT_MODEL` (`services/assessment_providers.py`), **none by default**; no fallback chain or static questions; Gemini/Gemma via the Gemini API not permitted for students; `synthetic_demo` (labelled, emulator only). Questions are grounded in retrieved passages and must cite the retrieved programme IDs (`source_program_ids`). Keys only in `backend/.env` |
 | AI (browser) | None. The browser never calls an OCR or AI provider; manual results entry always works |
 | OCR (Student Batch 1B) | React → authenticated FastAPI (`routes/student_ocr.py`, `services/ocr_service.py`, `services/ocr_providers.py`), consent- and policy-gated. **Off for students and every cloud deployment:** no provider is permitted (Gemini's terms exclude under-18 use; the supervisor's provider decision and student consent do not change that). A local developer demonstration (`ROUTE2UNIKL_OCR_DEMO_MODE`, emulator mode only, listed developer uids, approved fictional fixtures only) is off by default. Needs Pillow from `backend/requirements-ocr.txt`. Developer harness `backend/scripts/ocr_dev/`: adults, fictional slips, owner-approved live runs only |
-| Programme data | `frontend/src/assets/unikl_foundation_testplan.json` (35 programmes), Firestore `programs`, ChromaDB |
+| Programme data | Firestore `programs` (authoritative; read by the backend). `frontend/src/assets/unikl_foundation_testplan.json` is no longer imported by the frontend (Student Batch 3); it remains a backend test fixture and the `seed_chroma.py` source |
 
 ## Responsibilities and trust boundaries
 
@@ -36,11 +36,16 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 - **AI providers** (OpenAI, Gemini, Ollama Cloud) are called only by FastAPI. Ollama Cloud uses
   `OLLAMA_API_KEY` from `backend/.env` as a Bearer token. The browser never calls a provider directly.
 - **Frontend guards** (`ProtectedAdminRoute`, `hasAdminClaim`) are UX only, never authorization.
-- **Recommendations**: the live legacy endpoint (`backend/services/recommendation_service.py`) is rule-based over the
-  Firestore programmes. The structured endpoint `GET /api/me/recommendations` (`services/structured_recommendation.py`)
-  is disabled by default (`ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled`, emulator mode only).
+- **Recommendations** (Student Batch 3): `GET /api/me/recommendations` (`services/structured_recommendation.py`) and
+  `GET /api/me/preparation-plan` (`services/preparation_plan.py`) are the only recommendation path, used by
+  `Recommendation.jsx` / `PreparationPlan.jsx`; both need `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled` and emulator
+  mode (404 otherwise; no fallback). The legacy `POST /api/assessment/recommend` is retired (410); the unrouted
+  `services/recommendation_service.py` remains only as a test regression harness. Generative AI never decides
+  eligibility, ranking or scores.
 - **Assessment**: questions without answer keys reach the browser; the server scores submitted option indices once.
-  Sessions record the provider and the model that answered; a provider failure is reported, never replaced.
+  Sessions record the provider and the model that answered; a provider failure is reported, never replaced. A synthetic
+  demonstration score counts only in the local demonstration workflow (emulator mode and `synthetic_demo` configured),
+  enforced on the server; an assessment taken for other interests is `stale` and not used.
 - Client-supplied grades, `status: "verified"` and assessment answers/scores are self-asserted. Never treat them as trusted.
 
 ## Commands

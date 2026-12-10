@@ -208,7 +208,7 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
   const blocker = continueBlocker({ dirty, conflict, saving, reviewingDraft: mode.kind === 'ocr', assessment: data.readiness.assessment });
 
   return (
-    <div className="min-h-screen bg-gray-50 py-10 px-4">
+    <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
       <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-lg p-5 sm:p-8">
         {stepper}
         <h2 className="text-2xl font-bold text-gray-800 mb-6">{title}</h2>

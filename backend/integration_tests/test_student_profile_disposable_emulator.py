@@ -343,6 +343,8 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
         self.assertEqual(saved.status_code, 200, saved.text)
         db = STATE["db"]
         STATE["db"].collection("users").document(STUDENT_UID).update({"chosenInterests": [COMPUTING]})
+        # Student Batch 3: retrieval reads the CURRENT Firestore programmes of the field (a synthetic one here)
+        db.collection("programs").document(IT_ID).create(synthetic_programme(IT_ID))
         with mock.patch.dict("os.environ", {"ROUTE2UNIKL_ASSESSMENT_PROVIDER": "synthetic_demo"}):
             started = self.client.post("/api/assessment/start", json={}, headers=STUDENT)
             self.assertEqual(started.status_code, 200, started.text)
@@ -352,6 +354,10 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
             self.assertEqual(resumed["session_id"], session["session_id"])
         doc = db.collection("assessment_sessions").document(STUDENT_UID).get().to_dict()
         self.assertEqual((doc["uid"], doc["status"], doc["demonstration"]), (STUDENT_UID, "in_progress", True))
+        retrieval = doc["context"]["retrieval"]
+        self.assertEqual((doc["context"]["fields"], retrieval["source"], retrieval["method"]),
+                         ([COMPUTING], "firestore", "lexical_bm25"))
+        self.assertEqual([p["program_id"] for p in retrieval["fields"][COMPUTING]], [IT_ID])
         self.assertIsInstance(doc["expiresAt"], datetime.datetime)
         key = [q["correct_index"] for q in doc["questions"]]
         other = self.client.post("/api/assessment/submit", json={"session_id": session["session_id"], "answers": key},
@@ -399,11 +405,16 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
     def test_11_structured_recommendations_follow_firestore_programme_changes(self):
         """Student Batch 2: flag-gated endpoint over SYNTHETIC programmes written to this disposable project."""
         db = STATE["db"]
-        for pid in (IT_ID, NURSING_ID, MULTIMEDIA_ID):
+        for pid in (NURSING_ID, MULTIMEDIA_ID):                       # IT_ID was created by test_10
             db.collection("programs").document(pid).create(synthetic_programme(pid))
         with mock.patch.dict("os.environ", {recommendation_routes.FLAG_ENV: ""}):
             self.assertEqual(self.client.get("/api/me/recommendations", headers=STUDENT).status_code, 404)
         with mock.patch.dict("os.environ", {recommendation_routes.FLAG_ENV: "enabled"}):
+            # Student Batch 3: the demonstration score of test_10 is excluded outside the demonstration workflow
+            outside = self.client.get("/api/me/recommendations", headers=STUDENT).json()
+            self.assertEqual(outside["assessment"]["status"], "demonstration_excluded")
+        with mock.patch.dict("os.environ", {recommendation_routes.FLAG_ENV: "enabled",
+                                            "ROUTE2UNIKL_ASSESSMENT_PROVIDER": "synthetic_demo"}):
             first = self.client.get("/api/me/recommendations", headers=STUDENT)
             self.assertEqual(first.status_code, 200, first.text)
             body = first.json()
@@ -417,6 +428,11 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
                 "eligibility.revision": 2, "eligibility.pathways": [dict(
                     synthetic_programme(MULTIMEDIA_ID)["eligibility"]["pathways"][0], min_credits=9)]})
             second = self.client.get("/api/me/recommendations", headers=STUDENT).json()
+            plan = self.client.get("/api/me/preparation-plan", params={"programId": IT_ID}, headers=STUDENT)
+            self.assertEqual(plan.status_code, 200, plan.text)
+            self.assertEqual(plan.json()["programme"]["program_id"], IT_ID)
+            archived = self.client.get("/api/me/preparation-plan", params={"programId": NURSING_ID}, headers=STUDENT)
+            self.assertEqual((archived.status_code, archived.json()["detail"]["code"]), (404, "PROGRAMME_NOT_AVAILABLE"))
         self.assertNotIn(NURSING_ID, json.dumps(second), "an archived programme disappears on the next request")
         changed = next(e for e in second["excluded"] if e["program_id"] == MULTIMEDIA_ID)
         self.assertEqual((changed["rules"]["revision"], changed["category"]), (2, "academic_requirements_not_met"))

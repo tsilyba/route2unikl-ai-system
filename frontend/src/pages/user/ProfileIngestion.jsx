@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { db, auth } from '../../firebase';
 import { useNavigate } from 'react-router-dom';
-import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
 
@@ -206,7 +206,7 @@ const InterestSelection = () => {
       {/* Top Navbar */}
      
       {/* Main Container Card[cite: 23] */}
-      <main className="max-w-6xl mx-auto bg-white rounded-[2.5rem] shadow-xl p-8 md:p-12 border border-gray-100">
+      <main className="max-w-6xl mx-auto bg-white rounded-[2.5rem] shadow-xl p-5 sm:p-8 md:p-12 border border-gray-100">
         
         <Stepper currentStep={1}/>
 

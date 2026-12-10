@@ -303,11 +303,19 @@ class RecommendationMatrixTests(unittest.TestCase):
                 if status == sr.NOT_AVAILABLE:
                     self.assertEqual((recommended, alternatives), ([], []))
                     continue
-                self.assertEqual(len(recommended), min(3, len(ordinary)))
-                self.assertEqual(len(alternatives), min(3, len(conditional)))
+                # Contract v3+ (Student Batch 2): ranking is limited to the selected interests, ties are never broken
+                # arbitrarily (an undistinguished group larger than three is returned unranked) and nothing is padded.
+                listed = [i["programme_code"] for name in ("recommendations", "unranked_eligible",
+                                                           "explore_other_programmes")
+                          for i in response[name]]
+                self.assertLessEqual(len(recommended), 3)
+                self.assertEqual(set(listed), ordinary, "every ordinary eligible programme is listed exactly once")
+                self.assertEqual(len(listed), len(set(listed)))
+                if response["ranking"]["status"] in (sr.UNRANKED, sr.TIED_AT_TOP, sr.NO_CANDIDATES):
+                    self.assertEqual(recommended, [])
+                self.assertEqual(set(alternatives), conditional)
                 self.assertTrue(set(recommended) <= ordinary, "no ineligible fallback, no conditional in the Top 3")
-                self.assertTrue(set(alternatives) <= conditional)
-                self.assertFalse(set(recommended + alternatives) & INCOMPLETE)
+                self.assertFalse(set(listed + alternatives) & INCOMPLETE)
                 for item in response["recommendations"] + response["conditional_alternatives"]:
                     self.assertEqual(item["claim"], "provisional")
                     self.assertNotEqual(item["program_id"], ARCHIVED_ID)

@@ -1,361 +1,413 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db, auth } from '../../firebase';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
 import ApiAuthErrorPanel from '../../components/ApiAuthErrorPanel';
-import { authFetch, ApiAuthError } from '../../utils/apiClient';
-import testplanData from '../../assets/unikl_foundation_testplan.json';
+import { ApiAuthError } from '../../utils/apiClient';
+import { fetchRecommendations } from '../../utils/recommendationApi';
+import {
+  PROVISIONAL_NOTICE, SCORE_NAME, assessmentLabel, breakdownRows, cardExplanations, claimLabel, claimTone, commonUnmet,
+  describeStudentApiError, evidenceMessage, groupedSections, guidanceGroups, hasPositiveOutcome, intakeLabel, intakeName,
+  interestLabel, isSuitableList, maximumNote, planActionLabel, planLink, provisionalCount, rankLabel, rankingMessage,
+  scoreText, splitUnranked, tiedMessage, unmetText,
+} from '../../utils/recommendations';
+
+// Student Batch 3: the authenticated structured recommendations (GET /api/me/recommendations) are the only source.
+// Eligibility, ranking and scores come from the backend over the student's confirmed results and the Firestore
+// catalogue; nothing is computed here and nothing falls back to bundled JSON or the retired legacy endpoint.
+
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2';
+
+const Badge = ({ children, tone = 'blue' }) => {
+  const tones = {
+    blue: 'bg-blue-50 text-blue-700 border-blue-100', green: 'bg-emerald-50 text-emerald-700 border-emerald-100',
+    amber: 'bg-amber-50 text-amber-800 border-amber-200', gray: 'bg-gray-100 text-gray-600 border-gray-200',
+    purple: 'bg-purple-100 text-purple-800 border-purple-200', red: 'bg-red-50 text-red-700 border-red-100',
+  };
+  return <span className={`inline-block max-w-full break-words text-[11px] font-bold px-2.5 py-1 rounded-full border ${tones[tone]}`}>{children}</span>;
+};
+
+// One button for every preparation link: a filled "plan" where the academic requirements are met, an outlined
+// "guidance" button where they are unmet or uncertain (the destination page states the limitation again).
+const PlanButton = ({ listName, programId, onPlan, className = '' }) => {
+  const suitable = isSuitableList(listName);
+  return (
+    <button type="button" onClick={() => onPlan(programId)}
+      className={`w-full sm:w-auto inline-flex items-center justify-center gap-1 px-5 py-2.5 rounded-xl font-bold text-xs transition ${FOCUS} ${suitable
+        ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'border-2 border-blue-600 text-blue-700 bg-white hover:bg-blue-50'} ${className}`}>
+      {planActionLabel(listName)} <span aria-hidden="true">→</span>
+    </button>
+  );
+};
+
+const ProgrammeHeader = ({ item }) => (
+  <div className="min-w-0">
+    <div className="flex flex-wrap items-center gap-2 mb-2">
+      {item.programme_code && <Badge tone="gray">{item.programme_code}</Badge>}
+      {item.institute && <Badge>{item.institute}</Badge>}
+      {item.level && <Badge tone="gray">{item.level}</Badge>}
+      {item.campuses && <Badge tone="gray">{item.campuses}</Badge>}
+    </div>
+    <h4 className="text-base sm:text-lg font-bold text-gray-900 leading-snug break-words">{item.title}</h4>
+  </div>
+);
+
+const Explanations = ({ items }) => (
+  <ul className="mt-2 space-y-1 text-xs text-gray-600 list-disc pl-5">
+    {items.map((reason, index) => <li key={`${reason.code}-${index}`}>{reason.message ?? reason.code}</li>)}
+  </ul>
+);
+
+// The same breakdown for every programme with a calculated score (ranked, tied, unranked, explore, conditional).
+const ScoreBreakdown = ({ score }) => (
+  <details className="rounded-2xl border border-gray-100 p-3 text-xs">
+    <summary className={`cursor-pointer font-bold text-gray-700 rounded ${FOCUS}`}>How this score is calculated</summary>
+    <ul className="mt-3 divide-y divide-gray-100" aria-label="Score breakdown">
+      {breakdownRows(score).map((row) => (
+        <li key={row.component} className={`flex items-start justify-between gap-3 py-2 ${row.used ? 'text-gray-800' : 'text-gray-400'}`}>
+          <span className="min-w-0">
+            <span className="block font-semibold">{row.label}</span>
+            <span className="block text-[11px]">Weight {row.weight} · value {row.value}</span>
+          </span>
+          <span className="shrink-0 text-right font-bold">{row.points}{row.used && <span className="sr-only"> points</span>}</span>
+        </li>
+      ))}
+    </ul>
+    <p className="mt-2 text-gray-500">{maximumNote(score)}</p>
+    <p className="mt-1 text-gray-500">This score orders programmes whose published requirements you meet. It is not a chance of admission.</p>
+  </details>
+);
+
+const RecommendationCard = ({ item, assessment, onPlan, listName = 'recommendations', label }) => (
+  <article className="bg-white rounded-3xl p-4 sm:p-5 md:p-6 border-2 border-blue-100 shadow-sm flex flex-col gap-4 min-w-0">
+    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
+      <ProgrammeHeader item={item} />
+      <div className="sm:text-right shrink-0">
+        <p className="text-xs font-bold text-blue-600 uppercase">{label ?? rankLabel(item)}</p>
+        <p className="text-2xl font-extrabold text-gray-900">{scoreText(item.score)}</p>
+        <p className="text-[11px] text-gray-500">{SCORE_NAME}</p>
+      </div>
+    </div>
+    {item.short_description && <p className="text-sm text-gray-600 leading-relaxed">{item.short_description}</p>}
+    <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      <div className="bg-gray-50 rounded-2xl p-3"><dt className="font-bold text-gray-500 uppercase text-[10px]">Requirements</dt>
+        <dd className="mt-1"><Badge tone={claimTone(item)}>{item.claim === 'verified' ? 'Confirmed' : 'Provisional'}</Badge>
+          <span className="block text-gray-800 mt-1">{claimLabel(item)}</span></dd></div>
+      <div className="bg-gray-50 rounded-2xl p-3"><dt className="font-bold text-gray-500 uppercase text-[10px]">Intake</dt>
+        <dd className="text-gray-800 mt-1" title={item.intake?.intended ?? undefined}>{intakeLabel(item.intake)}</dd></div>
+      <div className="bg-gray-50 rounded-2xl p-3"><dt className="font-bold text-gray-500 uppercase text-[10px]">Interest</dt>
+        <dd className="text-gray-800 mt-1">{interestLabel(item)}</dd></div>
+      <div className="bg-gray-50 rounded-2xl p-3"><dt className="font-bold text-gray-500 uppercase text-[10px]">Assessment</dt>
+        <dd className="text-gray-800 mt-1">{assessmentLabel(item, assessment)}</dd></div>
+    </dl>
+    <ScoreBreakdown score={item.score} />
+    {cardExplanations(item).length > 0 && (
+      <details className="rounded-2xl border border-gray-100 p-3">
+        <summary className={`cursor-pointer text-xs font-bold text-gray-700 rounded ${FOCUS}`}>Requirements and explanations</summary>
+        <Explanations items={cardExplanations(item)} />
+      </details>
+    )}
+    <PlanButton listName={listName} programId={item.program_id} onPlan={onPlan} className="sm:self-end" />
+  </article>
+);
+
+const sectionDetail = (name, item) => {
+  if (name === 'excluded') {
+    const unmet = item.evaluation?.unmet_requirements ?? [];
+    return unmet.length ? unmet.map(unmetText) : (item.reasons ?? []).map((r) => r.message ?? r.code);
+  }
+  if (name === 'conditional_alternatives') return (item.conditions ?? []).map((c) => c.text);
+  if (name === 'other_routes') return (item.routes ?? []).map((r) => r.text);
+  return (item.reasons ?? cardExplanations(item)).map((r) => r.message ?? r.code);
+};
+
+const SectionItem = ({ name, item, assessment, onPlan }) => {
+  const scored = Boolean(item.score) && name !== 'excluded';
+  const details = sectionDetail(name, item);
+  return (
+    <li className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-col gap-3 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-bold text-gray-900 text-sm break-words">{item.title}</p>
+          <p className="text-[11px] text-gray-500 break-words">{[item.programme_code, item.institute, item.level].filter(Boolean).join(' · ')}</p>
+        </div>
+        {scored && (
+          <div className="sm:text-right shrink-0">
+            <p className="text-sm font-extrabold text-gray-800">{scoreText(item.score)}</p>
+            <p className="text-[10px] text-gray-500">{SCORE_NAME}</p>
+          </div>
+        )}
+      </div>
+      {scored && item.claim && (
+        <p className="text-xs"><Badge tone={claimTone(item)}>{item.claim === 'verified' ? 'Confirmed' : 'Provisional'}</Badge></p>
+      )}
+      {scored && <p className="text-xs text-gray-600">{assessmentLabel(item, assessment)}</p>}
+      {scored && <ScoreBreakdown score={item.score} />}
+      {details.length > 0 && (
+        <details>
+          <summary className={`cursor-pointer text-xs font-semibold text-blue-700 rounded ${FOCUS}`}>Details</summary>
+          <ul className="mt-2 space-y-1 text-xs text-gray-600 list-disc pl-5">
+            {details.map((text, index) => <li key={index}>{text}</li>)}
+          </ul>
+        </details>
+      )}
+      <PlanButton listName={name} programId={item.program_id} onPlan={onPlan} className="sm:self-start" />
+    </li>
+  );
+};
+
+const GroupedSections = ({ response, onPlan }) => groupedSections(response).map((group) => (
+  <section key={group.id} className="mt-8" aria-labelledby={`group-${group.id}`}>
+    <h3 id={`group-${group.id}`} className="text-base sm:text-lg font-extrabold text-gray-800 mb-3">{group.title}</h3>
+    <div className="space-y-3">
+      {group.sections.map((section) => (
+        <details key={section.name} className="bg-gray-50 rounded-2xl border border-gray-100 p-3 sm:p-4" open={section.name === 'unranked_eligible'}>
+          <summary className={`cursor-pointer font-bold text-gray-800 text-sm rounded ${FOCUS}`}>
+            {section.title} <span className="ml-1 text-xs text-gray-500">({section.items.length})</span>
+          </summary>
+          <p className="text-xs text-gray-500 mt-2 mb-3">{section.note}</p>
+          <ul className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            {section.items.map((item) => <SectionItem key={`${section.name}-${item.program_id}`} name={section.name} item={item} assessment={response.assessment} onPlan={onPlan} />)}
+          </ul>
+        </details>
+      ))}
+    </div>
+  </section>
+));
+
+const NoEligibleProgrammes = ({ response, resultsPath, navigate }) => {
+  const reasons = commonUnmet(response.excluded);
+  const notEstablished = response.requirements_not_established?.length ?? 0;
+  return (
+    <section className="rounded-3xl border-2 border-amber-200 bg-amber-50 p-4 sm:p-6" aria-labelledby="no-eligible">
+      <h2 id="no-eligible" className="text-lg sm:text-xl font-extrabold text-amber-900 mb-2 break-words">No programme can be recommended from your recorded results</h2>
+      <p className="text-sm text-amber-900 mb-3">This is based on the published UniKL requirements and the results you entered. It is not a final admission decision.</p>
+      {reasons.length > 0 && (
+        <>
+          <p className="text-sm font-bold text-amber-900">The most common requirement not met:</p>
+          <ul className="list-disc pl-5 text-sm text-amber-900 mb-3">
+            {reasons.map((r) => <li key={r.text}>{r.text} <span className="text-xs">({r.count} programme{r.count === 1 ? '' : 's'})</span></li>)}
+          </ul>
+        </>
+      )}
+      {(response.excluded ?? []).some((item) => item.evaluation?.general_policy_outcome === 'not_met') && (
+        <p className="text-sm text-amber-900 mb-3">Programmes with established entry requirements require a pass in both Bahasa Melayu and Sejarah. An absent (TH) or failed (G) result does not count as a pass.</p>
+      )}
+      {notEstablished > 0 && (
+        <p className="text-sm text-amber-900 mb-3">{notEstablished} programme{notEstablished === 1 ? ' has' : 's have'} entry rules that are not established yet, so no statement is made about {notEstablished === 1 ? 'it' : 'them'} either way.</p>
+      )}
+      <p className="text-sm font-bold text-amber-900">What you can do next</p>
+      <ul className="list-disc pl-5 text-sm text-amber-900 mb-4">
+        <li>Check that every result you entered is correct.</li>
+        <li>Ask UniKL admissions about alternative entry routes and your situation.</li>
+        <li>Open the preparation guidance for a programme you are interested in (below).</li>
+      </ul>
+      <div className="flex flex-col sm:flex-row gap-3">
+        <button type="button" onClick={() => navigate(resultsPath)} className={`px-5 py-2.5 bg-white border border-amber-300 text-amber-900 font-bold text-xs rounded-xl ${FOCUS}`}>Review my results</button>
+        <button type="button" onClick={() => navigate('/all-programs')} className={`px-5 py-2.5 bg-white border border-amber-300 text-amber-900 font-bold text-xs rounded-xl ${FOCUS}`}>Browse all programmes</button>
+      </div>
+    </section>
+  );
+};
+
+const PredictiveGuidance = ({ response, onPlan }) => (
+  <section aria-labelledby="predictive">
+    <div className="rounded-2xl bg-blue-50 p-4 text-sm text-blue-900 mb-6" id="predictive">{response.notice}</div>
+    {guidanceGroups(response.predictive_guidance).map((group) => (
+      <details key={group.status} className="bg-gray-50 rounded-2xl border border-gray-100 p-3 sm:p-4 mb-3" open={group.status === 'on_track'}>
+        <summary className={`cursor-pointer font-bold text-gray-800 text-sm rounded ${FOCUS}`}>{group.title} <span className="text-xs text-gray-500">({group.items.length})</span></summary>
+        <ul className="grid grid-cols-1 lg:grid-cols-2 gap-3 mt-3">
+          {group.items.map((item) => (
+            <li key={item.program_id} className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-col gap-2 min-w-0">
+              <p className="font-bold text-gray-900 text-sm break-words">{item.title}</p>
+              <p className="text-[11px] text-gray-500">{[item.programme_code, item.institute].filter(Boolean).join(' · ')}</p>
+              {item.interest_match && <p><Badge tone="green">In your selected interests</Badge></p>}
+              {(item.evaluation?.unmet_requirements ?? []).length > 0 && (
+                <ul className="mt-2 list-disc pl-5 text-xs text-gray-600">
+                  {item.evaluation.unmet_requirements.map((u, i) => <li key={i}>To work on: {unmetText(u)}</li>)}
+                </ul>
+              )}
+              <PlanButton listName="predictive_guidance" programId={item.program_id} onPlan={onPlan} className="sm:self-start" />
+            </li>
+          ))}
+        </ul>
+      </details>
+    ))}
+  </section>
+);
 
 const Recommendation = () => {
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState(null);
-  const [recommendations, setRecommendations] = useState([]);
-  const [selectedProgramId, setSelectedProgramId] = useState(null);
-  const [userData, setUserData] = useState({ interests: [], grades: [], score: 85 });
-  const navigate = useNavigate();
+  const [error, setError] = useState(null);
+  const [errorCode, setErrorCode] = useState(null);
+  const [response, setResponse] = useState(null);
+  const [role, setRole] = useState('');
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    let cancelled = false;
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!user) {
         navigate('/login');
         return;
       }
-      await fetchUserDataAndRecommend(user.uid);
-    });
-
-    return () => unsubscribe();
-  }, [navigate]);
-
-  const fetchUserDataAndRecommend = async (uid) => {
-    try {
-      // 1. Fetch user profile, academic results, and AI assessment from Firestore
-      const [userSnap, resultsSnap, assessmentSnap] = await Promise.all([
-        getDoc(doc(db, 'users', uid)),
-        getDoc(doc(db, 'results', uid)),
-        getDoc(doc(db, 'ai_assessments', uid))
-      ]);
-
-      const interests = userSnap.exists() ? (userSnap.data().chosenInterests || []) : [];
-      const grades = resultsSnap.exists() ? (resultsSnap.data().results || []) : [];
-      
-      let assessmentScore = 85.0;
-      if (assessmentSnap.exists()) {
-        const aData = assessmentSnap.data();
-        if (aData.answers && aData.answers.length > 0) {
-          const correct = aData.answers.filter(a => a.isCorrect === true).length;
-          assessmentScore = Math.round((correct / aData.answers.length) * 100);
-        }
-      }
-
-      setUserData({ interests, grades, score: assessmentScore });
-
-      // 2. Call FastAPI Recommendation Endpoint (authenticated with the Firebase ID token)
-      let recs = [];
+      setLoading(true);
+      setError(null);
       try {
-        const response = await authFetch('/api/assessment/recommend', {
-          method: 'POST',
-          body: JSON.stringify({
-            userId: uid,
-            interests: interests,
-            grades: grades,
-            assessmentScore: assessmentScore
-          })
-        });
-
-        if (!response.ok) {
-          console.warn(`Recommendation API returned HTTP ${response.status}; using client-side calculation.`);
-        } else {
-          const data = await response.json();
-          if (data.recommendations && data.recommendations.length > 0) {
-            recs = data.recommendations;
-          }
+        const userSnap = await getDoc(doc(db, 'users', user.uid));
+        if (!cancelled) setRole(userSnap.exists() ? userSnap.data().role || '' : '');
+        const body = await fetchRecommendations();
+        if (cancelled) return;
+        setResponse(body);
+        try {
+          await updateDoc(doc(db, 'users', user.uid), { currentStep: 4, hasViewedRecommendations: true });
+        } catch {
+          // progress tracking only; the recommendations are already shown
         }
-      } catch (backendError) {
-        // Authentication/authorization failures must be shown, never masked by client-side results.
-        if (backendError instanceof ApiAuthError) {
-          console.error(`Recommendation request rejected (HTTP ${backendError.status}): ${backendError.message}`);
-          setAuthError(backendError);
-          return; // outer `finally` clears the loading state
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiAuthError) setAuthError(err);
+        else {
+          setError(describeStudentApiError(err));
+          setErrorCode(err?.code ?? null);
         }
-        console.warn('Backend recommendation service offline, using client-side calculation:', backendError);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [navigate, reload]);
 
-      // 3. Fallback to client-side calculation if backend is unreachable
-      if (recs.length === 0) {
-        recs = calculateClientSideRecommendations(interests, grades, assessmentScore);
-      }
+  const resultsPath = role === 'form_4_5' ? '/manual-grade-entry' : '/upload-results';
+  const openPlan = (programId) => navigate(planLink(programId));
 
-      setRecommendations(recs);
-      if (recs.length > 0) {
-        setSelectedProgramId(recs[0].program_id);
-      }
-
-      // Update current step in user profile
-      const userRef = doc(db, 'users', uid);
-      await updateDoc(userRef, { currentStep: 4, hasViewedRecommendations: true });
-
-    } catch (err) {
-      console.error('Error fetching recommendation data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const calculateClientSideRecommendations = (interests, grades, assessmentScore) => {
-    const lowerInterests = interests.map(i => i.trim().toLowerCase());
-
-    return testplanData.map((prog) => {
-      const pathway = (prog.pathway_category || '').toLowerCase();
-      const isDirectInterest = lowerInterests.some(i => i === pathway || pathway.includes(i) || i.includes(pathway));
-      const interestMatch = isDirectInterest ? 98 : 62;
-      const academicMatch = 94;
-      const matchPct = Math.round((0.35 * academicMatch) + (0.35 * interestMatch) + (0.30 * assessmentScore));
-
-      return {
-        ...prog,
-        match_percentage: Math.min(98, Math.max(55, matchPct)),
-        match_label: matchPct >= 85 ? 'Strong Match' : 'Good Match',
-        is_eligible: true,
-        fit_reasons: [
-          `Aligned with declared interest in ${prog.pathway_category}`,
-          `SPM requirements verified (${prog.min_spm_credits} minimum credits)`,
-          `Assessment metrics indicate strong aptitude for ${prog.specialisation}`
-        ],
-        score_breakdown: {
-          academic: academicMatch,
-          interest: interestMatch,
-          assessment: assessmentScore
-        }
-      };
-    }).sort((a, b) => b.match_percentage - a.match_percentage);
-  };
-
-  const handleProceedToPrepPlan = (programId) => {
-    const targetId = programId || selectedProgramId;
-    localStorage.setItem('selected_prep_program_id', targetId);
-    navigate(`/preparation-plan?programId=${targetId}`);
-  };
-
-  if (authError) {
-    return <ApiAuthErrorPanel error={authError} />;
-  }
+  if (authError) return <ApiAuthErrorPanel error={authError} />;
 
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex flex-col justify-center items-center">
         <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600 mb-4"></div>
-        <p className="text-gray-600 font-bold">Synthesizing recommendations & match analytics...</p>
+        <p className="text-gray-600 font-bold">Checking the programme requirements against your results...</p>
       </div>
     );
   }
 
-  const topProgram = recommendations[0] || {};
-  const otherPrograms = recommendations.slice(1);
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+        <div role="alert" className="p-8 bg-white rounded-3xl shadow-lg w-full max-w-md border border-gray-100 text-center">
+          <h2 className="text-xl font-bold mb-3 text-blue-600">Recommendations are not available</h2>
+          <p className="text-gray-600 text-sm mb-6">{error}</p>
+          <div className="flex flex-col gap-3">
+            {errorCode === 'ACADEMIC_PROFILE_NOT_READY' ? (
+              <button type="button" onClick={() => navigate(resultsPath)} className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl">Go to my results</button>
+            ) : (
+              <button type="button" onClick={() => setReload((n) => n + 1)} className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl">Try again</button>
+            )}
+            <button type="button" onClick={() => navigate('/dashboard')} className="w-full bg-gray-100 text-gray-700 font-bold py-3 rounded-xl">Back to dashboard</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
+  const predictive = response.recommendation_status === 'predictive_guidance';
+  const interests = response.interests?.canonical ?? [];
+  const split = splitUnranked(response);
+  const assessmentUsed = (response.ranking?.components_used ?? []).includes('assessment');
+  const provisional = provisionalCount(response);
+  const intake = response.intended_intake?.value;
+  const showTop = response.recommendations.length > 0 || split.tied.length > 0;
   return (
-    <div className="min-h-screen bg-gray-50 py-10 px-4">
-      <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-lg p-6 md:p-10 border border-gray-100">
-        
-        {/* Step 4 Stepper */}
+    <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
+      <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-lg p-4 sm:p-6 md:p-10 border border-gray-100">
         <Stepper currentStep={4} />
-
-        {/* Header */}
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <span className="bg-blue-100 text-blue-700 px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider">
-            Analysis Complete • AI Major Match
-          </span>
-          <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 mt-3 tracking-tight">
-            Your UniKL Programme Recommendations
+        <header className="text-center max-w-3xl mx-auto mb-8">
+          <h1 className="text-xl sm:text-2xl md:text-4xl font-extrabold text-gray-900 tracking-tight break-words">
+            {predictive ? 'Your preparation guidance' : 'Your UniKL programme recommendations'}
           </h1>
           <p className="text-gray-500 text-sm mt-2 leading-relaxed">
-            We evaluated your SPM grades, declared interests ({userData.interests.join(', ') || 'General'}), 
-            and your cognitive assessment performance to identify your highest-yielding foundation pathways.
+            Based on your saved results, your interests ({interests.join(', ') || 'none selected'}) and your intake
+            {' '}(<span title={intake ?? undefined}>{intakeName(intake)}</span>).
           </p>
-        </div>
+          {response.recommendation_status === 'preliminary' && (
+            <p className="mt-3"><Badge tone="amber">Preliminary: select a listed intake and complete your results for a final check</Badge></p>
+          )}
+          {response.ranking?.assessment_demonstration && (
+            <p className="mt-3"><Badge tone="purple">Includes a demonstration assessment score (local development only)</Badge></p>
+          )}
+        </header>
 
-        {/* HERO CARD: TOP RECOMMENDATION */}
-        {topProgram.program_id && (
-          <div className="relative bg-gradient-to-br from-blue-900 via-blue-800 to-indigo-950 text-white rounded-3xl p-8 md:p-10 shadow-2xl mb-12 overflow-hidden border border-blue-700/50">
-            {/* Background Decoration */}
-            <div className="absolute -top-16 -right-16 w-64 h-64 bg-blue-500/20 rounded-full blur-3xl pointer-events-none"></div>
-            
-            <div className="relative z-10 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-8">
-              
-              <div className="flex-1">
-                <div className="flex flex-wrap items-center gap-3 mb-3">
-                  <span className="bg-emerald-500 text-white text-xs font-extrabold px-3 py-1 rounded-full uppercase tracking-wider shadow-sm">
-                    ★ Top Recommendation
-                  </span>
-                  <span className="bg-blue-800/80 text-blue-200 text-xs font-semibold px-3 py-1 rounded-full border border-blue-600/50">
-                    {topProgram.campuses}
-                  </span>
-                  <span className="bg-blue-800/80 text-blue-200 text-xs font-semibold px-3 py-1 rounded-full border border-blue-600/50">
-                    {topProgram.level}
-                  </span>
-                </div>
+        {!predictive && provisional > 0 && (
+          <aside className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs sm:text-sm text-amber-900 mb-6" aria-label="About provisional requirements">
+            <p className="font-bold mb-1">About “Provisional” requirements</p>
+            <p>{PROVISIONAL_NOTICE}</p>
+          </aside>
+        )}
 
-                <h2 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight leading-snug">
-                  {topProgram.title}
+        {predictive ? <PredictiveGuidance response={response} onPlan={openPlan} /> : (
+          <>
+            {showTop && (
+              <section aria-labelledby="recommended">
+                <h2 id="recommended" className="text-lg sm:text-xl font-extrabold text-gray-800 mb-2">
+                  {response.recommendations.length > 0 ? 'Recommended for you' : 'Your strongest matches'}
                 </h2>
-
-                <p className="text-blue-200 text-sm mt-3 leading-relaxed max-w-2xl">
-                  {topProgram.short_description || topProgram.knowledge_context}
-                </p>
-
-                {/* Score Breakdown Pills */}
-                <div className="grid grid-cols-3 gap-3 mt-6 max-w-lg">
-                  <div className="bg-blue-950/60 p-3 rounded-2xl border border-blue-700/40 text-center">
-                    <p className="text-[10px] text-blue-300 font-bold uppercase">SPM Eligibility</p>
-                    <p className="text-lg font-extrabold text-emerald-400">
-                      {topProgram.score_breakdown?.academic || 95}%
-                    </p>
+                <p className="text-sm text-gray-500 mb-4">{response.recommendations.length > 0
+                  ? rankingMessage(response.ranking, response.assessment)
+                  : evidenceMessage(response.ranking, response.assessment)}</p>
+                {response.recommendations.length > 0 && (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    {response.recommendations.map((item) => (
+                      <RecommendationCard key={item.program_id} item={item} assessment={response.assessment} onPlan={openPlan} />
+                    ))}
                   </div>
-                  <div className="bg-blue-950/60 p-3 rounded-2xl border border-blue-700/40 text-center">
-                    <p className="text-[10px] text-blue-300 font-bold uppercase">Interest Fit</p>
-                    <p className="text-lg font-extrabold text-blue-300">
-                      {topProgram.score_breakdown?.interest || 90}%
-                    </p>
-                  </div>
-                  <div className="bg-blue-950/60 p-3 rounded-2xl border border-blue-700/40 text-center">
-                    <p className="text-[10px] text-blue-300 font-bold uppercase">Cognitive Match</p>
-                    <p className="text-lg font-extrabold text-purple-300">
-                      {topProgram.score_breakdown?.assessment || 85}%
-                    </p>
-                  </div>
-                </div>
-
-                {/* Reasons why it fits */}
-                <div className="mt-6 space-y-1.5">
-                  <p className="text-xs font-bold text-blue-300 uppercase tracking-wider mb-2">Why This Programme Fits You:</p>
-                  {(topProgram.fit_reasons || []).map((reason, idx) => (
-                    <div key={idx} className="flex items-center gap-2 text-xs text-blue-100">
-                      <span className="text-emerald-400 font-bold">✓</span>
-                      <span>{reason}</span>
+                )}
+                {split.tied.length > 0 && (
+                  <div className={response.recommendations.length > 0 ? 'mt-8' : ''} aria-labelledby="tied">
+                    <h3 id="tied" className="text-base sm:text-lg font-extrabold text-gray-800 mb-1">
+                      {split.position === 'top' ? 'Tied for the highest matching score' : 'Tied for the next place'} ({split.tied.length})
+                    </h3>
+                    <p className="text-sm text-gray-600 mb-4">{tiedMessage(split, { assessmentUsed, interestsSelected: interests.length > 0 })}</p>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                      {split.tied.map((item) => (
+                        <RecommendationCard key={item.program_id} item={item} assessment={response.assessment} onPlan={openPlan}
+                          listName="unranked_eligible" label={split.position === 'top' ? 'Joint top match' : 'Tied for next place'} />
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Match Percentage Visual Badge & Button */}
-              <div className="flex flex-col items-center justify-center bg-blue-950/80 p-8 rounded-3xl border border-blue-700/60 w-full lg:w-72 text-center shadow-inner shrink-0">
-                <div className="relative flex items-center justify-center w-28 h-28 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 p-1 shadow-lg mb-3">
-                  <div className="w-full h-full bg-blue-950 rounded-full flex flex-col items-center justify-center">
-                    <span className="text-3xl font-black text-white leading-none">
-                      {topProgram.match_percentage}%
-                    </span>
-                    <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider mt-1">
-                      Match
-                    </span>
                   </div>
-                </div>
-
-                <span className="text-emerald-300 font-bold text-sm">
-                  {topProgram.match_label || 'Strong Match'}
-                </span>
-
-                <button
-                  onClick={() => handleProceedToPrepPlan(topProgram.program_id)}
-                  className="mt-6 w-full py-3.5 bg-emerald-500 hover:bg-emerald-600 text-white font-extrabold text-sm rounded-2xl shadow-lg transition-all hover:scale-[1.02] flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  View Preparation Plan →
-                </button>
-              </div>
-
-            </div>
-          </div>
+                )}
+              </section>
+            )}
+            {!showTop && hasPositiveOutcome(response) && (
+              <p className="rounded-2xl bg-blue-50 p-4 text-sm text-blue-900">{rankingMessage(response.ranking, response.assessment)}</p>
+            )}
+            {!hasPositiveOutcome(response) && <NoEligibleProgrammes response={response} resultsPath={resultsPath} navigate={navigate} />}
+            <GroupedSections response={response} onPlan={openPlan} />
+          </>
         )}
 
-        {/* SECONDARY / ALTERNATIVE RECOMMENDATIONS */}
-        {otherPrograms.length > 0 && (
-          <div>
-            <h3 className="text-xl font-extrabold text-gray-800 mb-6 flex items-center gap-2">
-              <span>Alternative Compatible Foundation Pathways</span>
-              <span className="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full font-bold">
-                {otherPrograms.length} Available
-              </span>
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {otherPrograms.map((prog) => (
-                <div 
-                  key={prog.program_id}
-                  className="bg-white rounded-3xl p-6 border-2 border-gray-100 hover:border-blue-200 shadow-sm hover:shadow-md transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex justify-between items-start mb-3">
-                      <div className="flex items-center gap-2">
-                        <span className="bg-blue-50 text-blue-600 text-xs font-bold px-3 py-1 rounded-full">
-                          {prog.campuses}
-                        </span>
-                        <span className="bg-gray-100 text-gray-600 text-xs font-bold px-2.5 py-1 rounded-full">
-                          {prog.level}
-                        </span>
-                      </div>
-                      <div className="bg-emerald-50 text-emerald-700 text-xs font-extrabold px-3 py-1 rounded-full border border-emerald-100">
-                        {prog.match_percentage}% Match
-                      </div>
-                    </div>
-
-                    <h4 className="text-lg font-bold text-gray-900 mb-2 leading-snug">
-                      {prog.title}
-                    </h4>
-
-                    <p className="text-gray-500 text-xs line-clamp-3 mb-4 leading-relaxed">
-                      {prog.short_description || prog.knowledge_context}
-                    </p>
-
-                    <div className="bg-gray-50 p-3 rounded-2xl mb-4 border border-gray-100">
-                      <p className="text-[10px] font-bold text-gray-400 uppercase mb-1">Entry Requirements Status</p>
-                      <p className="text-xs font-semibold text-gray-700">
-                        {prog.is_eligible ? '✓ Meets all SPM credit prerequisites' : prog.fit_reasons?.[0]}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 pt-4 border-t border-gray-100">
-                    <button
-                      onClick={() => handleProceedToPrepPlan(prog.program_id)}
-                      className="flex-1 py-2.5 bg-blue-50 hover:bg-blue-600 hover:text-white text-blue-600 font-bold text-xs rounded-xl transition text-center"
-                    >
-                      View Preparation Plan
-                    </button>
-                    <a
-                      href={prog.link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-4 py-2.5 bg-gray-50 hover:bg-gray-100 text-gray-600 font-bold text-xs rounded-xl transition"
-                    >
-                      Campus Info ↗
-                    </a>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Bottom Actions */}
-        <div className="mt-12 pt-6 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <button
-            onClick={() => navigate('/dashboard')}
-            className="w-full sm:w-auto px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-2xl transition"
-          >
-            ← Back to Dashboard
+        <p className="mt-10 text-xs text-gray-500 leading-relaxed">{predictive ? '' : response.notice}</p>
+        <div className="mt-6 pt-6 border-t border-gray-100 flex flex-col sm:flex-row justify-between gap-3">
+          <button type="button" onClick={() => navigate('/dashboard')} className={`w-full sm:w-auto px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-2xl ${FOCUS}`}>
+            ← Back to dashboard
           </button>
-          <button
-            onClick={() => handleProceedToPrepPlan(topProgram.program_id)}
-            className="w-full sm:w-auto px-8 py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-2xl shadow-lg shadow-blue-600/20 transition cursor-pointer"
-          >
-            Next: Customized Preparation Plan (Step 5) →
-          </button>
+          {response.recommendations?.[0] && (
+            <button type="button" onClick={() => openPlan(response.recommendations[0].program_id)}
+              className={`w-full sm:w-auto px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-2xl shadow-lg ${FOCUS}`}>
+              Next: preparation plan →
+            </button>
+          )}
         </div>
-
       </div>
     </div>
   );
 };
 
 export default Recommendation;
-

@@ -49,7 +49,7 @@ from services import program_repository as repo
 from services import recommendation_service as legacy
 from services import subject_catalogue as sc
 
-CONTRACT_VERSION = 3
+CONTRACT_VERSION = 4
 MAX_RECOMMENDATIONS = legacy.MAX_RECOMMENDATIONS
 MAX_INTERESTS = 20
 _INTAKE_RE = re.compile(repo.APPLICATION_INTAKE_PATTERN)
@@ -106,6 +106,8 @@ ASSESSMENT_NOT_ATTEMPTED = "not_attempted"
 ASSESSMENT_INCOMPLETE = "incomplete"
 ASSESSMENT_UNAVAILABLE = "unavailable"
 ASSESSMENT_INVALID = "invalid"
+ASSESSMENT_DEMONSTRATION_EXCLUDED = "demonstration_excluded"   # synthetic scores outside the local demonstration
+ASSESSMENT_STALE = "stale"                                     # taken for other interests than the current ones
 ASSESSMENT_RECORD_UNAVAILABLE = object()
 ASSESSMENT_FIELDS = ("userId", "userRole", "academicSnapshot", "answers", "scoresByPathway", "completedAt", "isDemoMode")
 MAX_ASSESSMENT_ANSWERS = 20
@@ -167,14 +169,16 @@ MESSAGES = {
     "AVAILABILITY_UNCONFIRMED": "The programme record does not list its application intakes; availability is unconfirmed.",
     "APPLICABILITY_REVIEW_REQUIRED": "The requirements are not established for your selected intake and need review.",
     "PROGRAMME_ARCHIVED": "The programme is no longer offered.",
-    "ACADEMIC_COMPONENT": "Academic suitability uses your grades in the subjects that met this programme's requirements.",
-    "ACADEMIC_COMPONENT_BEST_RESULTS": "This programme names no specific subject, so academic suitability uses your best results.",
+    "ACADEMIC_COMPONENT": "The academic part of your matching score uses your grades in the subjects that met this programme's requirements.",
+    "ACADEMIC_COMPONENT_BEST_RESULTS": "This programme names no specific subject, so the academic part of your matching score uses your best results.",
     "INTEREST_MATCHED": "The programme is in one of your selected interest categories.",
     "INTEREST_NOT_MATCHED": "The programme is outside your selected interest categories.",
     "INTEREST_NOT_AVAILABLE": "No interest evidence: no canonical interest was selected, or the programme's category is not mapped.",
-    "ASSESSMENT_FIELD_USED": "Your server-scored assessment result in this programme's field is part of the index.",
+    "ASSESSMENT_FIELD_USED": "Your assessment result in this programme's field is part of your matching score.",
     "ASSESSMENT_NOT_COMPARABLE": "Your assessment did not cover every selected field with a ranked programme, so it is not used to order them.",
-    "ASSESSMENT_NOT_USED": "No server-scored assessment in this programme's field is available; it is not part of the index.",
+    "ASSESSMENT_NOT_USED": "No assessment result in this programme's field is available, so the assessment is not part of your matching score.",
+    "ASSESSMENT_STALE": "Your assessment was taken for different interests than your current ones, so it is not used. Take a new assessment to include it.",
+    "ASSESSMENT_DEMONSTRATION_EXCLUDED": "Your assessment used demonstration questions, which are not used outside the local demonstration.",
     "DEMONSTRATION_ASSESSMENT": "The assessment used synthetic demonstration questions (local development only).",
     "TIED": "This programme has the same score as another programme; they are not ordered against each other.",
     "TIED_AT_CUTOFF": "Tied with other programmes at the recommendation limit, so none of them is placed above the others.",
@@ -200,14 +204,17 @@ class ServerValidatedAssessment:
     Created only by server_validated_assessment(), which services/assessment_service.py calls for a session it
     generated, held the answer keys for and scored itself (tests call it directly). Like PreparedStudent, the seal
     is an internal Python correctness guard, not a security boundary."""
-    __slots__ = ("uid", "score", "session_id", "field_scores", "demonstration", "_seal")
+    __slots__ = ("uid", "score", "session_id", "field_scores", "demonstration", "fields_assessed", "_seal")
 
     def __init__(self, seal: Any, uid: str, score: float, session_id: str,
-                 field_scores: Optional[Mapping[str, float]] = None, demonstration: bool = False):
+                 field_scores: Optional[Mapping[str, float]] = None, demonstration: bool = False,
+                 fields_assessed: Optional[Sequence[str]] = None):
         if seal is not _ASSESSMENT_SEAL:
             raise TypeError("ServerValidatedAssessment can only be created by the server-side scoring boundary")
         values = (("uid", uid), ("score", score), ("session_id", session_id),
-                  ("field_scores", dict(field_scores or {})), ("demonstration", demonstration), ("_seal", seal))
+                  ("field_scores", dict(field_scores or {})), ("demonstration", demonstration),
+                  ("fields_assessed", tuple(fields_assessed) if fields_assessed is not None else None),
+                  ("_seal", seal))
         for name, value in values:
             object.__setattr__(self, name, value)
 
@@ -217,9 +224,12 @@ class ServerValidatedAssessment:
 
 def server_validated_assessment(uid: str, score: float, session_id: str,
                                 field_scores: Optional[Mapping[str, float]] = None,
-                                demonstration: bool = False) -> ServerValidatedAssessment:
-    """The server-side scoring boundary (services/assessment_service.py; tests)."""
-    return ServerValidatedAssessment(_ASSESSMENT_SEAL, uid, score, session_id, field_scores, demonstration)
+                                demonstration: bool = False,
+                                fields_assessed: Optional[Sequence[str]] = None) -> ServerValidatedAssessment:
+    """The server-side scoring boundary (services/assessment_service.py; tests). `fields_assessed` are the interest
+    fields the session was generated for (None: not recorded, no staleness check)."""
+    return ServerValidatedAssessment(_ASSESSMENT_SEAL, uid, score, session_id, field_scores, demonstration,
+                                     fields_assessed)
 
 
 _server_validated_assessment = server_validated_assessment      # earlier internal name (M4-3D3D tests)
@@ -237,10 +247,14 @@ def _valid_score(value: Any) -> bool:
     return type(value) in (int, float) and 0 <= value <= 100
 
 
-def assessment_evidence(record: Any, uid: str) -> Dict[str, Any]:
-    """Assessment evidence. Only a ServerValidatedAssessment for this student is trusted. A stored ai_assessments
-    record can be written by the browser: complete records are `self_reported` or `demo` with a `reported_score`
-    that is never used for ranking. Zero is a valid score. Never a caller-supplied number, never a default."""
+def assessment_evidence(record: Any, uid: str, interests: Optional[Sequence[str]] = None,
+                        allow_demonstration: bool = False) -> Dict[str, Any]:
+    """Assessment evidence. Only a ServerValidatedAssessment for this student is trusted, and only when (a) it is
+    genuine, or it is a synthetic demonstration AND the caller runs the local demonstration workflow
+    (`allow_demonstration`, decided by the server), and (b) it was taken for the student's current interests
+    (`interests`; otherwise `stale`). A stored ai_assessments record can be written by the browser: complete records
+    are `self_reported` or `demo` with a `reported_score` that is never used for ranking. Zero is a valid score.
+    Never a caller-supplied number, never a default."""
     if isinstance(record, ServerValidatedAssessment):
         try:
             sealed = object.__getattribute__(record, "_seal") is _ASSESSMENT_SEAL
@@ -253,10 +267,18 @@ def assessment_evidence(record: Any, uid: str) -> Dict[str, Any]:
                 or not all(k in im.CATEGORIES and _valid_score(v) for k, v in fields.items())
                 or type(record.demonstration) is not bool):
             return _evidence(ASSESSMENT_INVALID, "score_out_of_range")
+        provenance = {"source": "server_scoring", "session_id": record.session_id,
+                      "fields_assessed": list(record.fields_assessed) if record.fields_assessed is not None else None}
+        if record.demonstration and allow_demonstration is not True:
+            return _evidence(ASSESSMENT_DEMONSTRATION_EXCLUDED, "demonstration_outside_local_workflow",
+                             demonstration=True, provenance=provenance)
+        if (record.fields_assessed is not None and interests is not None
+                and sorted(record.fields_assessed) != sorted(interests)):
+            return _evidence(ASSESSMENT_STALE, "interests_changed_since_assessment",
+                             demonstration=record.demonstration, provenance=provenance)
         return _evidence(ASSESSMENT_SERVER_VALIDATED, "server_scored_assessment", trusted=True,
                          score=float(record.score), field_scores={k: float(v) for k, v in sorted(fields.items())},
-                         demonstration=record.demonstration,
-                         provenance={"source": "server_scoring", "session_id": record.session_id})
+                         demonstration=record.demonstration, provenance=provenance)
     if record is ASSESSMENT_RECORD_UNAVAILABLE:
         return _evidence(ASSESSMENT_UNAVAILABLE, "assessment_record_unavailable")
     if record is None:
@@ -505,7 +527,7 @@ def load_structured_programs() -> List[Dict[str, Any]]:
 
 def _summary(programme: Dict[str, Any]) -> Dict[str, Any]:
     summary = {key: programme.get(key) for key in ("program_id", "title", "level", "programme_code", "institute",
-                                                    "pathway_category", "campuses", "link")}
+                                                    "pathway_category", "campuses", "link", "short_description")}
     summary["interest_category"] = im.programme_category(programme)
     return summary
 
@@ -610,13 +632,14 @@ def _empty_response(student: ev.PreparedStudent, readiness: Tuple[str, List[str]
 
 def recommend(*, uid: Any, student_input: Any, interests: Any = (), intended_intake: Any = None,
               assessment_record: Any = None, programs: Optional[Sequence[Dict[str, Any]]] = None,
-              evidence_type: str = EVIDENCE_SPM) -> Dict[str, Any]:
+              evidence_type: str = EVIDENCE_SPM, allow_demonstration: bool = False) -> Dict[str, Any]:
     """One structured recommendation request. `uid` comes from the verified token; `student_input` is raw
     ({qualification, exam_year, results, profile_complete}); `interests` are the stored interest selections
     (only canonical categories are used); `assessment_record` is a ServerValidatedAssessment, the stored
     ai_assessments document (never trusted), None, or ASSESSMENT_RECORD_UNAVAILABLE; `programs` are repository-format
     programme dicts (default: the repository with eligibility); `evidence_type` comes from the server's
-    classification of the account. Deterministic."""
+    classification of the account; `allow_demonstration` (server-decided: local demonstration workflow only) lets a
+    synthetic demonstration score count, labelled. Deterministic."""
     request_errors = []
     if not isinstance(uid, str) or not uid.strip():
         request_errors.append("uid_missing")
@@ -636,7 +659,7 @@ def recommend(*, uid: Any, student_input: Any, interests: Any = (), intended_int
 
     student = ev.prepare_student(student_input)          # once per request; the only way to build a profile
     readiness = _readiness(student)
-    assessment = assessment_evidence(assessment_record, uid)
+    assessment = assessment_evidence(assessment_record, uid, chosen, allow_demonstration)
     response = _empty_response(student, readiness, request_errors, intake, assessment, canonical, evidence_type)
     if request_errors or readiness[0] in (INVALID_STUDENT_INPUT, QUALIFICATION_INFORMATION_MISSING,
                                           QUALIFICATION_UNSUPPORTED):
@@ -763,7 +786,10 @@ def _component_explanations(item: Dict[str, Any], assessment: Dict[str, Any], ba
     interest = item["components"]["interest"]
     out.append(_reason("INTEREST_NOT_AVAILABLE" if interest is None else
                        "INTEREST_MATCHED" if interest == im.MATCH else "INTEREST_NOT_MATCHED"))
-    if item["components"]["assessment"] is None:
+    if assessment["status"] in (ASSESSMENT_STALE, ASSESSMENT_DEMONSTRATION_EXCLUDED):
+        out.append(_reason("ASSESSMENT_STALE" if assessment["status"] == ASSESSMENT_STALE
+                           else "ASSESSMENT_DEMONSTRATION_EXCLUDED"))
+    elif item["components"]["assessment"] is None:
         out.append(_reason("ASSESSMENT_NOT_USED", assessment_status=assessment["status"]))
     elif "assessment" in basis["components_used"]:
         out.append(_reason("ASSESSMENT_FIELD_USED", field=im.programme_category(item)))

@@ -654,8 +654,7 @@ class StudentDataAccessTests(DeletionTestBase):
         self.emulator = self.patch("core.student_access._emulator_mode", return_value=True)
         self.ai = self.patch("routes.assessment.start_assessment_session",
                              new=mock.AsyncMock(return_value={"questions": [], "source": "test", "model_used": "none"}))
-        self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
-        self.recommend = self.patch("routes.assessment.calculate_program_recommendations", return_value=[])
+        self.patch("services.academic_profile_service.assessment_gate", return_value={"allowed": True, "reason": None})
         self.reads = []
         original = access.read_access_record
         self.patch("services.account_access_service.read_access_record",
@@ -676,7 +675,6 @@ class StudentDataAccessTests(DeletionTestBase):
                     self.assertEqual(response.status_code, 403, path)
                     self.assertEqual(response.json()["detail"]["code"], "ACCOUNT_DELETED")
         self.ai.assert_not_called()
-        self.recommend.assert_not_called()
 
     def test_only_an_active_record_reaches_the_handlers(self):
         # M3C: strict, fail-closed enforcement (the guard's decision). Before M3C, disabled and missing records

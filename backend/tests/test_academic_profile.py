@@ -496,7 +496,10 @@ class AssessmentGateTests(ProfileTestCase):
                  {"return_value": assessment_providers.Configuration("synthetic_demo", "synthetic-question-bank-v1",
                                                                      True, None)}),
                 ("services.assessment_service.generation_context",
-                 {"return_value": {"fields": [], "ignored_interests": 0, "programmes": {}, "role": "spm_leaver"}}),
+                 {"return_value": {"fields": [], "selected_fields": [], "missing_fields": [], "ignored_interests": 0,
+                                   "retrieval": {"version": "test", "method": None, "source": "firestore",
+                                                 "fields": {}, "missing_fields": [], "dropped": []},
+                                   "role": "spm_leaver"}}),
                 ("services.assessment_service._write_session", {}),
                 ("services.assessment_service._get_db", {"return_value": self.db})):
             patcher = mock.patch(target, **kwargs)

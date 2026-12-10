@@ -83,12 +83,10 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
         # Student Batch 2: the REAL assessment service with the emulator-only synthetic question bank (no AI provider);
         # self.ai counts question generations.
         self.ai = mock.Mock(wraps=assessment_providers.synthetic_questions)
-        self.recommend = mock.Mock(return_value=[])
         for target, replacement in (("services.assessment_providers.synthetic_questions", self.ai),
                                     ("services.assessment_service.provider_configuration",
                                      mock.Mock(return_value=SYNTHETIC_CONFIGURATION)),
-                                    ("routes.assessment.calculate_program_recommendations", self.recommend),
-                                    ("routes.assessment.academic_profiles.assessment_gate",
+                                    ("services.academic_profile_service.assessment_gate",
                                      mock.Mock(return_value={"allowed": True, "reason": None}))):
             patcher = mock.patch(target, replacement)
             patcher.start()
@@ -223,7 +221,6 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
         self.assertEqual(self.assessment(id_token, "recommend").status_code, 401)
         self.assertNotEqual(refresh(refresh_token).status_code, 200, "the refresh token no longer works")
         self.ai.assert_not_called()
-        self.recommend.assert_not_called()
 
         # Admin views: gone from Manage Users (Auth-based); the access state reports the deletion.
         listed = self.client.get(USERS, params={"search": student.email}, headers=bearer(self.admin_token))
@@ -355,7 +352,6 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
                 response = self.assessment(id_token, path)
                 self.assertEqual((response.status_code, response.json()["detail"]["code"]), (403, "ACCOUNT_DELETED"))
         self.ai.assert_not_called()
-        self.recommend.assert_not_called()
         self.assertEqual(self.student_request(id_token, "get", "users", student.uid), 403, "Firestore guard")
         self.assertEqual(self.student_request(id_token, "patch", "users", student.uid), 403, "no update either")
 
@@ -458,8 +454,8 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
         student = self.registered_student()
         id_token, _ = self.session(student)
         self.assertEqual(self.assessment(id_token, "start").status_code, 200)
-        self.assertEqual(self.assessment(id_token, "recommend").status_code, 200)
-        self.assertEqual((self.ai.call_count, self.recommend.call_count), (1, 1), "stubs only, no provider")
+        self.assertEqual(self.assessment(id_token, "recommend").status_code, 410, "retired (Student Batch 3)")
+        self.assertEqual(self.ai.call_count, 1, "stubs only, no provider")
         # M3C: strict enforcement. An account without a record (registered before the records existed) is
         # refused, as the experimental guard refuses it (before M3C it reached the handlers).
         legacy = new_student()

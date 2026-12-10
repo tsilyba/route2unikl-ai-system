@@ -203,7 +203,18 @@ class EndpointTests(RecommendationRouteTestCase):
         self.db.docs[("assessment_sessions", STUDENT_UID)] = {
             "uid": STUDENT_UID, "sessionId": "session-abcdefghijklmnop", "status": "submitted", "demonstration": True,
             "result": {"overall": {"score": 70.0}, "fields": {COMPUTING: {"score": 66.67}}}}
+        # Student Batch 3: a synthetic demonstration score is excluded unless the local demonstration workflow runs
+        # (emulator mode AND the synthetic provider configured), decided on the server.
         body = self.body()
+        self.assertEqual((body["assessment"]["status"], body["assessment"]["field_scores"]),
+                         (sr.ASSESSMENT_DEMONSTRATION_EXCLUDED, {}))
+        self.assertFalse(body["evidence"]["demonstration_workflow"])
+        self.assertTrue(all(i["components"]["assessment"] is None for i in body["recommendations"]))
+        demo = mock.patch.dict("os.environ", {"ROUTE2UNIKL_ASSESSMENT_PROVIDER": "synthetic_demo"})
+        demo.start()
+        self.addCleanup(demo.stop)
+        body = self.body()
+        self.assertTrue(body["evidence"]["demonstration_workflow"])
         self.assertEqual((body["assessment"]["status"], body["assessment"]["field_scores"]),
                          (sr.ASSESSMENT_SERVER_VALIDATED, {COMPUTING: 66.67}))
         it = next(i for i in body["recommendations"] if i["program_id"] == IT)

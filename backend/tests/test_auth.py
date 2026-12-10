@@ -116,12 +116,8 @@ class AuthTestBase(unittest.TestCase):
             return_value=dict(MOCK_AI_RESULT),
         )
         # The academic-profile gate (Student Batch 1) is tested in tests/test_academic_profile.py.
-        self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
-        self.recs_mock = self.patch(
-            "routes.assessment.calculate_program_recommendations",
-            return_value=list(MOCK_RECOMMENDATIONS),
-        )
-        self.firestore_init_mock = self.patch("routes.assessment.initialize_firebase")
+        self.patch("services.academic_profile_service.assessment_gate", return_value={"allowed": True, "reason": None})
+        self.firestore_init_mock = self.patch("core.firebase.initialize_firebase")
 
     def patch(self, target, **kwargs):
         patcher = mock.patch(target, **kwargs)
@@ -136,7 +132,6 @@ class AuthTestBase(unittest.TestCase):
 
     def assert_no_protected_work_done(self):
         self.ai_mock.assert_not_awaited()
-        self.recs_mock.assert_not_called()
         self.firestore_init_mock.assert_not_called()
 
 
@@ -247,45 +242,26 @@ class StudentDataAuthorizationTests(AuthTestBase):
         self.assertEqual(response.status_code, 403)
         self.ai_mock.assert_not_awaited()
 
-    def test_student_gets_own_recommendations(self):
-        payload = dict(COMPLETE_RECOMMEND_PAYLOAD, userId=STUDENT_UID)
-        response = self.call("post", RECOMMEND_URL, payload, bearer("student-token"))
-        self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(body["userId"], STUDENT_UID)
-        self.assertEqual(body["recommendations"], MOCK_RECOMMENDATIONS)
-        self.recs_mock.assert_called_once_with(
-            interests=["Computing"],
-            grades=[{"subject": "Mathematics", "grade": "A"}],
-            assessment_score=80.0,
-        )
-        self.firestore_init_mock.assert_not_called()
-
-    def test_student_cannot_read_another_students_records(self):
-        # Empty fields previously triggered a Firestore read of the supplied userId.
-        response = self.call("post", RECOMMEND_URL, {"userId": OTHER_STUDENT_UID}, bearer("student-token"))
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["detail"], "You can only access your own records.")
+    def test_the_legacy_recommend_endpoint_is_retired_and_computes_nothing(self):
+        # Student Batch 3: it accepted browser-supplied scores and assumed 85; now 410 for every caller and body.
+        for body in (COMPLETE_RECOMMEND_PAYLOAD, dict(COMPLETE_RECOMMEND_PAYLOAD, assessmentScore=100), {},
+                     {"userId": OTHER_STUDENT_UID}):
+            for token in ("student-token", "admin-token"):
+                with self.subTest(body=body, token=token):
+                    response = self.call("post", RECOMMEND_URL, body, bearer(token))
+                    self.assertEqual((response.status_code, response.json()["detail"]["code"]),
+                                     (410, "LEGACY_RECOMMENDATIONS_RETIRED"))
+                    self.assertNotIn("recommendations", response.json())
         self.assert_no_protected_work_done()
+        source = (BACKEND_DIR / "routes" / "assessment.py").read_text(encoding="utf-8")
+        for removed in ("calculate_program_recommendations", "assessmentScore", "85"):
+            self.assertNotIn(removed, source.split("def retired_recommend_endpoint")[0])
 
-    def test_admin_also_cannot_read_student_records_through_student_endpoint(self):
-        response = self.call("post", RECOMMEND_URL, {"userId": OTHER_STUDENT_UID}, bearer("admin-token"))
-        self.assertEqual(response.status_code, 403)
-        self.assert_no_protected_work_done()
-
-    def test_firestore_auto_fetch_reads_only_the_token_uid(self):
-        fake_db = mock.MagicMock()
-        fake_db.collection.return_value.document.return_value.get.return_value = mock.MagicMock(exists=False)
-        self.firestore_init_mock.return_value = fake_db
-
-        response = self.call("post", RECOMMEND_URL, {}, bearer("student-token"))
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["userId"], STUDENT_UID)
-        collections = [c.args[0] for c in fake_db.collection.call_args_list]
-        self.assertEqual(collections, ["users", "results", "ai_assessments"])
-        documents = [c.args[0] for c in fake_db.collection.return_value.document.call_args_list]
-        self.assertEqual(documents, [STUDENT_UID] * 3)
+    def test_no_route_reaches_the_legacy_recommender(self):
+        for path in (BACKEND_DIR / "routes").glob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            for name in ("calculate_program_recommendations", "evaluate_programs("):
+                self.assertNotIn(name, text, path.name)
 
 
 class AdminAuthorizationTests(AuthTestBase):
@@ -326,14 +302,6 @@ class ErrorDisclosureTests(AuthTestBase):
         self.assertNotIn(self.SECRET, response.text)
         self.assertNotIn(self.SECRET, "\n".join(logs.output))
 
-    def test_recommendation_failure_returns_generic_500(self):
-        self.recs_mock.side_effect = RuntimeError(self.SECRET)
-        with self.assertLogs("assessment_route", level="ERROR") as logs:
-            response = self.call("post", RECOMMEND_URL, COMPLETE_RECOMMEND_PAYLOAD, bearer("student-token"))
-        self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json()["detail"], "Failed to generate recommendations. Please try again later.")
-        self.assertNotIn(self.SECRET, response.text)
-        self.assertNotIn(self.SECRET, "\n".join(logs.output))
 
 
 class NoStaticFallbackTests(unittest.TestCase):
@@ -347,10 +315,12 @@ class NoStaticFallbackTests(unittest.TestCase):
         self.client = TestClient(app)
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")
-        self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
+        self.patch("services.academic_profile_service.assessment_gate", return_value={"allowed": True, "reason": None})
         self.patch("services.assessment_service._snapshot", return_value=mock.MagicMock(exists=False))
         self.patch("services.assessment_service.generation_context",
-                   return_value={"fields": [], "ignored_interests": 0, "programmes": {}, "role": "spm_leaver"})
+                   return_value={"fields": [], "selected_fields": [], "missing_fields": [], "ignored_interests": 0,
+                                 "retrieval": {"version": "test", "method": None, "source": "firestore", "fields": {},
+                                               "missing_fields": [], "dropped": []}, "role": "spm_leaver"})
         self.patch("services.assessment_service.provider_configuration",
                    return_value=assessment_providers.Configuration("openai", "approved-test-model", True, None))
         self.provider = self.patch("services.assessment_providers.generate", new_callable=mock.AsyncMock,

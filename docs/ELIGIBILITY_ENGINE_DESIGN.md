@@ -233,7 +233,7 @@ credit), and no grade below a pass can be expressed, so nothing can weaken it.
   programme record.
   **Resolved by owner decision in M4-3D4A.2** (ETAC-1/2, MIMET-1, A511-1, GS-1; section 0); D4 remains `incomplete`
   (FDN-1).
-- **Review-only pathways (MIMET-2; schema limitation, not data):** version 1 cannot mark an SPM pathway whose
+- **Review-only pathways (MIMET-2):** *Student Batch 3 (10 Dec 2026, uncommitted):* schema version 1 now accepts an optional pathway flag `review_only: true` (must be exactly true and explained in `notes`); the evaluator turns a satisfied review-only pathway into `REVIEW_REQUIRED` (reason `REVIEW_ONLY_PATHWAY`), never a match, and an ordinary met pathway still wins. **No catalogue record was changed:** applying it to R03/R04 needs the bridging wording verified against P14/P24 and a separately approved catalogue migration. *Original note:* version 1 could not mark an SPM pathway whose
   satisfaction should yield *review required*. R03/R04's disputed Mathematics-pass bridging route is therefore recorded
   verbatim in `other_routes` (not evaluated), and a student who meets only that route receives *academic requirements
   not met* for the ordinary pathway. A future, separately approved schema and evaluator change (for example a

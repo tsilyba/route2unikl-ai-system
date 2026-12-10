@@ -1,6 +1,6 @@
 # backend/routes/assessment.py
 """
-AI assessment (Student Batch 2) and the legacy recommendation endpoint.
+AI assessment (Student Batches 2 and 3). The legacy recommendation endpoint POST /recommend is retired (410).
 
 Assessment: explicit, server-owned sessions (services/assessment_service.py). POST /start generates (or resumes) the
 caller's session after the academic-profile gate; the browser receives questions without answer keys. POST /submit
@@ -12,7 +12,7 @@ sent to the browser, provider fallback chain, static fallback questions, browser
 import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from typing import List, Optional, Dict, Any
+from typing import Any, List, Optional
 from services.assessment_service import (
     AssessmentError,
     current_session as current_assessment_session,
@@ -21,54 +21,15 @@ from services.assessment_service import (
     submit_answers as submit_assessment_answers,
 )
 from services import assessment_service
-from services.recommendation_service import (
-    MAX_RECOMMENDATIONS,
-    ProgramCatalogueEmpty,
-    RecommendationDataUnavailable,
-    ResultsIncomplete,
-    ResultsRequired,
-    calculate_program_recommendations,
-)
-from core.firebase import initialize_firebase
 from core.auth import AuthenticatedUser, ensure_same_user
 # M3B-3: get_current_user plus, in emulator mode, refusal of accounts being deleted or deleted (JL1).
 from core.student_access import require_student_data_access
-from services import academic_profile_service as academic_profiles
 
 logger = logging.getLogger("assessment_route")
 router = APIRouter()
 
-# M4-3: the programme catalogue (Firestore, through the shared programme repository) could not be read or holds
-# no active programme. Answered with 503 and this code; never with fabricated or fallback recommendations.
-RECOMMENDATIONS_UNAVAILABLE = "RECOMMENDATIONS_UNAVAILABLE"
-# M4-3B: the student's own users / results / ai_assessments documents could not be read. Answered with 503 and this
-# code; a read failure is never treated as missing results.
-STUDENT_RECORDS_UNAVAILABLE = "STUDENT_RECORDS_UNAVAILABLE"
-# Student Batch 1 UAT: questions are generated only for a complete academic profile with a feasible intake decision
-# (services/academic_profile_service.assessment_gate). Checked before any provider is called; 409 with this code.
-ACADEMIC_PROFILE_NOT_READY = "ACADEMIC_PROFILE_NOT_READY"
-
-# M4-3B: `recommendation_state` of a successful (200) recommendation response.
-STATE_MATCHES_FOUND = "MATCHES_FOUND"                      # 1 to MAX_RECOMMENDATIONS eligible programmes
-STATE_NO_ELIGIBLE_PROGRAMMES = "NO_ELIGIBLE_PROGRAMMES"    # every programme checked; none eligible
-STATE_RESULTS_REQUIRED = "RESULTS_REQUIRED"                # no usable SPM result entered
-STATE_RESULTS_INCOMPLETE = "RESULTS_INCOMPLETE"            # none eligible; some programmes need missing results
-STATE_MESSAGES = {
-    STATE_MATCHES_FOUND: "These are the eligible programmes that best match your entered results, interests "
-                         "and assessment.",
-    STATE_NO_ELIGIBLE_PROGRAMMES: "The results you entered do not meet the recorded minimum requirements of any "
-                                  "currently offered programme.",
-    STATE_RESULTS_REQUIRED: "Enter your SPM results to receive programme recommendations.",
-    STATE_RESULTS_INCOMPLETE: "Some results needed to check the programme requirements are missing. Add them to "
-                              "receive recommendations.",
-}
-RECOMMENDATION_NOTICE = ("Recommendations are guidance based on the results you entered, which have not been "
-                         "verified. They do not guarantee admission; confirm the official entry requirements "
-                         "with UniKL.")
-
-
-class StudentRecordsUnavailable(Exception):
-    """The student's own records could not be read from Firestore."""
+# Student Batch 3: the legacy recommendation endpoint is retired (410); GET /api/me/recommendations replaces it.
+LEGACY_RECOMMENDATIONS_RETIRED = "LEGACY_RECOMMENDATIONS_RETIRED"
 
 
 USER_ID_FIELD_DESCRIPTION = (
@@ -122,6 +83,8 @@ ASSESSMENT_ERRORS = {
     assessment_service.ALREADY_SUBMITTED: (409, "This assessment has already been submitted."),
     assessment_service.ANSWERS_INVALID: (422, "Answer every question with one of its options."),
     assessment_service.SESSION_CHANGED: (409, "Your assessment changed in another window. Reload and try again."),
+    assessment_service.CONTEXT_UNAVAILABLE: (503, "The programme information for your assessment could not be "
+                                                  "prepared right now. Please try again later."),
     assessment_service.PROGRESS_STALE: (409, "Your answers were changed in another window. The latest saved answers "
                                              "are shown."),
 }
@@ -130,13 +93,6 @@ ASSESSMENT_ERRORS = {
 def _assessment_http_error(error: AssessmentError) -> HTTPException:
     status, message = ASSESSMENT_ERRORS.get(error.code, (500, "The assessment failed. Please try again later."))
     return HTTPException(status_code=status, detail={"code": error.code, "message": message, **error.detail})
-
-
-class RecommendationRequest(BaseModel):
-    userId: Optional[str] = Field(default=None, description=USER_ID_FIELD_DESCRIPTION)
-    interests: Optional[List[str]] = Field(default_factory=list, description="Declared interests")
-    grades: Optional[List[Dict[str, Any]]] = Field(default_factory=list, description="SPM / exam grades")
-    assessmentScore: Optional[float] = Field(default=None, description="Score on AI assessment out of 100")
 
 
 @router.post("/start")
@@ -199,128 +155,11 @@ async def current_assessment_endpoint(user: AuthenticatedUser = Depends(require_
         raise _assessment_http_error(error) from None
 
 
-def _read_student_documents(uid: str, need_interests: bool, need_grades: bool, need_assessment: bool):
-    """The authenticated student's own documents that are needed (None for a document that does not exist).
-
-    Reads only the uid from the verified token. Any Firestore or configuration failure raises
-    StudentRecordsUnavailable; it is never turned into empty data."""
-    wanted = (("users", need_interests), ("results", need_grades), ("ai_assessments", need_assessment))
-    documents = {name: None for name, _ in wanted}
-    try:
-        db = initialize_firebase()
-        for collection, needed in wanted:
-            if needed:
-                snapshot = db.collection(collection).document(uid).get()
-                documents[collection] = snapshot.to_dict() if snapshot.exists else None
-    except Exception as exc:
-        raise StudentRecordsUnavailable(type(exc).__name__) from None
-    return documents
-
-
-def _field(document, name):
-    return document.get(name) if isinstance(document, dict) else None
-
-
-def _stored_interests(document) -> List[str]:
-    value = _field(document, "chosenInterests")
-    return [i for i in value if isinstance(i, str)] if isinstance(value, list) else []
-
-
-def _stored_grades(document) -> List[Dict[str, Any]]:
-    value = _field(document, "results")
-    return [g for g in value if isinstance(g, dict)] if isinstance(value, list) else []
-
-
-def _stored_assessment_score(document) -> Optional[float]:
-    answers = _field(document, "answers")
-    if not isinstance(answers, list) or not answers:
-        return None
-    correct_cnt = sum(1 for a in answers if isinstance(a, dict) and a.get("isCorrect") is True)
-    return (correct_cnt / len(answers)) * 100
-
-
-def _recommendation_response(uid, interests, state, recommendations, missing_results=()):
-    return {
-        "status": "success",
-        "userId": uid,
-        "declared_interests": interests,
-        "total_recommendations": len(recommendations),
-        "recommendations": recommendations,
-        "recommendation_state": state,
-        "max_recommendations": MAX_RECOMMENDATIONS,
-        "missing_results": list(missing_results),
-        "message": STATE_MESSAGES[state],
-        "notice": RECOMMENDATION_NOTICE,
-    }
-
-
-@router.post("/recommend")
-async def recommend_endpoint(
-    payload: RecommendationRequest,
-    user: AuthenticatedUser = Depends(require_student_data_access),
-):
-    """
-    Recommendation & Preparation Plan Endpoint (requires a valid Firebase ID token):
-    1. Takes the interests, SPM grades and assessment score from the payload; any that are missing are read
-       from the authenticated student's own Firestore records (503 STUDENT_RECORDS_UNAVAILABLE if they cannot
-       be read).
-    2. Checks every active programme in Firestore (shared programme repository; 503
-       RECOMMENDATIONS_UNAVAILABLE if they cannot be read or none exist) against its recorded minimum
-       requirements, and ranks the eligible ones with the multi-factor match score.
-    3. Returns at most MAX_RECOMMENDATIONS eligible programmes, with preparatory learning guidelines, and a
-       `recommendation_state`: MATCHES_FOUND, NO_ELIGIBLE_PROGRAMMES, RESULTS_REQUIRED or RESULTS_INCOMPLETE
-       (with `missing_results`). Never padded with ineligible programmes; never a guarantee of admission.
-
-    Students can only obtain their own recommendations: Firestore records are
-    always read for the uid in the verified token, never a client-supplied ID.
-    """
-    ensure_same_user(user, payload.userId)
-    uid = user.uid
-
-    try:
-        interests = payload.interests or []
-        grades = payload.grades or []
-        assessment_score = payload.assessmentScore
-
-        # Read the authenticated user's own records from Firestore for anything missing from the payload
-        if not interests or not grades or assessment_score is None:
-            documents = _read_student_documents(uid, need_interests=not interests, need_grades=not grades,
-                                                need_assessment=assessment_score is None)
-            if not interests:
-                interests = _stored_interests(documents["users"])
-            if not grades:
-                grades = _stored_grades(documents["results"])
-            if assessment_score is None:
-                assessment_score = _stored_assessment_score(documents["ai_assessments"])
-
-        try:
-            recommendations = calculate_program_recommendations(
-                interests=interests,
-                grades=grades,
-                assessment_score=assessment_score
-            )
-        except ResultsRequired:
-            return _recommendation_response(uid, interests, STATE_RESULTS_REQUIRED, [])
-        except ResultsIncomplete as incomplete:
-            return _recommendation_response(uid, interests, STATE_RESULTS_INCOMPLETE, [], incomplete.missing)
-
-        state = STATE_MATCHES_FOUND if recommendations else STATE_NO_ELIGIBLE_PROGRAMMES
-        return _recommendation_response(uid, interests, state, recommendations)
-    except StudentRecordsUnavailable as exc:
-        # Log only the exception type (kept in args by _read_student_documents), never its message.
-        logger.error("Student records unavailable for uid=%s: %s", uid, exc.args[0] if exc.args else "")
-        raise HTTPException(status_code=503, detail={
-            "code": STUDENT_RECORDS_UNAVAILABLE,
-            "message": "Your saved information could not be read right now, so recommendations cannot be "
-                       "calculated. Please try again later.",
-        }) from None
-    except (RecommendationDataUnavailable, ProgramCatalogueEmpty) as exc:
-        logger.error("Recommendations unavailable for uid=%s: %s", uid, type(exc).__name__)
-        raise HTTPException(status_code=503, detail={
-            "code": RECOMMENDATIONS_UNAVAILABLE,
-            "message": "Programme information is temporarily unavailable, so recommendations cannot be "
-                       "calculated. Please try again later.",
-        }) from None
-    except Exception as exc:
-        logger.error("Recommendation generation failed for uid=%s: %s", uid, type(exc).__name__)
-        raise HTTPException(status_code=500, detail="Failed to generate recommendations. Please try again later.")
+@router.post("/recommend", status_code=410)
+async def retired_recommend_endpoint(user: AuthenticatedUser = Depends(require_student_data_access)):
+    """RETIRED (Student Batch 3). The legacy endpoint accepted browser-supplied scores and assumed 85 for a missing
+    assessment. It now always answers 410 LEGACY_RECOMMENDATIONS_RETIRED (after authentication) and computes nothing;
+    use GET /api/me/recommendations."""
+    raise HTTPException(status_code=410, detail={
+        "code": LEGACY_RECOMMENDATIONS_RETIRED,
+        "message": "This recommendation service has been retired. Use your recommendations page."})

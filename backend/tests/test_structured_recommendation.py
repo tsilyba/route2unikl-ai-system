@@ -83,15 +83,15 @@ def stored_assessment(correct, total, uid=UID, completed=True, demo=False, **ove
     return record
 
 
-def trusted(score, uid=UID, fields=None, demonstration=False):
-    return sr.server_validated_assessment(uid, score, "session-1", fields, demonstration)   # the scoring boundary
+def trusted(score, uid=UID, fields=None, demonstration=False, assessed=None):
+    return sr.server_validated_assessment(uid, score, "session-1", fields, demonstration, assessed)   # the boundary
 
 
 def run(programs, results=None, *, complete=True, intake=None, interests=(), record=None, uid=UID, raw=None,
-        evidence=sr.EVIDENCE_SPM):
+        evidence=sr.EVIDENCE_SPM, demo=False):
     return sr.recommend(uid=uid, student_input=raw if raw is not None else student(results, complete),
                         interests=list(interests), intended_intake=intake, assessment_record=record, programs=programs,
-                        evidence_type=evidence)
+                        evidence_type=evidence, allow_demonstration=demo)
 
 
 COMPUTING, CREATIVE, MARINE = ("Computing & Digital Technology", "Creative, Arts, Design & Multimedia",
@@ -576,10 +576,32 @@ class ComponentTests(SafeCase):
             self.assertIn("ASSESSMENT_NOT_USED", [e["code"] for e in items[IT]["explanations"]])
 
     def test_demonstration_assessments_are_labelled(self):
-        items, response = self.item([a01_like(IT)], THREE, interests=[COMPUTING],
+        items, response = self.item([a01_like(IT)], THREE, interests=[COMPUTING], demo=True,
                                     record=trusted(60, fields={COMPUTING: 66.67}, demonstration=True))
         self.assertTrue(response["assessment"]["demonstration"])
         self.assertIn("DEMONSTRATION_ASSESSMENT", [e["code"] for e in items[IT]["explanations"]])
+
+    def test_demonstration_scores_never_count_outside_the_local_demonstration(self):
+        record = trusted(100, fields={COMPUTING: 100.0}, demonstration=True)
+        items, response = self.item([a01_like(IT)], THREE, interests=[COMPUTING], record=record)
+        self.assertEqual((response["assessment"]["status"], response["assessment"]["trusted"]),
+                         (sr.ASSESSMENT_DEMONSTRATION_EXCLUDED, False))
+        self.assertEqual((items[IT]["components"]["assessment"], response["ranking"]["assessment_basis"]),
+                         (None, "not_used"))
+        self.assertIn("ASSESSMENT_DEMONSTRATION_EXCLUDED", [e["code"] for e in items[IT]["explanations"]])
+        self.assertEqual(response["assessment"]["field_scores"], {}, "the synthetic scores are not even reported")
+
+    def test_an_assessment_for_other_interests_is_stale_and_not_used(self):
+        record = trusted(90, fields={CREATIVE: 100.0}, assessed=[CREATIVE])
+        items, response = self.item([a01_like(IT)], THREE, interests=[COMPUTING], record=record)
+        self.assertEqual((response["assessment"]["status"], response["assessment"]["trusted"]),
+                         (sr.ASSESSMENT_STALE, False))
+        self.assertIsNone(items[IT]["components"]["assessment"])
+        self.assertIn("ASSESSMENT_STALE", [e["code"] for e in items[IT]["explanations"]])
+        same = trusted(90, fields={COMPUTING: 100.0}, assessed=[COMPUTING])
+        items, response = self.item([a01_like(IT)], THREE, interests=[COMPUTING], record=same)
+        self.assertEqual((response["assessment"]["status"], items[IT]["components"]["assessment"]),
+                         (sr.ASSESSMENT_SERVER_VALIDATED, 100.0))
 
     def test_no_aptitude_claims_and_no_default_scores(self):
         for record in (None, stored_assessment(17, 20), trusted(85), trusted(0, fields={COMPUTING: 0.0})):
@@ -693,7 +715,7 @@ class RankingTests(SafeCase):
         programs = [a01_like(p) for p in (IT, MULTIMEDIA)]
         fields = {COMPUTING: 33.33, CREATIVE: 100.0}
         genuine = run(programs, THREE, intake=JUL, interests=[COMPUTING, CREATIVE], record=trusted(50, fields=fields))
-        demo = run(programs, THREE, intake=JUL, interests=[COMPUTING, CREATIVE],
+        demo = run(programs, THREE, intake=JUL, interests=[COMPUTING, CREATIVE], demo=True,
                    record=trusted(50, fields=fields, demonstration=True))
         self.assertEqual((genuine["ranking"]["assessment_basis"], genuine["ranking"]["assessment_demonstration"]),
                          ("field_scores", False))

@@ -157,6 +157,24 @@ results/{uid}
     1129/1129, frontend 317/317, build PASS, disposable emulator 100/100; the migrated-catalogue module refuses the
     disposable project by design; 17 pre-existing legacy lint problems remain.
 
+  Student Batch 3 (11 Dec 2026, committed; PROJECT_STATUS.md section 8 AT):
+  - `Recommendation.jsx` / `PreparationPlan.jsx` use only `GET /api/me/recommendations` and the new
+    `GET /api/me/preparation-plan?programId=` (same flag, emulator only). No JSON import; `/api/assessment/recommend` is
+    retired (410).
+  - RAG: `services/programme_retrieval.py` (current Firestore passages, BM25 default, isolated vector adapter);
+    questions cite retrieved programme IDs; retrieval provenance stored in the session. Live RAG not yet verified.
+  - Demonstration scores count only in the local demonstration workflow; assessments for other interests are `stale`.
+  - Pathway flag `review_only` (MIMET-2 representation); R03/R04 records unchanged pending source verification.
+  - Browser UAT corrections (PROJECT_STATUS.md section 8 AT.1): student-facing wording (no revision numbers,
+    "Programme matching score", one provisional explanation, evidence-aware ranking text, "July 2027" intake names);
+    top-score ties shown prominently with the shared score breakdown; "View preparation plan" / "View preparation
+    guidance" buttons; plan contract v2 (`standing.requirements`, one `assessment.insight`, `assessment.used`; a
+    demonstration score is described only when it applies to the programme's field); compact mobile menu and
+    "Step X of 5" stepper (desktop unchanged); no horizontal overflow at 320–1280 px in headless Chrome.
+  - **Accepted and committed (11 Dec 2026, PROJECT_STATUS.md section 8 AT.2):** owner browser UAT passed. Known
+    limitations: 9 pre-existing lint problems in untouched legacy files; mobile verified only in device emulation and
+    headless Chrome (no real device); live RAG generation unverified (no approved provider).
+
 ## 5. Remaining tasks (PROPOSED order; each step separately approved)
 
 | Step | Scope |
@@ -164,8 +182,8 @@ results/{uid}
 | **M4-4A** Academic profile (backend first) — **IMPLEMENTED (Student Batch 1, committed)** | Storage decision (section 3); `GET`/`PUT /api/me/academic-profile` (or `/me/results`); server validation with the subject catalogue; completeness computed server-side; rules change (browser no longer writes `results`, or `isValidResults` extended); unit and rules tests |
 | **M4-4B** Frontend entry — **IMPLEMENTED (Student Batch 1, committed)** | Reuse `ManualGradeEntry.jsx` / `gradeEntry.js`: canonical subject picker (backend subject list), grade drop-down, duplicate prevention; qualification, exam year and intake selectors; interests kept as canonical categories |
 | **M4-4C** Recommendation endpoint — **DONE (Student Batch 2, accepted and committed; disabled by default)** | `GET /api/me/recommendations` behind a disabled flag; server reads the caller's stored profile, interests and server-scored assessment; `structured_recommendation.recommend()`; ranking limited to the selected interests (others in `explore_other_programmes`); `other_routes` and an admissions-review section; ranking decisions 1–10 (section 7); field-specific assessment within the interest-matched group. Assessment autosave/resume (`PUT /api/assessment/progress`) and the approved result design (PROJECT_STATUS 8 AS.1) |
-| **M4-4D** Frontend states | `Recommendation.jsx` and `PreparationPlan.jsx` use the endpoint and `/api/programs`; states final, preliminary, unavailable, unranked, conditional, admissions review; remove the JSON imports and fallback; `AllPrograms.jsx` uses `/api/programs` |
-| **M4-4E** Cut-over | `routes/assessment.py` and `rag_orchestrator.py` through the repository; E3/E4 resolved; ChromaDB re-index from Firestore (approved run); legacy recommender retired after owner verification |
+| **M4-4D** Frontend states — **DONE (Student Batch 3, committed)** | `Recommendation.jsx` and `PreparationPlan.jsx` on the structured API; states final, preliminary, unavailable, ranked / all tied / tied at top / unranked, conditional, admissions review, predictive; JSON imports and fallback removed. `AllPrograms.jsx` already reads Firestore `programs` (public read) and was not changed |
+| **M4-4E** Cut-over — **DONE (Student Batch 3, committed)** | Legacy `/recommend` retired (410); assessment retrieval from current Firestore programmes (`programme_retrieval.py`); E3/E4 resolved on the structured path. Not done: re-indexing the protected `backend/chroma_db` (not needed: the vector adapter uses a separate development index) and live RAG verification (needs an approved provider) |
 
 ## 6. Shared dependencies with the admin module
 

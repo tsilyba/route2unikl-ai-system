@@ -216,8 +216,8 @@ const AIAssessment = () => {
   if (state === 'submitted' && session?.result) {
     const areas = performanceAreas(session.result);
     return (
-      <div className="min-h-screen bg-gray-50 py-10 px-4">
-        <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-8">
+      <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
+        <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-5 sm:p-8">
           <Stepper currentStep={3} />
           <h2 className="text-2xl font-bold text-gray-800 mb-2">Assessment completed!</h2>
           <p className="text-sm text-gray-500 mb-2">{sourceLabel(session)}</p>
@@ -271,8 +271,8 @@ const AIAssessment = () => {
   // ---------------------------------------------------------------- not started / expired: explicit start
   if (canStart(view) || !session?.questions?.length) {
     return (
-      <div className="min-h-screen bg-gray-50 py-10 px-4">
-        <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-8">
+      <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
+        <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-5 sm:p-8">
           <Stepper currentStep={3} />
           <h2 className="text-2xl font-bold text-gray-800 mb-3">Assessment</h2>
           <p className="text-gray-600 mb-4">
@@ -312,8 +312,8 @@ const AIAssessment = () => {
   const currentQuestion = questions[currentIdx];
   const last = currentIdx === questions.length - 1;
   return (
-    <div className="min-h-screen bg-gray-50 py-10 px-4">
-      <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-8">
+    <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
+      <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-5 sm:p-8">
         <Stepper currentStep={3} />
         <div className="flex justify-between items-center mb-2 text-sm font-bold text-gray-400">
           <span>
@@ -325,6 +325,11 @@ const AIAssessment = () => {
           <span className="text-blue-600">Question {currentIdx + 1} of {questions.length}</span>
         </div>
         <p className="mb-6 text-xs text-gray-500">{sourceLabel(session)}</p>
+        {session.missing_fields?.length > 0 && (
+          <p className="mb-4 text-xs text-amber-800">
+            No current programme information is available for {session.missing_fields.join(' and ')}, so it is not part of this assessment.
+          </p>
+        )}
         <div className="w-full bg-gray-100 h-2 rounded-full mb-8 overflow-hidden">
           <div className="bg-blue-600 h-full transition-all duration-300" style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }} />
         </div>

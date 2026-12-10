@@ -32,6 +32,8 @@ Evaluation (see docs/ELIGIBILITY_ENGINE_DESIGN.md section 4)
      any-of alternatives; non-exclusive requirements are independent and may reuse subjects.
   5. Best pathway: met > met with conditions/bridging > invalid > insufficient > review > not met; ties by pathway ID
      then no bridging, fewer conditions, pathway ID (independent of declaration order).
+  6. Review-only pathways (`review_only: true`, MIMET-2): a satisfied review-only pathway yields REVIEW (admissions
+     review), never MET, so it can never produce an eligibility claim; an ordinary met pathway still takes precedence.
 """
 import itertools
 from types import MappingProxyType
@@ -108,6 +110,7 @@ MESSAGES = {
     "ACADEMIC_MET": "The academic requirements of a pathway are met.",
     "CONDITIONS_APPLY": "Additional admission conditions apply and are confirmed by the institution.",
     "BRIDGING_REQUIRED": "This pathway requires a bridging course.",
+    "REVIEW_ONLY_PATHWAY": "Your results meet a published route that UniKL admissions must review; it is not an automatic eligibility decision.",
     "ACADEMIC_NOT_MET": "No pathway's academic requirements are met.",
     "PROFILE_INCOMPLETE": "The results profile is incomplete; missing results could change the outcome.",
     "MISSING_GRADE": "A needed subject has no grade.",
@@ -549,14 +552,18 @@ def _evaluate_academic(eligibility, student, policy, catalogue, result) -> None:
         outcome, categories, detail = _assess(pathway, profiles)
         conditions = [{"id": c["id"], "kind": c["kind"], "text": c["text"]} for c in raw["conditions"]]
         bridging = {"text": raw["bridging"]["text"]} if "bridging" in raw else None
+        review_only = raw.get("review_only") is True
         if outcome == MET and (conditions or bridging):
             outcome = MET_CONDITIONAL
+        if review_only and outcome in (MET, MET_CONDITIONAL):
+            outcome, categories = REVIEW, ["review_only"]           # never an eligibility claim
         unmet = [i["id"] for i in detail["requirements"] if not i["met"]]
         unmet = [g["id"] for g in detail["general_policy"] if not g["met"]] + unmet
         if "min_credits" in detail and not detail["min_credits"]["met"]:
             unmet.append("min_credits")
         unmet += [f"min_at_grade:{g['min_grade']}" for g in detail.get("min_at_grade", []) if not g["met"]]
         assessed.append({"id": raw["id"], "label": raw["label"], "outcome": outcome, "uncertainty": categories,
+                         "review_only": review_only,
                          "unmet": unmet if outcome not in (MET, MET_CONDITIONAL) else [],
                          "conditions": conditions, "bridging": bridging, **detail})
     result["pathways"] = sorted(assessed, key=lambda p: p["id"])
@@ -634,7 +641,9 @@ def _decide(result: Dict[str, Any], student: PreparedStudent, valid_rules: bool,
         reasons.append(_reason("ACADEMIC_NOT_MET"))
     elif academic != NOT_EVALUATED:
         for category in result["uncertainty"]:
-            if category == CAT_MISSING:
+            if category == "review_only":
+                reasons.append(_reason("REVIEW_ONLY_PATHWAY", pathway=result["selected_pathway"]))
+            elif category == CAT_MISSING:
                 reasons.append(_reason("MISSING_GRADE" if student.profile_complete else "PROFILE_INCOMPLETE"))
             elif category == CAT_INVALID:
                 reasons.append(_reason("INVALID_INFORMATION"))

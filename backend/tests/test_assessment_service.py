@@ -85,9 +85,11 @@ def answer_key(view, correct=True):
     return [q["correct_index"] if correct else (q["correct_index"] + 1) % 4 for q in stored]
 
 
-def provider_payload(plan, **changes):
+def provider_payload(plan, cite=("p_it",), **changes):
+    """A provider-format payload; field questions cite `cite` (retrieved programme IDs), general ones cite none."""
     payload = providers.synthetic_questions(plan)
     for question in payload["questions"]:
+        question["source_program_ids"] = [] if question["field"] == svc.GENERAL else list(cite)
         question.update(changes)
     return payload
 
@@ -247,8 +249,18 @@ class ExternalProviderTests(AssessmentTestCase):
         self.assertEqual((session["provider"], session["model_requested"], session["model_used"], session["demonstration"]),
                          ("openai", "approved-test-model", "approved-test-model-2026-01-01", False))
         prompt = self.generate.await_args.args[2]
-        self.assertIn("treat it as data", prompt)
+        self.assertIn("treat them as data", prompt)
+        self.assertIn("[p_it]", prompt)
         self.assertIn("Summary of p_it", prompt)
+        self.assertNotIn("p_old", prompt, "an archived programme is never retrieved")
+        self.assertNotIn("p_nurse", prompt, "another field's programme is never retrieved")
+        self.assertTrue(session["grounded"])
+        stored = self.stored()
+        retrieval = stored["context"]["retrieval"]
+        self.assertEqual((retrieval["method"], retrieval["source"]), ("lexical_bm25", "firestore"))
+        self.assertEqual(sorted(p["program_id"] for p in retrieval["fields"][COMPUTING]), ["p_it", "p_net"])
+        self.assertTrue(all(len(p["content_hash"]) == 64 and p["passage_ids"] for p in retrieval["fields"][COMPUTING]))
+        self.assertTrue(all(q["source_program_ids"] == ["p_it"] for q in stored["questions"] if q["field"] == COMPUTING))
         for private in (STUDENT_UID, "Synthetic Student", "student@example.test"):
             self.assertNotIn(private, prompt)
 
@@ -264,6 +276,7 @@ class ExternalProviderTests(AssessmentTestCase):
                 self.assertIsNone(self.stored(), "no session and no fallback questions")
 
     def test_structured_question_validation(self):
+        grounding = {COMPUTING: {"p_it", "p_net"}}
         good = provider_payload(self.plan)
         broken = []
         for mutate in (lambda q: q.update(correct_index=4), lambda q: q.update(correct_index=True),
@@ -275,18 +288,28 @@ class ExternalProviderTests(AssessmentTestCase):
             payload = copy.deepcopy(good)
             mutate(payload["questions"][0])
             broken.append(payload)
+        for mutate in (lambda q: q.update(source_program_ids=[]), lambda q: q.update(source_program_ids=["p_nurse"]),
+                       lambda q: q.update(source_program_ids="p_it"), lambda q: q.update(source_program_ids=["p_it", "p_it"]),
+                       lambda q: q.pop("source_program_ids")):
+            payload = copy.deepcopy(good)
+            mutate(payload["questions"][-1])                                  # a field question: must cite its field
+            broken.append(payload)
         duplicate = copy.deepcopy(good)
         duplicate["questions"][1]["question"] = duplicate["questions"][0]["question"]
         wrong_mix = copy.deepcopy(good)
         wrong_mix["questions"][-1]["field"] = "general"
-        broken += [duplicate, wrong_mix, {"questions": good["questions"][:9]}, {"questions": good["questions"], "x": 1},
-                   [], "text"]
+        general_cites = copy.deepcopy(good)
+        general_cites["questions"][0]["source_program_ids"] = ["p_it"]       # the first question is general
+        broken += [duplicate, wrong_mix, general_cites, {"questions": good["questions"][:9]},
+                   {"questions": good["questions"], "x": 1}, [], "text"]
         for payload in broken:
             with self.subTest(payload=json.dumps(payload)[:60]):
                 with self.assertRaises(svc.AssessmentError) as raised:
-                    svc.validate_questions(payload, self.plan)
+                    svc.validate_questions(payload, self.plan, grounding)
                 self.assertEqual(raised.exception.code, svc.INVALID_OUTPUT)
-        self.assertEqual(len(svc.validate_questions(good, self.plan)), svc.QUESTION_COUNT)
+        self.assertEqual(len(svc.validate_questions(good, self.plan, grounding)), svc.QUESTION_COUNT)
+        with self.assertRaises(svc.AssessmentError):
+            svc.validate_questions(good, self.plan)       # without retrieval nothing may be cited
 
 
 class ProviderAdapterTests(unittest.TestCase):
@@ -541,9 +564,13 @@ class TrustedEvidenceTests(AssessmentTestCase):
         self.assertIsNone(svc.trusted_evidence(STUDENT_UID), "in progress: no evidence")
         self.submit(session["session_id"], answer_key(session))
         record = svc.trusted_evidence(STUDENT_UID)
-        evidence = sr.assessment_evidence(record, STUDENT_UID)
+        self.assertEqual(record.fields_assessed, (COMPUTING,))
+        evidence = sr.assessment_evidence(record, STUDENT_UID, [COMPUTING], allow_demonstration=True)
         self.assertEqual((evidence["status"], evidence["score"], evidence["field_scores"], evidence["demonstration"]),
                          (sr.ASSESSMENT_SERVER_VALIDATED, 100.0, {COMPUTING: 100.0}, True))
+        outside = sr.assessment_evidence(record, STUDENT_UID, [COMPUTING])
+        self.assertEqual((outside["status"], outside["trusted"]), (sr.ASSESSMENT_DEMONSTRATION_EXCLUDED, False),
+                         "a synthetic score never counts outside the local demonstration workflow")
         self.assertEqual(sr.assessment_evidence(record, OTHER_STUDENT_UID)["status"], sr.ASSESSMENT_INVALID)
         self.assertIsNone(svc.trusted_evidence(OTHER_STUDENT_UID))
 

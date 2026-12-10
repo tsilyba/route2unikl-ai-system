@@ -93,11 +93,9 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
         # Student Batch 2: the REAL assessment service with the emulator-only synthetic question bank (no AI provider);
         # self.ai counts question generations.
         self.ai = mock.Mock(wraps=assessment_providers.synthetic_questions)
-        self.recommend = mock.Mock(return_value=[])
         for target, replacement in (("services.assessment_providers.synthetic_questions", self.ai),
                                     ("services.assessment_service.provider_configuration",
-                                     mock.Mock(return_value=SYNTHETIC_CONFIGURATION)),
-                                    ("routes.assessment.calculate_program_recommendations", self.recommend)):
+                                     mock.Mock(return_value=SYNTHETIC_CONFIGURATION))):
             patcher = mock.patch(target, replacement)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -174,8 +172,8 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
     def test_01_only_an_active_record_reaches_the_student_data_endpoints(self):
         student = self.registered_student()
         token, _ = self.session(student)
-        for path in ("start", "recommend"):
-            self.assertEqual(self.assessment(token, path).status_code, 200, path)
+        self.assertEqual(self.assessment(token, "start").status_code, 200)
+        self.assertEqual(self.assessment(token, "recommend").status_code, 410, "retired after the access checks")
 
         # The academic readiness gate still applies to an active account: no saved profile, no questions.
         unprepared = self.registered_student(with_records=False)
@@ -203,7 +201,7 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
         for path in ("start", "recommend"):
             self.assertEqual(self.code(self.assessment(partial_token, path)), (403, "ACCOUNT_ACCESS_DENIED"), path)
         self.assertEqual(self.browser(partial_token, "GET", "users", partial.uid), 403, "guard agrees")
-        self.assertEqual((self.ai.call_count, self.recommend.call_count), (1, 1), "only the active student reached them")
+        self.assertEqual(self.ai.call_count, 1, "only the active student reached them")
 
     def test_02_old_sessions_stay_blocked_after_enable_including_a_refreshed_one(self):
         student = self.registered_student()

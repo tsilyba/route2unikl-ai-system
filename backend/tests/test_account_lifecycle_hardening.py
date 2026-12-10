@@ -571,9 +571,7 @@ class StrictStudentDataAccessTests(ActionTestBase):
         self.emulator = self.patch("core.student_access._emulator_mode", return_value=True)
         self.ai = self.patch("routes.assessment.start_assessment_session",
                              new=mock.AsyncMock(return_value={"questions": [], "source": "stub", "model_used": "none"}))
-        self.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
-        self.recommend = self.patch("routes.assessment.calculate_program_recommendations", return_value=[])
-        self.patch("routes.assessment.initialize_firebase")
+        self.patch("services.academic_profile_service.assessment_gate", return_value={"allowed": True, "reason": None})
 
     def call(self, auth_time, path="start"):
         body = {} if path == "start" else {"interests": ["engineering"], "grades": [{"subject": "Math", "grade": "A"}],
@@ -608,9 +606,11 @@ class StrictStudentDataAccessTests(ActionTestBase):
                     response = self.call(auth_time, path)
                     if code:
                         self.assert_refused(response, status_code, code)
+                    elif path == "recommend":                  # Student Batch 3: retired after the access checks
+                        self.assert_refused(response, 410, "LEGACY_RECOMMENDATIONS_RETIRED")
                     else:
                         self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual((self.ai.await_count, self.recommend.call_count), (2, 2), "only the allowed cases ran")
+        self.assertEqual(self.ai.await_count, 2, "only the allowed cases ran")
 
     def test_an_old_session_answers_401_so_the_browser_signs_in_again(self):
         self.store.put("account_access", TARGET, {"state": "active", "version": 4, "sessionsValidAfter": at(S)})

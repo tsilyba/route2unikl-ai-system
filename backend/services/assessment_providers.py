@@ -274,5 +274,5 @@ def synthetic_questions(blueprint: List[Tuple[str, int]]) -> Dict[str, Any]:
     for field, count in blueprint:
         source = iter(FIELD_BANK[field]) if field in FIELD_BANK else general
         for _ in range(count):
-            questions.append(dict(next(source), field=field))
+            questions.append(dict(next(source), field=field, source_program_ids=[]))      # not grounded: a fixed bank
     return {"questions": questions}

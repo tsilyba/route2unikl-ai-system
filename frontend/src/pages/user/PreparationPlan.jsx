@@ -1,390 +1,244 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { db, auth } from '../../firebase';
 import { doc, updateDoc } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
-import testplanData from '../../assets/unikl_foundation_testplan.json';
+import ApiAuthErrorPanel from '../../components/ApiAuthErrorPanel';
+import { ApiAuthError } from '../../utils/apiClient';
+import { fetchPreparationPlan } from '../../utils/recommendationApi';
+import { REQUIREMENTS_TONE, STANDING_TONE, describeStudentApiError, isSuitableList } from '../../utils/recommendations';
 
-const getPlatformStyle = (platform = '') => {
-  const p = platform.toLowerCase();
-  if (p.includes('youtube')) {
-    return { bg: 'bg-red-100 text-red-700', icon: '▶' };
-  }
-  if (p.includes('freecodecamp')) {
-    return { bg: 'bg-purple-100 text-purple-700', icon: '💻' };
-  }
-  if (p.includes('openstax')) {
-    return { bg: 'bg-blue-100 text-blue-700', icon: '📘' };
-  }
-  if (p.includes('openlearn')) {
-    return { bg: 'bg-indigo-100 text-indigo-700', icon: '🏛️' };
-  }
-  if (p.includes('khan academy')) {
-    return { bg: 'bg-emerald-100 text-emerald-700', icon: '🌱' };
-  }
-  if (p.includes('geeksforgeeks')) {
-    return { bg: 'bg-green-100 text-green-800', icon: '⚡' };
-  }
-  if (p.includes('mit')) {
-    return { bg: 'bg-rose-100 text-rose-700', icon: '🎓' };
-  }
-  if (p.includes('cisco') || p.includes('microsoft')) {
-    return { bg: 'bg-cyan-100 text-cyan-800', icon: '🌐' };
-  }
-  if (p.includes('alison')) {
-    return { bg: 'bg-teal-100 text-teal-800', icon: '📖' };
-  }
-  return { bg: 'bg-amber-100 text-amber-800', icon: '🎓' };
+// Student Batch 3: the personalised preparation plan comes from GET /api/me/preparation-plan, computed on the server
+// from the student's current confirmed results, interests, assessment and the Firestore programme record. Resources
+// are the programme's stored references only; nothing is generated, and no bundled JSON is used.
+
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2';
+
+const TONES = {
+  positive: 'border-emerald-200 bg-emerald-50 text-emerald-900', caution: 'border-amber-200 bg-amber-50 text-amber-900',
+  negative: 'border-red-200 bg-red-50 text-red-900', neutral: 'border-gray-200 bg-gray-50 text-gray-800',
 };
 
+const ResourceCard = ({ resource }) => (
+  <li className="bg-white rounded-2xl border border-gray-100 p-4 flex flex-col justify-between gap-3 min-w-0">
+    <div className="min-w-0">
+      <p className="text-[11px] font-bold text-blue-700 uppercase break-words">{resource.platform}</p>
+      <p className="font-bold text-gray-900 text-sm leading-snug mt-1 break-words">{resource.title}</p>
+      <p className="text-xs text-gray-500 mt-1 break-words">Topic: {resource.subject}</p>
+    </div>
+    <a href={resource.link} target="_blank" rel="noreferrer noopener"
+      className={`w-full sm:w-auto sm:self-start text-center px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl ${FOCUS}`}>
+      Open resource <span aria-hidden="true">↗</span><span className="sr-only"> (opens in a new tab)</span>
+    </a>
+  </li>
+);
+
+const PriorityItem = ({ priority, number, showReason = false }) => (
+  <li className="rounded-3xl border border-gray-100 bg-gray-50 p-4 md:p-5 min-w-0">
+    <div className="flex items-start gap-3">
+      {number !== undefined && (
+        <span className="w-8 h-8 shrink-0 rounded-xl bg-blue-600 text-white font-bold text-sm flex items-center justify-center">{number}</span>
+      )}
+      <div className="flex-1 min-w-0">
+        <p className="font-bold text-gray-900 break-words">{priority.title}</p>
+        {showReason && <p className="text-xs text-gray-600 mt-1">{priority.reason}</p>}
+        {priority.resources.length > 0 ? (
+          <ul className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
+            {priority.resources.map((resource) => <ResourceCard key={resource.link} resource={resource} />)}
+          </ul>
+        ) : (
+          <p className="text-xs text-gray-500 mt-2">No stored resource covers this item.</p>
+        )}
+      </div>
+    </div>
+  </li>
+);
+
 const PreparationPlan = () => {
-  const [selectedProgram, setSelectedProgram] = useState(null);
-  const [levelFilter, setLevelFilter] = useState('Foundation');
-  const [completedItems, setCompletedItems] = useState({});
-  const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
   const location = useLocation();
+  const programId = new URLSearchParams(location.search).get('programId');
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
+  const [error, setError] = useState(null);
+  const [plan, setPlan] = useState(null);
 
   useEffect(() => {
+    let cancelled = false;
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (!user) {
         navigate('/login');
         return;
       }
-
-      // Read programId from URL query or localStorage
-      const params = new URLSearchParams(location.search);
-      const queryId = params.get('programId');
-      const savedId = localStorage.getItem('selected_prep_program_id');
-      const targetId = queryId || savedId || 'unikl_miit_foundation_computer';
-
-      const found = testplanData.find(p => p.program_id === targetId) || testplanData[0];
-      setSelectedProgram(found);
-      if (found?.level) {
-        setLevelFilter(found.level);
+      if (!programId) {
+        setError('Choose a programme from your recommendations to see its preparation plan.');
+        setLoading(false);
+        return;
       }
-
-      // Save step 5 completion to Firestore
+      setLoading(true);
       try {
-        const userRef = doc(db, 'users', user.uid);
-        await updateDoc(userRef, { currentStep: 5, hasCompletedPreparationPlan: true });
-      } catch (e) {
-        console.warn('Could not update profile step:', e);
+        const body = await fetchPreparationPlan(programId);
+        if (cancelled) return;
+        setPlan(body);
+        try {
+          await updateDoc(doc(db, 'users', user.uid), { currentStep: 5, hasCompletedPreparationPlan: true });
+        } catch {
+          // progress tracking only
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiAuthError) setAuthError(err);
+        else setError(describeStudentApiError(err));
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-
-      setLoading(false);
     });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [navigate, programId]);
 
-    return () => unsubscribe();
-  }, [location.search, navigate]);
-
-  const handleSelectProgram = (prog) => {
-    setSelectedProgram(prog);
-    setLevelFilter(prog.level);
-    setCompletedItems({});
-    localStorage.setItem('selected_prep_program_id', prog.program_id);
-  };
-
-  const toggleCheck = (idx) => {
-    setCompletedItems(prev => ({
-      ...prev,
-      [idx]: !prev[idx]
-    }));
-  };
-
-  if (loading || !selectedProgram) {
+  if (authError) return <ApiAuthErrorPanel error={authError} />;
+  if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600 mb-4"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600"></div>
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+        <div role="alert" className="p-6 sm:p-8 bg-white rounded-3xl shadow-lg w-full max-w-md border border-gray-100 text-center">
+          <h2 className="text-xl font-bold mb-3 text-blue-600">Preparation plan not available</h2>
+          <p className="text-gray-600 text-sm mb-6">{error}</p>
+          <button type="button" onClick={() => navigate('/recommendation')} className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl">
+            Back to recommendations
+          </button>
+        </div>
       </div>
     );
   }
 
-  const guidelines = selectedProgram.preparatory_guideline || [];
-  const totalItems = guidelines.length;
-  const completedCount = Object.values(completedItems).filter(Boolean).length;
-  const progressPercent = totalItems > 0 ? Math.round((completedCount / totalItems) * 100) : 0;
-
-  const filteredProgramsByLevel = testplanData.filter(p => p.level === levelFilter);
-
+  const { programme, standing, entry_requirements: entry, priorities, assessment, evidence } = plan;
+  const gaps = entry.gaps ?? [];
+  const gapSupport = priorities.filter((priority) => priority.kind === 'entry_requirement');
+  const suggested = priorities.filter((priority) => priority.kind !== 'entry_requirement');
+  const requirements = standing.requirements;
+  const suitable = isSuitableList(standing.list);
   return (
-    <div className="min-h-screen bg-gray-50 py-10 px-4">
-      <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-lg p-6 md:p-10 border border-gray-100">
-
-        {/* Step 5 Stepper */}
+    <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
+      <div className="max-w-5xl mx-auto bg-white rounded-3xl shadow-lg p-4 sm:p-6 md:p-10 border border-gray-100">
         <Stepper currentStep={5} />
-
-        {/* Header */}
-        <div className="text-center max-w-3xl mx-auto mb-8">
-          <span className="bg-emerald-100 text-emerald-800 px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider">
-            Step 5 • Academic Readiness
-          </span>
-          <h1 className="text-3xl md:text-4xl font-extrabold text-gray-900 mt-3 tracking-tight">
-            Personalized Academic Preparation Plan
+        <header className="mb-6">
+          <p className="text-xs font-bold text-blue-600 uppercase tracking-wider break-words">
+            {[programme.programme_code, programme.institute, programme.level, programme.campuses].filter(Boolean).join(' · ')}
+          </p>
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900 mt-1 break-words">
+            {suitable ? 'Preparation plan' : 'Preparation guidance'}: {programme.title}
           </h1>
-          <p className="text-gray-500 text-sm mt-2 leading-relaxed">
-            Bridge the transition from secondary school to university level. Complete these curated online learning
-            modules before orientation to excel in your UniKL coursework.
+          {programme.short_description && <p className="text-sm text-gray-600 mt-2">{programme.short_description}</p>}
+        </header>
+
+        <section className={`rounded-2xl border-2 p-4 mb-6 ${TONES[STANDING_TONE[standing.status] ?? 'neutral']}`} aria-label="Your standing">
+          <p className="text-sm font-bold">{standing.message}</p>
+          {!suitable && (
+            <p className="text-xs mt-1">This guidance is not an eligibility decision.</p>
+          )}
+          {standing.in_selected_interests === false && standing.status !== 'eligible_outside_interests' && <p className="text-xs mt-1">This programme is outside your selected interests.</p>}
+          <p className="text-[11px] mt-2 opacity-80">
+            Based on your saved results, your interests ({evidence.interests.join(', ') || 'none'})
+            {assessment.used ? ` and your assessment result in ${assessment.field}` : ''}, checked {evidence.computed_at ? new Date(evidence.computed_at).toLocaleString() : 'now'}.
           </p>
-        </div>
+        </section>
 
-        {/* LEVEL SWITCHER & PROGRAMME SELECTOR */}
-        <div className="bg-gray-50 p-5 rounded-3xl border border-gray-100 mb-8">
-          <div className="flex flex-col sm:flex-row justify-between items-center gap-4 mb-4">
-            <div className="flex items-center gap-2">
-              {['Foundation', 'Diploma'].map((lvl) => (
-                <button
-                  key={lvl}
-                  onClick={() => setLevelFilter(lvl)}
-                  className={`px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${
-                    levelFilter === lvl
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-                  }`}
-                >
-                  {lvl} Programmes ({testplanData.filter(p => p.level === lvl).length})
-                </button>
-              ))}
-            </div>
-
-            <div className="w-full sm:w-80">
-              <select
-                value={selectedProgram.program_id}
-                onChange={(e) => {
-                  const found = testplanData.find(p => p.program_id === e.target.value);
-                  if (found) handleSelectProgram(found);
-                }}
-                className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                {testplanData.map((p) => (
-                  <option key={p.program_id} value={p.program_id}>
-                    [{p.level}] {p.title} ({p.campuses})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2 max-h-36 overflow-y-auto pr-1">
-            {filteredProgramsByLevel.map((prog) => {
-              const isSelected = prog.program_id === selectedProgram.program_id;
-              return (
-                <button
-                  key={prog.program_id}
-                  onClick={() => handleSelectProgram(prog)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'bg-white text-gray-600 border border-gray-200 hover:border-blue-300'
-                  }`}
-                >
-                  <span>{prog.title}</span>
-                  <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${isSelected ? 'bg-blue-700 text-blue-100' : 'bg-gray-100 text-gray-500'}`}>
-                    {prog.campuses}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* PROGRAM BANNER & READINESS PROGRESS */}
-        <div className="bg-gradient-to-r from-blue-50 via-indigo-50/50 to-blue-50 rounded-3xl p-6 md:p-8 border border-blue-100 mb-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-bold text-blue-600 uppercase tracking-wider mb-1">
-              <span>{selectedProgram.level} Pathway</span>
-              <span>•</span>
-              <span>{selectedProgram.campuses}</span>
-            </div>
-            <h2 className="text-2xl font-extrabold text-gray-900">
-              {selectedProgram.title}
-            </h2>
-            <p className="text-gray-600 text-xs mt-1 max-w-xl">
-              Specialisation: <strong className="text-gray-800">{selectedProgram.specialisation}</strong> | 
-              Pathway: <strong className="text-gray-800">{selectedProgram.pathway_category}</strong>
+        {requirements && (
+          <section className={`rounded-2xl border p-4 mb-6 ${TONES[REQUIREMENTS_TONE[requirements.status] ?? 'neutral']}`} aria-label="Requirement status">
+            <p className="text-sm">
+              <span className="font-bold">{{ confirmed: 'Confirmed requirements', provisional: 'Provisional requirements', not_established: 'Requirements not established' }[requirements.status] ?? 'Requirements'}: </span>
+              {requirements.message}
             </p>
-            <p className="text-gray-500 text-xs mt-2 max-w-2xl">
-              <strong>Min. Entry Requirement:</strong> {selectedProgram.min_requirements_text}
-            </p>
-          </div>
-
-          {/* Progress Tracker Card */}
-          <div className="bg-white p-5 rounded-2xl border border-blue-100 shadow-sm w-full md:w-64 shrink-0">
-            <div className="flex justify-between items-center text-xs font-bold mb-2">
-              <span className="text-gray-500">Preparation Progress</span>
-              <span className="text-blue-600">{progressPercent}%</span>
-            </div>
-            <div className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden mb-2">
-              <div 
-                className="bg-blue-600 h-full transition-all duration-300 rounded-full"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-            <p className="text-[11px] text-gray-400 text-center">
-              {completedCount} of {totalItems} modules prepared
-            </p>
-          </div>
-        </div>
-
-        {/* ONLINE LEARNING SOURCES SECTION (preparatory_guideline) */}
-        <div className="mb-12">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h3 className="text-xl font-extrabold text-gray-900 flex items-center gap-2">
-                <span>📚 Recommended Online Learning Sources</span>
-                <span className="text-xs bg-blue-100 text-blue-700 px-2.5 py-0.5 rounded-full font-bold">
-                  {guidelines.length} Curated Courses
-                </span>
-              </h3>
-              <p className="text-xs text-gray-500 mt-1">
-                Authoritative online courses matched directly to your first-year curriculum requirements.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {guidelines.map((course, idx) => {
-              const isDone = !!completedItems[idx];
-              const badgeStyle = getPlatformStyle(course.platform);
-
-              return (
-                <div 
-                  key={idx}
-                  className={`bg-white rounded-3xl p-6 border-2 transition-all flex flex-col justify-between ${
-                    isDone 
-                      ? 'border-emerald-300 bg-emerald-50/20 shadow-sm'
-                      : 'border-gray-100 hover:border-blue-200 shadow-sm hover:shadow-md'
-                  }`}
-                >
-                  <div>
-                    {/* Platform Badge & Subject */}
-                    <div className="flex justify-between items-center mb-4 gap-2">
-                      <span className={`text-xs font-extrabold px-3 py-1 rounded-full flex items-center gap-1.5 shrink-0 ${badgeStyle.bg}`}>
-                        <span>{badgeStyle.icon}</span>
-                        <span>{course.platform}</span>
-                      </span>
-
-                      <span className="text-xs text-gray-400 font-semibold text-right truncate">
-                        {course.subject}
-                      </span>
-                    </div>
-
-                    {/* Course Title */}
-                    <h4 className="text-base font-bold text-gray-900 mb-2 leading-snug">
-                      {course.title}
-                    </h4>
-
-                    <p className="text-xs text-gray-500 mb-6 leading-relaxed">
-                      Recommended preparation module for foundational competencies in <strong>{course.subject}</strong>.
-                    </p>
-                  </div>
-
-                  {/* Actions */}
-                  <div className="pt-4 border-t border-gray-100 flex items-center justify-between gap-3">
-                    <button
-                      onClick={() => toggleCheck(idx)}
-                      className={`text-xs font-bold px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 cursor-pointer ${
-                        isDone 
-                          ? 'bg-emerald-600 text-white' 
-                          : 'bg-gray-100 hover:bg-gray-200 text-gray-700'
-                      }`}
-                    >
-                      <span>{isDone ? '✓ Completed' : 'Mark Complete'}</span>
-                    </button>
-
-                    <a
-                      href={course.link}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow transition flex items-center gap-1"
-                    >
-                      <span>Open Course</span>
-                      <span>↗</span>
-                    </a>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* KNOWLEDGE CONTEXT & SYLLABUS OVERVIEW */}
-        <div className="bg-gray-50 rounded-3xl p-6 md:p-8 border border-gray-200/80 mb-10">
-          <div className="flex items-center gap-3 mb-3">
-            <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-sm">
-              💡
-            </span>
-            <h3 className="text-lg font-bold text-gray-900">
-              What You Will Learn in Semester 1 & 2
-            </h3>
-          </div>
-          <p className="text-gray-700 text-xs md:text-sm leading-relaxed pl-11">
-            {selectedProgram.knowledge_context}
-          </p>
-        </div>
-
-        {/* ALTERNATIVE DIPLOMA PATHWAYS ADVISORY */}
-        {selectedProgram.alternative_pathway_ids && selectedProgram.alternative_pathway_ids.length > 0 && (
-          <div className="border-2 border-dashed border-blue-200 rounded-3xl p-6 mb-10 bg-blue-50/30">
-            <h4 className="text-sm font-extrabold text-blue-900 mb-1 flex items-center gap-2">
-              <span>🔄 Related / Alternative UniKL Pathways</span>
-            </h4>
-            <p className="text-xs text-gray-600 mb-3 leading-relaxed">
-              Click any related pathway below to view its preparation plan and online courses:
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {selectedProgram.alternative_pathway_ids.map((altId, idx) => {
-                const altProg = testplanData.find(p => p.program_id === altId);
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => altProg && handleSelectProgram(altProg)}
-                    className="bg-white hover:bg-blue-600 hover:text-white border border-blue-200 text-blue-800 text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm transition cursor-pointer"
-                  >
-                    {altProg ? `${altProg.title} (${altProg.campuses})` : altId.replace(/_/g, ' ').toUpperCase()} →
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          </section>
         )}
 
-        {/* BOTTOM ACTION BAR */}
-        <div className="pt-6 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <button
-            onClick={() => navigate('/recommendation')}
-            className="w-full sm:w-auto px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-2xl transition cursor-pointer"
-          >
-            ← Back to Recommendations
-          </button>
+        <section className="mb-8" aria-labelledby="entry">
+          <h2 id="entry" className="text-base sm:text-lg font-extrabold text-gray-900 mb-2">Entry requirements</h2>
+          {gaps.length === 0 && entry.conditions.length === 0 && !entry.bridging && (
+            <p className="text-sm text-gray-600">{standing.academic_requirements_met
+              ? 'Your recorded results meet the published academic requirements.'
+              : 'No specific unmet requirement can be listed for this programme.'}</p>
+          )}
+          {gaps.length > 0 && (
+            <ul className="space-y-2 mb-3">
+              {gaps.map((gap, index) => (
+                <li key={`${gap.id ?? gap.kind}-${index}`} className="rounded-2xl border border-red-100 bg-red-50 p-3 text-sm text-red-900 break-words">
+                  <span className="font-bold">Not met: </span>{gap.title}
+                </li>
+              ))}
+            </ul>
+          )}
+          {entry.conditions.length > 0 && (
+            <ul className="space-y-2 mb-3">
+              {entry.conditions.map((condition) => (
+                <li key={condition.id} className="rounded-2xl border border-amber-100 bg-amber-50 p-3 text-sm text-amber-900">
+                  <span className="font-bold">Condition: </span>{condition.text}
+                </li>
+              ))}
+            </ul>
+          )}
+          {entry.bridging && <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900 mb-3"><span className="font-bold">Bridging: </span>{entry.bridging.text}</p>}
+          <p className="text-xs text-gray-500">{entry.notice}</p>
+        </section>
 
-          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto justify-end">
-            <button
-              onClick={() => window.print()}
-              className="px-5 py-3 border border-gray-300 hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-2xl transition cursor-pointer flex items-center gap-1.5"
-            >
-              <span>🖨️</span>
-              <span>Print / Save Plan</span>
-            </button>
-            <a
-              href={selectedProgram.link}
-              target="_blank"
-              rel="noreferrer"
-              className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-2xl shadow-lg transition cursor-pointer flex items-center gap-1.5"
-            >
-              <span>Apply to UniKL</span>
-              <span>↗</span>
-            </a>
-            <button
-              onClick={() => navigate('/dashboard')}
-              className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-2xl shadow-lg transition cursor-pointer"
-            >
-              Finish & Return to Dashboard 🎉
-            </button>
+        {gapSupport.length > 0 && (
+          <section className="mb-8" aria-labelledby="gap-support">
+            <h2 id="gap-support" className="text-base sm:text-lg font-extrabold text-gray-900 mb-1">Study support for the unmet requirements</h2>
+            <p className="text-xs text-gray-500 mb-4">Study support only: it does not meet an entry requirement.</p>
+            <ol className="space-y-4">
+              {gapSupport.map((priority, index) => <PriorityItem key={`gap-${priority.order}`} priority={priority} number={index + 1} showReason />)}
+            </ol>
+          </section>
+        )}
+
+        <section className="mb-8" aria-labelledby="suggested">
+          <h2 id="suggested" className="text-base sm:text-lg font-extrabold text-gray-900 mb-1">Suggested preparation</h2>
+          <p className="text-xs text-gray-500 mb-3">Optional first-year topics listed for this programme, in alphabetical order. They are not entry requirements, and no evidence places one above another. {plan.resources_notice}</p>
+          {assessment.insight && (
+            <p className="rounded-2xl bg-blue-50 border border-blue-100 p-3 text-xs text-blue-900 mb-4">
+              {assessment.insight}
+              {assessment.demonstration && <span className="block mt-1 font-bold text-purple-800">Demonstration score: local development only.</span>}
+            </p>
+          )}
+          {suggested.length === 0 && <p className="text-sm text-gray-600">No suggested preparation is recorded for this programme yet.</p>}
+          <ul className="space-y-4">
+            {suggested.map((priority) => <PriorityItem key={`topic-${priority.order}`} priority={priority} />)}
+          </ul>
+        </section>
+
+        {programme.knowledge_context && (
+          <details className="rounded-2xl border border-gray-100 p-4 mb-8">
+            <summary className={`cursor-pointer text-sm font-bold text-gray-800 rounded ${FOCUS}`}>What the programme covers</summary>
+            <p className="text-sm text-gray-600 mt-2 leading-relaxed">{programme.knowledge_context}</p>
+          </details>
+        )}
+
+        <p className="text-xs text-gray-500 mb-6">{plan.notice}</p>
+        <div className="pt-6 border-t border-gray-100 flex flex-col sm:flex-row justify-between gap-3">
+          <button type="button" onClick={() => navigate('/recommendation')} className={`w-full sm:w-auto px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-2xl ${FOCUS}`}>
+            ← Back to recommendations
+          </button>
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button type="button" onClick={() => window.print()} className={`px-5 py-3 border border-gray-300 hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-2xl ${FOCUS}`}>Print / save plan</button>
+            {programme.link && (
+              <a href={programme.link} target="_blank" rel="noreferrer noopener" className={`px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-2xl text-center ${FOCUS}`}>
+                Programme page <span aria-hidden="true">↗</span><span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            )}
+            <button type="button" onClick={() => navigate('/dashboard')} className={`px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-2xl ${FOCUS}`}>Finish</button>
           </div>
         </div>
-
       </div>
     </div>
   );

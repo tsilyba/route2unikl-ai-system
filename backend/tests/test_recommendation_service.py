@@ -648,168 +648,36 @@ class StudentStore:
         return self.collections[name]
 
 
-class RecommendEndpointTests(FirestoreBackedTestCase):
+class RetiredEndpointTests(unittest.TestCase):
+    """Student Batch 3: POST /api/assessment/recommend is retired. It answers 410 after authentication and reads or
+    computes nothing; this module keeps testing the (now unrouted) legacy service as a regression harness."""
+
     def setUp(self):
-        super().setUp()
         app = FastAPI()
         app.include_router(assessment_routes.router, prefix="/api/assessment")
         self.client = TestClient(app)
         for target, kwargs in (("core.auth.firebase_auth.verify_id_token", {"side_effect": fake_verify_id_token}),
-                               ("core.auth._ensure_firebase_app", {})):
+                               ("core.auth._ensure_firebase_app", {}),
+                               ("core.student_access._emulator_mode", {"return_value": False}),
+                               ("services.program_repository._get_db",
+                                {"side_effect": AssertionError("no programme read")}),
+                               ("services.recommendation_service.calculate_program_recommendations",
+                                {"side_effect": AssertionError("no legacy computation")})):
             patcher = mock.patch(target, **kwargs)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = mock.patch("routes.assessment.start_assessment_session", new_callable=mock.AsyncMock)
-        self.ai = patcher.start()
-        self.addCleanup(patcher.stop)
-        patcher = mock.patch("routes.assessment.academic_profiles.assessment_gate", return_value={"allowed": True, "reason": None})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.store = StudentStore()
-        patcher = mock.patch("routes.assessment.initialize_firebase", return_value=self.store)
-        self.route_firestore = patcher.start()
-        self.addCleanup(patcher.stop)
-        self.payload = {"interests": STRONG["interests"], "grades": STRONG["grades"],
-                        "assessmentScore": STRONG["assessment_score"]}
 
-    def post(self, payload=None):
-        return self.client.post(RECOMMEND_URL, json=self.payload if payload is None else payload,
-                                headers=bearer("student-token"))
+    def test_retired_with_410_for_any_body(self):
+        for body in ({}, {"interests": ["Computing"], "grades": [{"subject": "Matematik", "grade": "A"}],
+                          "assessmentScore": 100}, {"assessmentScore": None}):
+            response = self.client.post(RECOMMEND_URL, json=body, headers=bearer("student-token"))
+            self.assertEqual((response.status_code, response.json()["detail"]["code"]),
+                             (410, "LEGACY_RECOMMENDATIONS_RETIRED"))
 
-    def assert_state(self, response, state, count=0, missing=()):
-        self.assertEqual(response.status_code, 200, response.text)
-        body = response.json()
-        self.assertEqual(list(body), RESPONSE_KEYS)
-        self.assertEqual((body["status"], body["userId"]), ("success", STUDENT_UID))
-        self.assertEqual(body["recommendation_state"], state)
-        self.assertEqual(body["total_recommendations"], count)
-        self.assertEqual(len(body["recommendations"]), count)
-        self.assertEqual(body["max_recommendations"], 3)
-        self.assertEqual(body["missing_results"], list(missing))
-        self.assertEqual(body["message"], assessment_routes.STATE_MESSAGES[state])
-        self.assertIn("do not guarantee admission", body["notice"])
-        self.ai.assert_not_awaited()
-        return body
-
-    def test_matches_keep_the_existing_response_fields_and_add_the_state(self):
-        body = self.assert_state(self.post(), "MATCHES_FOUND", count=3)
-        self.assertEqual(list(body)[:5], OLD_RESPONSE_KEYS)
-        self.assertEqual(body["declared_interests"], STRONG["interests"])
-        self.assertEqual([r["program_id"] for r in body["recommendations"]],
-                         ["unikl_miit_diploma_it", "unikl_miit_diploma_networking", "unikl_miit_foundation_computer"])
-        for rec in body["recommendations"]:
-            self.assertEqual(list(rec), BASELINE["strong_science_computing"]["keys"])
-            self.assertEqual(as_tuple(rec), BASELINE["strong_science_computing"]["results"][rec["program_id"]])
-            self.assertTrue(rec["is_eligible"])
-            self.assertFalse(any("guarantee" in reason.lower() for reason in rec["fit_reasons"]))
-        self.route_firestore.assert_not_called()
-
-    def test_no_eligible_programme_is_a_successful_empty_state(self):
-        inputs = BASELINE["weak_health"]["inputs"]
-        self.assert_state(self.post({"interests": inputs["interests"], "grades": inputs["grades"],
-                                     "assessmentScore": inputs["assessment_score"]}), "NO_ELIGIBLE_PROGRAMMES")
-
-    def test_missing_results_are_reported_and_never_recommended(self):
-        self.assert_state(self.post(dict(self.payload, grades=NO_BM)), "RESULTS_INCOMPLETE",
-                          missing=["BAHASA_MELAYU"])
-        self.assert_state(self.post(dict(self.payload, grades=[{"subject": "Matematik", "grade": "TH"}])),
-                          "RESULTS_REQUIRED")
-
-    def test_false_eligibility_inputs_are_not_recommended_through_the_endpoint(self):
-        """M4-3D1: E1 (unrelated subject) and E2 (conflicting duplicate) through the real route."""
-        bm_g = with_grade(STRONG["grades"], "Bahasa Melayu", "G")
-        self.assert_state(self.post(dict(self.payload, grades=bm_g + [{"subject": "Kesusasteraan Melayu",
-                                                                         "grade": "A"}])), "NO_ELIGIBLE_PROGRAMMES")
-        self.assert_state(self.post(dict(self.payload, grades=STRONG["grades"] + [{"subject": "BM", "grade": "G"}])),
-                          "NO_ELIGIBLE_PROGRAMMES")
-
-    def test_stored_results_are_used_and_a_missing_results_document_is_results_required(self):
-        self.store.collections["users"].docs[STUDENT_UID] = {"chosenInterests": STRONG["interests"]}
-        self.store.collections["ai_assessments"].docs[STUDENT_UID] = {"answers": [{"isCorrect": True}] * 9
-                                                                      + [{"isCorrect": False}]}
-        body = self.assert_state(self.post({}), "RESULTS_REQUIRED")
-        self.assertEqual(body["declared_interests"], STRONG["interests"])
-        self.assertEqual(self.store.requested, ["users", "results", "ai_assessments"])
-        for name in ("users", "results", "ai_assessments"):
-            self.assertEqual(self.store.collections[name].calls, [("document", STUDENT_UID), ("get", STUDENT_UID)])
-
-        self.store.collections["results"].docs[STUDENT_UID] = {"results": STRONG["grades"]}
-        body = self.assert_state(self.post({}), "MATCHES_FOUND", count=3)
-        self.assertEqual([as_tuple(r) for r in body["recommendations"]],
-                         [BASELINE["strong_science_computing"]["results"][r["program_id"]]
-                          for r in body["recommendations"]])
-
-    def test_malformed_stored_records_are_missing_data_not_failures(self):
-        for results in ("A", None, [1, "x"], {"subject": "Matematik"}):
-            with self.subTest(results=results):
-                self.store.collections["results"].docs[STUDENT_UID] = {"results": results}
-                self.store.collections["users"].docs[STUDENT_UID] = {"chosenInterests": "Computing"}
-                self.store.collections["ai_assessments"].docs[STUDENT_UID] = {"answers": ["x", 3]}
-                self.assert_state(self.post({}), "RESULTS_REQUIRED")
-
-    def test_student_record_read_failures_are_503_and_never_missing_results(self):
-        patcher = mock.patch("routes.assessment.calculate_program_recommendations")
-        calculate_spy = patcher.start()
-        self.addCleanup(patcher.stop)
-        failures = {
-            "initialisation": lambda: setattr(self.route_firestore, "side_effect", RuntimeError(SECRET)),
-            "users": lambda: setattr(self.store.collections["users"], "get_error",
-                                     google_exceptions.ServiceUnavailable(SECRET)),
-            "results": lambda: setattr(self.store.collections["results"], "get_error",
-                                       google_exceptions.DeadlineExceeded(SECRET)),
-            "ai_assessments": lambda: setattr(self.store.collections["ai_assessments"], "get_error",
-                                              google_exceptions.PermissionDenied(SECRET)),
-        }
-        payloads = {"initialisation": {}, "users": dict(self.payload, interests=[]),
-                    "results": dict(self.payload, grades=[]), "ai_assessments": dict(self.payload, assessmentScore=None)}
-        for name, fail in failures.items():
-            with self.subTest(failure=name):
-                self.route_firestore.side_effect = None
-                for collection in self.store.collections.values():
-                    collection.get_error = None
-                fail()
-                with self.assertLogs("assessment_route", level="ERROR") as logs:
-                    response = self.post(payloads[name])
-                self.assertEqual(response.status_code, 503)
-                self.assertEqual(response.json()["detail"]["code"], "STUDENT_RECORDS_UNAVAILABLE")
-                self.assertNotIn(SECRET, response.text)
-                self.assertNotIn(SECRET, "\n".join(logs.output))
-                self.assertNotIn("recommendations\":", response.text)
-        calculate_spy.assert_not_called()
-        self.ai.assert_not_awaited()
-
-    def assert_unavailable(self, response):
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json(), {"detail": {
-            "code": "RECOMMENDATIONS_UNAVAILABLE",
-            "message": "Programme information is temporarily unavailable, so recommendations cannot be calculated. "
-                       "Please try again later."}})
-        self.assertNotIn(SECRET, response.text)
-        self.assertNotIn("recommendations\":", response.text)
-        self.ai.assert_not_awaited()
-
-    def test_programme_firestore_failure_is_still_503_without_any_recommendation(self):
-        self.db.programs.stream_error = google_exceptions.ServiceUnavailable(f"down {SECRET}")
-        for payload in (self.payload, dict(self.payload, grades=[])):
-            with self.assertLogs("assessment_route", level="ERROR") as logs:
-                self.assert_unavailable(self.post(payload))
-            self.assertNotIn(SECRET, "\n".join(logs.output))
-
-    def test_empty_catalogue_is_503(self):
-        self.db.programs.docs.clear()
-        with self.assertLogs("assessment_route", level="ERROR"):
-            self.assert_unavailable(self.post())
-
-    def test_other_failures_keep_the_existing_500(self):
-        with mock.patch("services.recommendation_service.evaluate_interest_match", side_effect=RuntimeError(SECRET)):
-            with self.assertLogs("assessment_route", level="ERROR") as logs:
-                response = self.post()
-        self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json(), {"detail": "Failed to generate recommendations. Please try again later."})
-        self.assertNotIn(SECRET, "\n".join(logs.output))
+    def test_authentication_still_comes_first(self):
+        self.assertEqual(self.client.post(RECOMMEND_URL, json={}).status_code, 401)
 
 
-# -------------------------------------------------------------------------------------------------- source checks
 class SourceTests(unittest.TestCase):
     def code(self, path):
         tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -837,11 +705,11 @@ class SourceTests(unittest.TestCase):
             self.assertIn(fragment, code)
         self.assertNotIn("Default baseline eligibility assumed", code)
 
-    def test_the_route_never_swallows_student_record_read_failures(self):
-        code = self.code(BACKEND_DIR / "routes" / "assessment.py")
-        self.assertNotIn("auto-fetch fallback", code)
-        self.assertNotIn("logger.warning(f", code)
-        self.assertIn("raise StudentRecordsUnavailable(type(exc).__name__) from None", code)
+    def test_no_route_imports_the_legacy_scoring(self):
+        for path in (BACKEND_DIR / "routes").glob("*.py"):
+            code = self.code(path)
+            for name in ("calculate_program_recommendations", "evaluate_programs", "assessment_score"):
+                self.assertNotIn(name, code, path.name)
 
 
 if __name__ == "__main__":

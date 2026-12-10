@@ -1,1 +1,14 @@
 @import "tailwindcss";
+
+/* Firebase Auth emulator banner (injected by the SDK in emulator mode only, as a fixed <p> at the bottom).
+   Kept visible and readable; made compact so it does not take much of a small screen, and the page gets bottom
+   padding so the banner never covers the last content or buttons. Not present in staging or production. */
+.firebase-emulator-warning {
+  box-sizing: border-box;
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 4px 8px;
+}
+body:has(.firebase-emulator-warning) {
+  padding-bottom: 3rem;
+}
