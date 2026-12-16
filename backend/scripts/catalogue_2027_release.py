@@ -38,6 +38,8 @@ Commands (from backend/):
       catalogue; anything else -> refused. An ambiguous commit is reconciled read-only, never retried.
   python -m scripts.catalogue_2027_release rollback --backup F --approve-backup-sha256 SHA --confirm-project P
          --confirm-database D [--credentials F] [--release-authorisation ID]
+  apply and rollback outside emulator mode also need --expect-service-account <email> (M6-3E): the credentials must be
+  EXACTLY that writer identity (the migration account), never another account of the project that can write.
       Only when the collection is EXACTLY the migrated catalogue (no later edits): one atomic batch restoring each
       changed field (added fields removed, M101's title restored) with update-time preconditions, verified against
       the backup's content. Restored documents get new update times (content is identical).
@@ -310,8 +312,9 @@ def check_target(mode: str, project: str, database: str, credentials: Optional[s
     return Target(mode, project, database, host, credentials)
 
 
-def load_credentials(target: Target, loader: Optional[Callable] = None):
-    """Explicit credentials that belong to the target project (service account or impersonated service account)."""
+def load_credentials(target: Target, loader: Optional[Callable] = None, expected_identity: Optional[str] = None):
+    """Explicit credentials that belong to the target project (service account or impersonated service account) and,
+    when `expected_identity` is given, are exactly that service account."""
     if target.mode == MODE_EMULATOR:
         from google.auth.credentials import AnonymousCredentials
         return AnonymousCredentials()
@@ -326,11 +329,14 @@ def load_credentials(target: Target, loader: Optional[Callable] = None):
         raise Refused(REFUSED, ["the credentials must be a service account of the target project"])
     if getattr(credentials, "quota_project_id", None) not in (None, target.project):
         raise Refused(REFUSED, ["the credentials name another quota project"])
+    if expected_identity is not None and email != expected_identity:
+        raise Refused(REFUSED, ["the credentials are not the --expect-service-account identity"])
     return credentials
 
 
-def connect(target: Target, client_factory: Optional[Callable] = None, loader: Optional[Callable] = None):
-    credentials = load_credentials(target, loader)
+def connect(target: Target, client_factory: Optional[Callable] = None, loader: Optional[Callable] = None,
+            expected_identity: Optional[str] = None):
+    credentials = load_credentials(target, loader, expected_identity)
     if client_factory is None:
         from google.cloud import firestore
         client_factory = firestore.Client
@@ -638,6 +644,7 @@ def parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
             p.add_argument("--confirm-project", required=True)
             p.add_argument("--confirm-database", required=True)
             p.add_argument("--release-authorisation")
+            p.add_argument("--expect-service-account")
         if name == "apply":
             p.add_argument("--plan", required=True)
             p.add_argument("--approve-plan-fingerprint", required=True)
@@ -658,7 +665,14 @@ def run(argv: Optional[Sequence[str]] = None, client_factory: Optional[Callable]
             _require_outside(Path(args.plan_out), "--plan-out")
         elif args.command == "apply":
             _require_outside(Path(args.backup_dir), "--backup-dir")
-        client = connect(target, client_factory, loader)
+        expected = getattr(args, "expect_service_account", None)
+        if args.command != "plan":
+            if target.mode == MODE_EMULATOR and expected:
+                raise Refused(REFUSED, ["emulator mode uses no credentials (no --expect-service-account)"])
+            if target.mode != MODE_EMULATOR and not expected:
+                raise Refused(REFUSED, [f"{args.command} in {target.mode} mode needs --expect-service-account "
+                                        "(the exact writer identity)"])
+        client = connect(target, client_factory, loader, expected)
         if args.command == "plan":
             result = run_plan(target, Path(args.plan_out), client, transformation)
         elif args.command == "apply":

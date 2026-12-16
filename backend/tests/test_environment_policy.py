@@ -245,5 +245,57 @@ class HostingReadinessTests(unittest.TestCase):
         self.assertEqual(other_origin.status_code, 400)
 
 
+
+class LocalStagingTests(unittest.TestCase):
+    """M6-3F: local servers against the REAL staging project. Only the CORS allowlist changes (loopback origins with a
+    port); everything else stays staging. Never with the hosted attached identity, never in emulator or production."""
+
+    LOCAL = {"ROUTE2UNIKL_LOCAL_STAGING": "enabled",
+             "ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT":
+                 f"staging-runtime@{VALID_STAGING_ENV['ROUTE2UNIKL_STAGING_PROJECT_ID']}.iam.gserviceaccount.com",
+             policy.CORS_ORIGINS_ENV: "http://localhost:5174,http://127.0.0.1:5174"}
+
+    def test_local_staging_allows_exact_loopback_origins_only(self):
+        with staging(**self.LOCAL):
+            self.assertTrue(core_firebase.local_staging_enabled())
+            self.assertEqual(policy.cors_configuration(), (("http://localhost:5174", "http://127.0.0.1:5174"), []))
+            self.assertIn("LOCAL STAGING", " ".join(policy.startup_report()))
+        for origins in ("https://route2unikl-staging.web.app", "http://localhost", "http://localhost:5174/x", "*",
+                        "http://localhost:5174,https://route2unikl-staging.web.app"):
+            with self.subTest(origins), staging(**{**self.LOCAL, policy.CORS_ORIGINS_ENV: origins}):
+                allowed, problems = policy.cors_configuration()
+                self.assertEqual(allowed, ())
+                self.assertTrue(problems)
+        with staging(**{**self.LOCAL, policy.CORS_ORIGINS_ENV: None}):
+            self.assertEqual(policy.cors_origins(), (), "still required: no default origin")
+        with staging(**{**self.LOCAL, "ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT": None}):
+            self.assertFalse(core_firebase.local_staging_enabled(), "local staging needs the pinned runtime identity")
+            self.assertEqual(policy.cors_origins(), ())
+
+    def test_hosted_staging_is_unchanged_without_the_flag(self):
+        with staging(**{policy.CORS_ORIGINS_ENV: "http://localhost:5174"}):
+            self.assertFalse(core_firebase.local_staging_enabled())
+            self.assertEqual(policy.cors_origins(), ())
+        with staging(**{policy.CORS_ORIGINS_ENV: "https://app.example.edu.my"}):
+            self.assertEqual(policy.cors_origins(), ("https://app.example.edu.my",))
+
+    def test_the_flag_is_refused_with_attached_credentials_other_values_and_other_modes(self):
+        attached = {"ROUTE2UNIKL_SERVICE_ACCOUNT_PATH": None, "ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE": "attached",
+                    "ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT":
+                        f"staging-runtime@{VALID_STAGING_ENV['ROUTE2UNIKL_STAGING_PROJECT_ID']}.iam.gserviceaccount.com"}
+        for extra in ({**self.LOCAL, **attached}, {**self.LOCAL, "ROUTE2UNIKL_LOCAL_STAGING": "true"}):
+            env = {k: v for k, v in {**VALID_STAGING_ENV, **extra}.items() if v is not None}
+            with self.subTest(extra), environment(env):
+                with self.assertRaises(core_firebase.FirebaseConfigError):
+                    core_firebase.staging_project_id()
+                self.assertFalse(core_firebase.local_staging_enabled())
+                self.assertEqual(policy.cors_origins(), ())
+        for base in (PRODUCTION_ENV, VALID_EMULATOR_ENV):
+            with self.subTest(mode=base["ROUTE2UNIKL_FIREBASE_MODE"]), environment(base, **self.LOCAL):
+                self.assertFalse(core_firebase.local_staging_enabled())
+                with self.assertRaises(core_firebase.FirebaseConfigError):
+                    core_firebase._environment_config()
+
+
 if __name__ == "__main__":
     unittest.main()

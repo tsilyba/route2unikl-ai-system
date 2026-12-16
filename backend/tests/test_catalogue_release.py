@@ -483,5 +483,38 @@ class CommandLineTests(TemporaryDirectoryCase):
         self.assertEqual(client.contents(), TRANSFORMATION.source)
 
 
+    def test_staging_apply_and_rollback_need_the_exact_writer_identity(self):
+        """M6-3E: outside emulator mode only --expect-service-account may write (never e.g. the runtime account)."""
+        key = self.dir / "key.json"
+        key.write_text("{}", encoding="utf-8")
+        migrator = "staging-migrator@route2unikl-staging.iam.gserviceaccount.com"
+        identity = {"email": "staging-runtime@route2unikl-staging.iam.gserviceaccount.com"}
+        loader = lambda path, scopes: (SimpleNamespace(service_account_email=identity["email"]), None)  # noqa: E731
+        client = source_client(project="route2unikl-staging", emulator_host=None)
+        base = ["--mode", "staging", "--project", "route2unikl-staging", "--database", "(default)", "--credentials", str(key)]
+        with mock.patch.dict("os.environ", {}, clear=True):
+            code, plan = release.run(["plan", *base, "--plan-out", str(self.dir / "p.json")],
+                                     client_factory=lambda **kw: client, loader=loader)
+            self.assertEqual(plan["outcome"], release.PLANNED, plan)
+            apply = ["apply", *base, "--plan", str(self.dir / "p.json"), "--approve-plan-fingerprint",
+                     plan["plan_fingerprint"], "--confirm-project", "route2unikl-staging", "--confirm-database",
+                     "(default)", "--backup-dir", str(self.dir)]
+            for extra, reason in (([], "needs --expect-service-account"),
+                                  (["--expect-service-account", migrator], "not the --expect-service-account")):
+                code, result = release.run(apply + extra, client_factory=lambda **kw: client, loader=loader)
+                self.assertEqual((code, result["outcome"]), (1, release.REFUSED), result)
+                self.assertTrue(any(reason in r for r in result["reasons"]), result)
+            self.assertEqual(client.commits, 0)
+            identity["email"] = migrator
+            code, result = release.run(apply + ["--expect-service-account", migrator],
+                                       client_factory=lambda **kw: client, loader=loader)
+            self.assertEqual(result["outcome"], release.COMMITTED_VERIFIED, result)
+            self.assertEqual(client.contents(), TRANSFORMATION.expected_post)
+            code, result = release.run(["rollback", *base, "--backup", "x", "--approve-backup-sha256", "0" * 64,
+                                        "--confirm-project", "route2unikl-staging", "--confirm-database", "(default)"],
+                                       client_factory=lambda **kw: client, loader=loader)
+            self.assertTrue(any("needs --expect-service-account" in r for r in result["reasons"]), result)
+
+
 if __name__ == "__main__":
     unittest.main()

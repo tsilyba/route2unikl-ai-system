@@ -29,6 +29,13 @@ export const STAGING_PROJECT_VARIABLE = 'VITE_ROUTE2UNIKL_STAGING_PROJECT_ID';
 // it backend registration and profile completion fail closed in the browser). Never a secret; never a debug token.
 export const STAGING_APP_CHECK_SITE_KEY_VARIABLE = 'VITE_STAGING_APP_CHECK_SITE_KEY';
 export const APP_CHECK_SITE_KEY_PATTERN = /^[A-Za-z0-9_-]{20,100}$/;
+// M6-3F: LOCAL STAGING — the Vite dev server (never a build) against the REAL staging project, with the backend on a
+// loopback address. Only the API address rule and App Check's debug provider change; everything else stays staging.
+export const LOCAL_STAGING_VARIABLE = 'VITE_ROUTE2UNIKL_LOCAL_STAGING';
+// An App Check DEBUG token registered in the staging project's console (a UUID), for local staging ONLY. It is a
+// secret of the developer's machine: kept outside Git (a local untracked script), never in a build or a hosted site.
+export const LOCAL_STAGING_DEBUG_TOKEN_VARIABLE = 'VITE_LOCAL_STAGING_APP_CHECK_DEBUG_TOKEN';
+export const APP_CHECK_DEBUG_TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export const EMULATOR_ENVIRONMENT = 'emulator';
 export const STAGING_ENVIRONMENT = 'staging';
@@ -59,7 +66,13 @@ export const STAGING_ONLY_VARIABLES = Object.freeze([
 ]);
 
 // Optional staging variables (M6-3D); emulator and production modes refuse them like the required ones.
-export const STAGING_OPTIONAL_VARIABLES = Object.freeze([STAGING_APP_CHECK_SITE_KEY_VARIABLE]);
+export const STAGING_OPTIONAL_VARIABLES = Object.freeze([
+  STAGING_APP_CHECK_SITE_KEY_VARIABLE, LOCAL_STAGING_VARIABLE, LOCAL_STAGING_DEBUG_TOKEN_VARIABLE,
+]);
+
+/** True for a local staging configuration in the dev server (validated by resolveFirebaseEnvironment). */
+export const isLocalStaging = (env) => env?.[ENVIRONMENT_VARIABLE] === STAGING_ENVIRONMENT
+  && env?.[LOCAL_STAGING_VARIABLE] === 'true' && env?.DEV === true;
 
 // Every variable firebase.js must pass, by name (a build inlines only the names it reads).
 export const ENVIRONMENT_VARIABLE_NAMES = Object.freeze([
@@ -212,6 +225,22 @@ const resolveStaging = (env) => {
     }
     if (productionValues.has(siteKey)) {
       fail(`${STAGING_APP_CHECK_SITE_KEY_VARIABLE} repeats a production configuration value.`);
+    }
+  }
+
+  // M6-3F local staging: dev server only; the debug token only with it.
+  const local = env[LOCAL_STAGING_VARIABLE];
+  if (local !== undefined) {
+    if (local !== 'true') fail(`${LOCAL_STAGING_VARIABLE} must be exactly 'true' when set.`);
+    if (env.DEV !== true) {
+      fail(`${LOCAL_STAGING_VARIABLE} is available only in the Vite dev server, never in a build or a hosted site.`);
+    }
+  }
+  const debugToken = env[LOCAL_STAGING_DEBUG_TOKEN_VARIABLE];
+  if (debugToken !== undefined) {
+    if (local !== 'true') fail(`${LOCAL_STAGING_DEBUG_TOKEN_VARIABLE} is allowed only with ${LOCAL_STAGING_VARIABLE}=true.`);
+    if (typeof debugToken !== 'string' || !APP_CHECK_DEBUG_TOKEN_PATTERN.test(debugToken)) {
+      fail(`${LOCAL_STAGING_DEBUG_TOKEN_VARIABLE} must be an App Check debug token (a UUID).`);
     }
   }
 

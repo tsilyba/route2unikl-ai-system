@@ -1276,8 +1276,6 @@ class AttachedRuntimeIdentityTests(FirebaseTestBase):
                 ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=f"staging-inspector@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com"),
             "a credential file as well": attached_env(ROUTE2UNIKL_SERVICE_ACCOUNT_PATH=OUTSIDE_KEY_PATH),
             "unknown source": attached_env(ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE="metadata"),
-            "runtime account without the attached source": staging_env(
-                ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=RUNTIME_ACCOUNT),
             "application default credentials": attached_env(GOOGLE_APPLICATION_CREDENTIALS=SENTINEL),
             "emulator settings": attached_env(FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"),
             "a conflicting Google project": attached_env(GOOGLE_CLOUD_PROJECT=PRODUCTION_PROJECT),
@@ -1303,6 +1301,40 @@ class AttachedRuntimeIdentityTests(FirebaseTestBase):
         self.assertIs(self.initialize(staging_env(ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE="file")), mock.sentinel.db)
         self.metadata.assert_not_called()
         self.staging_identity.assert_called_once()
+
+
+
+class PinnedFileIdentityTests(FirebaseTestBase):
+    """M6-3F: with a credential FILE the runtime identity can be pinned (and must be in local staging): the impersonated
+    file must target exactly that account; a key file (no impersonation target) or another account is refused."""
+
+    def setUp(self):
+        super().setUp()
+        self.staging_identity.side_effect = None
+        self.staging_identity.return_value = impersonated_identity(RUNTIME_ACCOUNT)
+        self.patch("core.firebase._load_impersonated_credentials", return_value=fake_impersonated(RUNTIME_ACCOUNT))
+        self.pinned = staging_env(ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=RUNTIME_ACCOUNT)
+
+    def test_a_file_impersonating_exactly_the_pinned_account_initialises(self):
+        self.assertIs(self.initialize(self.pinned), mock.sentinel.db)
+        self.assertIs(self.initialize({**self.pinned, "ROUTE2UNIKL_LOCAL_STAGING": "enabled"}), mock.sentinel.db)
+
+    def test_another_account_a_key_file_or_a_tool_identity_is_refused(self):
+        for identity in (impersonated_identity(f"staging-migrator@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com"),
+                         core_firebase.StagingCredentialIdentity(core_firebase.KEY_FILE_TYPE, STAGING_TEST_PROJECT, None)):
+            with self.subTest(identity=identity):
+                self.reset_firebase()
+                self.staging_identity.return_value = identity
+                self.assert_config_error(core_firebase.initialize_firebase, self.pinned)
+                self.initialize_app.assert_not_called()
+        for account in (f"staging-migrator@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com", "not-an-email"):
+            with self.subTest(account=account):
+                self.reset_firebase()
+                self.assert_refused(staging_env(ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=account))
+
+    def test_local_staging_requires_the_pin(self):
+        self.reset_firebase()
+        self.assert_refused(staging_env(ROUTE2UNIKL_LOCAL_STAGING="enabled"))
 
 
 class MetadataReaderTests(unittest.TestCase):

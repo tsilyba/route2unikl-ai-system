@@ -840,3 +840,34 @@ describe('App Check site key (M6-3D): optional, staging-only, well-formed, publi
     assertRefused(emulatorEnv({ [NAME]: KEY }), /must not be set in emulator mode/);
   });
 });
+
+describe('local staging (M6-3F): dev server only, real staging project, loopback backend', () => {
+  const TOKEN = '0f1e2d3c-4b5a-4987-a654-3210fedcba98';
+  const local = (extra = {}) => stagingEnv({ DEV: true, VITE_ROUTE2UNIKL_LOCAL_STAGING: 'true',
+    VITE_ROUTE2UNIKL_API_BASE_URL: 'http://127.0.0.1:8001', ...extra });
+
+  test('accepted in the dev server with a loopback API; the staging Firebase project is unchanged', async () => {
+    const { resolveApiBaseUrl } = await import('./apiBaseUrl.js');
+    const resolved = resolveFirebaseEnvironment(local({ VITE_LOCAL_STAGING_APP_CHECK_DEBUG_TOKEN: TOKEN }));
+    assert.equal(resolved.environment, 'staging');
+    assert.equal(resolved.useEmulators, false);
+    assert.equal(resolveApiBaseUrl(local()), 'http://127.0.0.1:8001');
+    assert.equal(resolveApiBaseUrl(local({ VITE_ROUTE2UNIKL_API_BASE_URL: 'http://localhost:8001' })), 'http://localhost:8001');
+    for (const bad of ['https://api.example.edu.my', 'http://127.0.0.1', 'http://192.168.1.5:8001']) {
+      assert.throws(() => resolveApiBaseUrl(local({ VITE_ROUTE2UNIKL_API_BASE_URL: bad })), /loopback address with a port in local staging/);
+    }
+  });
+
+  test('never in a build, never with another value, never outside staging; the token needs local staging', async () => {
+    const { resolveApiBaseUrl } = await import('./apiBaseUrl.js');
+    assertRefused(local({ DEV: false }), /only in the Vite dev server/);
+    assertRefused(local({ VITE_ROUTE2UNIKL_LOCAL_STAGING: 'yes' }), /must be exactly 'true'/);
+    assertRefused(stagingEnv({ VITE_LOCAL_STAGING_APP_CHECK_DEBUG_TOKEN: TOKEN }), /allowed only with VITE_ROUTE2UNIKL_LOCAL_STAGING=true/);
+    assertRefused(local({ VITE_LOCAL_STAGING_APP_CHECK_DEBUG_TOKEN: 'not-a-uuid' }), /must be an App Check debug token/);
+    assertRefused(productionEnv({ VITE_ROUTE2UNIKL_LOCAL_STAGING: 'true' }), /must not be set in production mode/);
+    assertRefused(productionEnv({ VITE_LOCAL_STAGING_APP_CHECK_DEBUG_TOKEN: TOKEN }), /must not be set in production mode/);
+    assertRefused(emulatorEnv({ VITE_ROUTE2UNIKL_LOCAL_STAGING: 'true' }), /must not be set in emulator mode/);
+    // Hosted staging keeps https-only: a loopback API without the local flag is refused.
+    assert.throws(() => resolveApiBaseUrl(stagingEnv({ VITE_ROUTE2UNIKL_API_BASE_URL: 'http://127.0.0.1:8001' })), /must use https/);
+  });
+});

@@ -44,7 +44,11 @@ export default defineConfig(({ command, mode }) => {
     console.info(`Route2UniKL ${build ? 'build' : 'dev server'}: ${selection.environment} configuration validated; `
       + `browser receives ${Object.keys(selection.variables).sort().join(', ')}.`)
   }
+  // M6-3F: a local-staging dev server (port 5174) keeps its own dependency cache, so it never re-optimises the cache
+  // of the day-to-day emulator dev server (port 5173) running from the same folder.
+  const localStaging = selection.variables.VITE_ROUTE2UNIKL_LOCAL_STAGING === 'true'
   return {
+    cacheDir: localStaging ? 'node_modules/.vite-local-staging' : 'node_modules/.vite',
     envPrefix: BROWSER_ENV_PREFIX,
     define: browserEnvironmentDefines(selection),
     plugins: [

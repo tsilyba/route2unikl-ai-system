@@ -130,7 +130,7 @@ def firebase_ready_for(name: str) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------ CORS
-def _origin(value: str, cloud: bool) -> str:
+def _origin(value: str, cloud: bool, label: str = "emulator mode") -> str:
     """The canonical origin, or PolicyError. Exact origins only: scheme://host[:port]."""
     if value == "*" or "*" in value:
         raise PolicyError(f"{CORS_ORIGINS_ENV} must not contain a wildcard.")
@@ -150,18 +150,18 @@ def _origin(value: str, cloud: bool) -> str:
         if loopback or not _HOSTNAME.match(host):
             raise PolicyError(f"{CORS_ORIGINS_ENV} must name public hosts in staging and production.")
     elif not loopback or port is None:
-        raise PolicyError(f"{CORS_ORIGINS_ENV} must name loopback origins with a port in emulator mode.")
+        raise PolicyError(f"{CORS_ORIGINS_ENV} must name loopback origins with a port in {label}.")
     shown_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
     return f"{parts.scheme}://{shown_host}" + (f":{port}" if port is not None else "")
 
 
-def _parse_origins(value: str, cloud: bool) -> Tuple[str, ...]:
+def _parse_origins(value: str, cloud: bool, label: str = "emulator mode") -> Tuple[str, ...]:
     origins: List[str] = []
     for part in value.split(","):
         part = part.strip()
         if not part:
             raise PolicyError(f"{CORS_ORIGINS_ENV} contains an empty entry.")
-        origin = _origin(part, cloud)
+        origin = _origin(part, cloud, label)
         if origin not in origins:
             origins.append(origin)
     return tuple(origins)
@@ -174,11 +174,15 @@ def cors_configuration() -> Tuple[Tuple[str, ...], List[str]]:
         return (), ["The Firebase mode is not configured, so no browser origin is allowed."]
     value = os.environ.get(CORS_ORIGINS_ENV)
     cloud = mode != core_firebase.EMULATOR_MODE
+    # M6-3F local staging (real staging Firebase, local servers): loopback origins with a port ONLY, still required.
+    local = mode == core_firebase.STAGING_MODE and core_firebase.local_staging_enabled()
     if value is None or not value.strip():
         if cloud:
             return (), [f"{CORS_ORIGINS_ENV} is required in {mode} mode; no browser origin is allowed."]
         return DEFAULT_EMULATOR_ORIGINS, []
     try:
+        if local:
+            return _parse_origins(value, False, "local staging"), []
         return _parse_origins(value, cloud), []
     except PolicyError as exc:
         return (), [f"{exc} No browser origin is allowed."]
@@ -194,7 +198,9 @@ def startup_report() -> List[str]:
     value, project ID, path or secret is included."""
     lines: List[str] = []
     mode = _mode()
-    lines.append(f"Route2UniKL backend mode: {mode or 'NOT CONFIGURED (nothing is enabled)'}")
+    lines.append(f"Route2UniKL backend mode: {mode or 'NOT CONFIGURED (nothing is enabled)'}"
+                 + (" (LOCAL STAGING: real staging Firebase, loopback browser origins only)"
+                    if mode == core_firebase.STAGING_MODE and core_firebase.local_staging_enabled() else ""))
     if mode == core_firebase.STAGING_MODE:
         try:
             staging_capabilities()

@@ -353,7 +353,7 @@ database is **upgraded in place**: it is never replaced by, or rebuilt from, an 
   rollback are refused. The release change sets it, in a reviewed commit, to `{"id": <release ID>,
   "plan_fingerprint": <the reviewed production plan>, "backup_sha256": <filled after the apply, for a rollback>}`.
 - Apply (migration identity): `apply --mode production --project route2unikl --database "(default)" --credentials
-  <file> --plan <plan> --approve-plan-fingerprint <fp> --confirm-project route2unikl --confirm-database "(default)"
+  <file> --expect-service-account <migration identity> --plan <plan> --approve-plan-fingerprint <fp> --confirm-project route2unikl --confirm-database "(default)"
   --backup-dir <restricted directory outside the repository> --release-authorisation <release ID>`.
   Guarantees: re-read; exact source content AND update times; lossless backup verified by read-back; one atomic batch
   of 35 field-level updates with update-time preconditions; one commit, no retry; post-verification against the
@@ -1098,3 +1098,21 @@ then enter the budget as about MYR 23).
 - E: Security → reCAPTCHA (Enterprise) → Create key: *Website*, domains `<staging-project-id>.web.app` and
   `<staging-project-id>.firebaseapp.com`, no checkbox challenge; then Firebase → App Check → Apps → register the web app
   with reCAPTCHA Enterprise and the site key; leave every API's enforcement *Unenforced*.
+
+## 18. Revised roadmap: real staging Firebase before hosting (17 Dec 2026 MYT)
+
+The owner postponed public hosting, Cloud Run and billing (section 17 stays prepared and conditionally accepted). Staging
+stays on Spark. Order: **M6-3E** real staging catalogue migration + rollback rehearsal, account-access backfill, rules
+inspection and (approved) hardened rules → **M6-3F** local React (port 5174) and FastAPI (port 8001) connected to the
+REAL staging Firebase with complete CRUD and security acceptance → **M7** live AI and RAG → production migration
+(separately approved) → hosting and billing. Exact procedures, commands, App Check debug-provider steps, the rules
+inspection procedure, the acceptance matrix and quota estimates: **docs/STAGING_ACCEPTANCE_PLAN.md**.
+
+M6-3E/F preparation changes (uncommitted): local-staging mode (backend `ROUTE2UNIKL_LOCAL_STAGING=enabled`: loopback CORS
+only, credential file + pinned runtime identity required, refused with the attached identity, in emulator and production;
+frontend `VITE_ROUTE2UNIKL_LOCAL_STAGING=true`: Vite dev server only, loopback API, App Check debug token
+`VITE_LOCAL_STAGING_APP_CHECK_DEBUG_TOKEN` only there, every build refuses both, separate Vite cache); the runtime
+identity can be pinned with a credential file (`ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT`); the catalogue release tool's
+`apply` and `rollback` require `--expect-service-account` outside emulator mode (finding: any writing account of the
+project, e.g. the runtime account, was accepted). The staging identities cannot read Firestore rules (tested): the rules are
+inspected by the owner in the console (plan section 5).

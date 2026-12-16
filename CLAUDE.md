@@ -73,6 +73,7 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 | Backend tests (mocked: no network, AI or ChromaDB) | `backend/` | `python -m unittest discover -s tests -t . -v` |
 | Firestore rules tests (local emulator, `demo-route2unikl`) | OUTSIDE the repository | `firebase emulators:exec --only firestore --project demo-route2unikl --config <repo>\firebase.json "node --test --test-reporter=spec <repo>\firestore-tests\rules.test.mjs"` (the `npm test` script does the same from `firestore-tests/`, which holds a log; use a config with another port while the day-to-day emulator runs on 8080) |
 | Disposable integration tests (exit 0 only when every required module passes; 1 on any failure; 2 refused) | OUTSIDE the repository | `firebase emulators:exec --only auth,firestore --project demo-route2unikl-disposable --config <disposable firebase.json: Firestore 8181, Auth 9199, hub 4410> "<repo>\backend\.venv\Scripts\python.exe <repo>\backend\scripts\run_disposable_integration.py --report <file>"` (never the day-to-day emulator; `docs/RELEASE_READINESS_RUNBOOK.md` section 14) |
+| Local staging (M6-3F; real staging Firebase; owner-approved runs only) | `backend/` + `frontend/` | Backend `--host 127.0.0.1 --port 8001` with `ROUTE2UNIKL_LOCAL_STAGING=enabled`; frontend dev server `--port=5174` with `VITE_ROUTE2UNIKL_LOCAL_STAGING=true` (never a build). Exact commands: docs/STAGING_ACCEPTANCE_PLAN.md section 6. Never on 8000/5173 |
 | Account-access backfill (dry run; `--apply` needs owner approval outside disposable emulators) | `backend/` | `python -m scripts.account_access_backfill --expect-project <id> [--report <file outside the repo>]` |
 
 Rules tests need the Firebase CLI and Java. Keep `@firebase/rules-unit-testing` on 5.x while using Node 22.
@@ -179,6 +180,7 @@ commands in `docs/config-examples/`; starting a staging backend or build needs t
 - Live AI provider calls (the backend assessment endpoint and any future OCR endpoint).
 - Starting the backend with `ROUTE2UNIKL_FIREBASE_MODE=production` or `staging` (it connects to real Firebase).
 - Starting the frontend with `VITE_ROUTE2UNIKL_ENV=production` or `staging` (the browser connects to real Firebase).
+- Registering or using an App Check debug token (local staging only; stored outside Git; revoked after testing).
 - Admin SDK writes to production, setting custom claims, creating or deleting accounts.
 - Signing in as, or impersonating, any account with privileged credentials or custom tokens.
 - Destructive Git commands: `reset --hard`, `clean`, force-push, amending published commits.

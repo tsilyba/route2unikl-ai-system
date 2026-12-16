@@ -8,6 +8,8 @@
 //               with an explicit port.
 //   staging,    REQUIRED: https://<public host>[:port], an exact origin (no path, query, fragment or credentials, no
 //   production  trailing slash, never a loopback host). There is no default and no fallback to another environment.
+//   local       (M6-3F; staging + VITE_ROUTE2UNIKL_LOCAL_STAGING=true, dev server only) REQUIRED: a loopback origin with a
+//   staging     port, e.g. http://127.0.0.1:8001 (the local staging backend).
 //
 // The value is public (it is the API address the browser calls), never a secret. Messages name the variable only.
 // Pure module: no Firebase SDK, no network.
@@ -17,6 +19,7 @@ import {
   ENVIRONMENT_VARIABLE,
   ENVIRONMENTS,
   FirebaseEnvironmentError,
+  isLocalStaging,
 } from './firebaseEnvironment.js';
 
 export const API_BASE_URL_VARIABLE = 'VITE_ROUTE2UNIKL_API_BASE_URL';
@@ -57,7 +60,11 @@ export const resolveApiBaseUrl = (env) => {
     fail(`${API_BASE_URL_VARIABLE} must be an exact origin such as https://api.<your-domain> (no path, query or trailing slash).`);
   }
   const loopback = LOOPBACK_HOSTS.has(url.hostname);
-  if (cloud) {
+  if (isLocalStaging(env)) {
+    if (!loopback || url.port === '' || !['http:', 'https:'].includes(url.protocol)) {
+      fail(`${API_BASE_URL_VARIABLE} must be a loopback address with a port in local staging, for example http://127.0.0.1:8001.`);
+    }
+  } else if (cloud) {
     if (url.protocol !== 'https:') fail(`${API_BASE_URL_VARIABLE} must use https in ${environment} mode.`);
     if (loopback || !HOSTNAME.test(url.hostname)) fail(`${API_BASE_URL_VARIABLE} must name a public host in ${environment} mode.`);
   } else if (!loopback || url.port === '' || !['http:', 'https:'].includes(url.protocol)) {

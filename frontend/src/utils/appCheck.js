@@ -10,15 +10,21 @@
 //     its existing path; a backend registration there fails closed until a production key is introduced deliberately);
 //   - initialises App Check LAZILY, on the first request that needs a token (the reCAPTCHA script is not loaded on any
 //     other page or workflow), with automatic token refresh OFF (no background assessments);
-//   - never uses the debug provider or a debug token, and never sends a request without a token where one is required.
+//   - uses the App Check DEBUG provider only in LOCAL STAGING (M6-3F: the Vite dev server against the real staging
+//     project, where reCAPTCHA cannot attest localhost), with a debug token registered in the staging console; never in
+//     a build, hosted staging or production (those configurations cannot carry the token: firebaseEnvironment.js);
+//   - never sends a request without a token where one is required.
 //
 // Pure module: the Firebase app and the App Check SDK are injected (appCheckClient.js passes them; tests pass mocks).
 
 import {
+  APP_CHECK_DEBUG_TOKEN_PATTERN,
   APP_CHECK_SITE_KEY_PATTERN,
   EMULATOR_ENVIRONMENT,
+  LOCAL_STAGING_DEBUG_TOKEN_VARIABLE,
   STAGING_APP_CHECK_SITE_KEY_VARIABLE,
   STAGING_ENVIRONMENT,
+  isLocalStaging,
 } from './firebaseEnvironment.js';
 
 // The header the backend reads (core/registration_protection.py APP_CHECK_HEADER).
@@ -31,16 +37,19 @@ export class AppCheckUnavailableError extends Error {
   }
 }
 
-/** { required, siteKey } for a validated environment (`env`: the browser variables; `environment`: its name). */
+/** { required, siteKey, debugToken } for a validated environment (`env`: the browser variables; `environment`: its name). */
 export const appCheckSettings = (env, environment) => {
-  if (environment === EMULATOR_ENVIRONMENT) return Object.freeze({ required: false, siteKey: null });
+  if (environment === EMULATOR_ENVIRONMENT) return Object.freeze({ required: false, siteKey: null, debugToken: null });
   if (environment === STAGING_ENVIRONMENT) {
     const key = env?.[STAGING_APP_CHECK_SITE_KEY_VARIABLE];
     const siteKey = typeof key === 'string' && APP_CHECK_SITE_KEY_PATTERN.test(key) ? key : null;
-    return Object.freeze({ required: true, siteKey });
+    const token = env?.[LOCAL_STAGING_DEBUG_TOKEN_VARIABLE];
+    const debugToken = isLocalStaging(env) && typeof token === 'string' && APP_CHECK_DEBUG_TOKEN_PATTERN.test(token)
+      ? token : null;
+    return Object.freeze({ required: true, siteKey, debugToken });
   }
   // Production, or no valid environment: a token is required and none can be obtained (fail closed).
-  return Object.freeze({ required: true, siteKey: null });
+  return Object.freeze({ required: true, siteKey: null, debugToken: null });
 };
 
 /**
@@ -59,6 +68,10 @@ export const createAppCheckTokenSource = (settings, { currentApp, loadSdk } = {}
     }
     try {
       const sdk = await loadSdk();
+      if (!instance && settings.debugToken) {
+        // Local staging only (appCheckSettings): the SDK exchanges this registered debug token for an App Check token.
+        globalThis.FIREBASE_APPCHECK_DEBUG_TOKEN = settings.debugToken;
+      }
       if (!instance) {
         instance = sdk.initializeAppCheck(app, {
           provider: new sdk.ReCaptchaEnterpriseProvider(settings.siteKey),

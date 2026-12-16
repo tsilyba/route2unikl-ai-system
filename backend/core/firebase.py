@@ -76,8 +76,12 @@ STAGING_CAPABILITIES_ENV = "ROUTE2UNIKL_STAGING_CAPABILITIES"   # M5-2: core/env
 STAGING_CREDENTIAL_SOURCE_ENV = "ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE"     # 'file' (default) or 'attached'
 STAGING_RUNTIME_ACCOUNT_ENV = "ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT"  # required with 'attached'
 CREDENTIAL_SOURCE_FILE, CREDENTIAL_SOURCE_ATTACHED = "file", "attached"
+# M6-3F: local development against the REAL staging project (the owner's machine): the only change is that the CORS
+# allowlist must then name loopback origins (core/environment_policy.py). Staging + a local credential file only.
+LOCAL_STAGING_ENV = "ROUTE2UNIKL_LOCAL_STAGING"
+LOCAL_STAGING_VALUE = "enabled"
 STAGING_ONLY_ENVS = (STAGING_PROJECT_ENV, SERVICE_ACCOUNT_PATH_ENV, STAGING_CAPABILITIES_ENV,
-                     STAGING_CREDENTIAL_SOURCE_ENV, STAGING_RUNTIME_ACCOUNT_ENV)
+                     STAGING_CREDENTIAL_SOURCE_ENV, STAGING_RUNTIME_ACCOUNT_ENV, LOCAL_STAGING_ENV)
 AUTH_EMULATOR_ENV = "FIREBASE_AUTH_EMULATOR_HOST"
 FIRESTORE_EMULATOR_ENV = "FIRESTORE_EMULATOR_HOST"
 EMULATOR_HOST_ENVS = (AUTH_EMULATOR_ENV, FIRESTORE_EMULATOR_ENV)
@@ -319,26 +323,40 @@ def staging_project_id() -> str:
         raise FirebaseConfigError(f"{STAGING_PROJECT_ENV} must not be a demo- (emulator) project.")
     _refuse_conflicting_google_project(project_id, STAGING_PROJECT_ENV)
     if staging_credential_source() == CREDENTIAL_SOURCE_ATTACHED:
+        if LOCAL_STAGING_ENV in os.environ:
+            raise FirebaseConfigError(
+                f"{LOCAL_STAGING_ENV} is for a local backend with a credential file, never a hosted (attached) one.")
         staging_runtime_service_account(project_id)
     else:
         staging_service_account_path()  # the path must be valid too; the key itself is checked before use
+        if STAGING_RUNTIME_ACCOUNT_ENV in os.environ:
+            _expected_runtime_account(project_id)
+    if LOCAL_STAGING_ENV in os.environ:
+        if os.environ[LOCAL_STAGING_ENV] != LOCAL_STAGING_VALUE:
+            raise FirebaseConfigError(f"{LOCAL_STAGING_ENV} must be exactly '{LOCAL_STAGING_VALUE}' when set.")
+        if STAGING_RUNTIME_ACCOUNT_ENV not in os.environ:
+            raise FirebaseConfigError(
+                f"{LOCAL_STAGING_ENV} needs {STAGING_RUNTIME_ACCOUNT_ENV} (the exact runtime identity of the credential file).")
     return project_id
+
+
+def local_staging_enabled() -> bool:
+    """True only for a valid local staging configuration (staging mode, credential file, exact value)."""
+    try:
+        return (firebase_mode() == STAGING_MODE and staging_project_id() is not None
+                and os.environ.get(LOCAL_STAGING_ENV) == LOCAL_STAGING_VALUE)
+    except FirebaseConfigError:
+        return False
 
 
 def staging_credential_source() -> str:
     """'file' (default: a key or impersonated file at ROUTE2UNIKL_SERVICE_ACCOUNT_PATH) or 'attached' (M6-3D)."""
     value = os.environ.get(STAGING_CREDENTIAL_SOURCE_ENV)
     if value is None:
-        if STAGING_RUNTIME_ACCOUNT_ENV in os.environ:
-            raise FirebaseConfigError(
-                f"{STAGING_RUNTIME_ACCOUNT_ENV} is used only with {STAGING_CREDENTIAL_SOURCE_ENV}={CREDENTIAL_SOURCE_ATTACHED}.")
         return CREDENTIAL_SOURCE_FILE
     if value not in (CREDENTIAL_SOURCE_FILE, CREDENTIAL_SOURCE_ATTACHED):
         raise FirebaseConfigError(
             f"{STAGING_CREDENTIAL_SOURCE_ENV} must be '{CREDENTIAL_SOURCE_FILE}' or '{CREDENTIAL_SOURCE_ATTACHED}'.")
-    if value == CREDENTIAL_SOURCE_FILE and STAGING_RUNTIME_ACCOUNT_ENV in os.environ:
-        raise FirebaseConfigError(
-            f"{STAGING_RUNTIME_ACCOUNT_ENV} is used only with {STAGING_CREDENTIAL_SOURCE_ENV}={CREDENTIAL_SOURCE_ATTACHED}.")
     return value
 
 
@@ -347,6 +365,12 @@ def staging_runtime_service_account(project_id: str) -> str:
     if SERVICE_ACCOUNT_PATH_ENV in os.environ:
         raise FirebaseConfigError(
             f"{SERVICE_ACCOUNT_PATH_ENV} must not be set with {STAGING_CREDENTIAL_SOURCE_ENV}={CREDENTIAL_SOURCE_ATTACHED}.")
+    return _expected_runtime_account(project_id)
+
+
+def _expected_runtime_account(project_id: str) -> str:
+    """ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT: a service account of the staging project, never a tool identity.
+    Required for the attached identity and for local staging; optional (but then enforced) for a credential file."""
     email = os.environ.get(STAGING_RUNTIME_ACCOUNT_ENV)
     match = _SERVICE_ACCOUNT_EMAIL.fullmatch(email) if isinstance(email, str) else None
     if match is None:
@@ -519,6 +543,10 @@ def _create_app(required: FirebaseConfig):
         if identity.project_id != required.project_id:
             raise FirebaseConfigError(
                 "The staging credential belongs to a different Firebase project than staging mode requires.")
+        # M6-3F: when the runtime identity is pinned (always in local staging), the file must impersonate exactly it.
+        if STAGING_RUNTIME_ACCOUNT_ENV in os.environ and \
+                identity.service_account_email != _expected_runtime_account(required.project_id):
+            raise FirebaseConfigError(f"The staging credential file is not {STAGING_RUNTIME_ACCOUNT_ENV}.")
         if identity.file_type == IMPERSONATED_FILE_TYPE:
             cred = ImpersonatedServiceAccountCredential(str(key_path), identity.service_account_email,
                                                         required.project_id)

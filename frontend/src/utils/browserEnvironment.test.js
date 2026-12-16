@@ -131,6 +131,8 @@ describe('source: Vite exposes nothing by itself and no module reads VITE_* from
     assert.match(config, /envPrefix: BROWSER_ENV_PREFIX/);
     assert.match(config, /define: browserEnvironmentDefines\(selection\)/);
     assert.match(config, /if \(build\) throw new Error\(`Route2UniKL build refused/);
+    // M6-3F: the local-staging dev server never shares the emulator dev server's dependency cache.
+    assert.match(config, /cacheDir: localStaging \? 'node_modules\/\.vite-local-staging' : 'node_modules\/\.vite'/);
     assert.ok(!BROWSER_ENV_PREFIX.startsWith('VITE_') && BROWSER_ENV_PREFIX.length > 0);
   });
 
@@ -148,5 +150,17 @@ describe('source: Vite exposes nothing by itself and no module reads VITE_* from
     for (const file of files) {
       assert.doesNotMatch(read(file), /import\.meta\.env\.VITE_|import\.meta\.env\[/, file);
     }
+  });
+});
+
+describe('local staging (M6-3F) in the build pipeline', () => {
+  test('a build with the local-staging flag or a debug token is refused; the dev server receives them', () => {
+    const local = { ...DOT_ENV, ...STAGING, VITE_ROUTE2UNIKL_API_BASE_URL: 'http://127.0.0.1:8001',
+      VITE_ROUTE2UNIKL_LOCAL_STAGING: 'true', VITE_LOCAL_STAGING_APP_CHECK_DEBUG_TOKEN: '0f1e2d3c-4b5a-4987-a654-3210fedcba98' };
+    assert.match(selectBrowserEnvironment(local, { dev: false }).error, /only in the Vite dev server/);
+    const dev = selectBrowserEnvironment(local, { dev: true });
+    assert.equal(dev.error, null);
+    assert.equal(dev.variables.VITE_ROUTE2UNIKL_LOCAL_STAGING, 'true');
+    for (const value of productionValues) assert.ok(!JSON.stringify(dev.variables).includes(value));
   });
 });
