@@ -1191,5 +1191,154 @@ class ImpersonatedNonEmulatorVerifierTests(NonEmulatorVerifierTests):
         return impersonated_identity()
 
 
+
+# =====================================================================================================
+# M6-3D: hosted staging with the platform's ATTACHED service account (no key, no credential file). The metadata
+# server is mocked (the real reader is blocked by tests/isolation.py); the credential object is real but never
+# refreshed (no token request).
+# =====================================================================================================
+RUNTIME_ACCOUNT = f"staging-runtime@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com"
+
+
+def attached_env(**changes):
+    env = staging_env(ROUTE2UNIKL_SERVICE_ACCOUNT_PATH=None, ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE="attached",
+                      ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=RUNTIME_ACCOUNT)
+    for name, value in changes.items():
+        if value is None:
+            env.pop(name, None)
+        else:
+            env[name] = value
+    return env
+
+
+class AttachedRuntimeIdentityTests(FirebaseTestBase):
+    def setUp(self):
+        super().setUp()
+        self.metadata_values = {"project/project-id": STAGING_TEST_PROJECT,
+                                "instance/service-accounts/default/email": RUNTIME_ACCOUNT}
+        self.metadata = self.patch("core.firebase._read_metadata",
+                                   side_effect=lambda path: self.metadata_values[path])
+
+    def test_the_attached_identity_is_verified_then_used_without_any_file(self):
+        self.assertIs(self.initialize(attached_env()), mock.sentinel.db)
+        self.assertEqual(sorted(c.args[0] for c in self.metadata.call_args_list),
+                         ["instance/service-accounts/default/email", "project/project-id"])
+        credential, options = self.initialize_app.call_args.args
+        self.assertIsInstance(credential, core_firebase.AttachedServiceAccountCredential)
+        from google.auth import compute_engine
+        self.assertIsInstance(credential.get_credential(), compute_engine.Credentials)
+        self.assertEqual(credential.get_credential().service_account_email, "default",
+                         "tokens for the verified default account only; never a key or another source")
+        self.assertEqual(credential.service_account_email, RUNTIME_ACCOUNT)
+        self.assertEqual(options, {"projectId": STAGING_TEST_PROJECT})
+        for loader in (self.staging_identity, self.key_project, self.certificate):
+            loader.assert_not_called()
+        self.assertEqual(core_firebase.initialized_config(), STAGING_CONFIG)
+        self.assertEqual(core_firebase.credential_service_account_email(), RUNTIME_ACCOUNT)
+        self.check(attached_env())
+        self.assertEqual(self.metadata.call_count, 2, "per-request checks never call the metadata server")
+
+    def test_a_runtime_in_another_project_or_with_another_identity_is_refused(self):
+        for path, value in (("project/project-id", PRODUCTION_PROJECT),
+                            ("project/project-id", "route2unikl-other-test"),
+                            ("instance/service-accounts/default/email",
+                             f"staging-migrator@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com"),
+                            ("instance/service-accounts/default/email",
+                             f"{STAGING_TEST_PROJECT}@appspot.gserviceaccount.com")):
+            with self.subTest(path=path, value=value):
+                self.reset_firebase()
+                original = dict(self.metadata_values)
+                self.metadata_values[path] = value
+                try:
+                    message = self.assert_config_error(core_firebase.initialize_firebase, attached_env())
+                finally:
+                    self.metadata_values.update(original)
+                self.assertNotIn(value, message)
+                self.initialize_app.assert_not_called()
+                self.assertIsNone(core_firebase.initialized_config())
+
+    def test_an_unreachable_metadata_server_is_refused_without_fallback(self):
+        self.metadata.side_effect = core_firebase.FirebaseConfigError("The runtime metadata server is unreachable.")
+        self.assert_config_error(core_firebase.initialize_firebase, attached_env())
+        self.initialize_app.assert_not_called()
+        self.certificate.assert_not_called()
+        self.staging_identity.assert_not_called()
+
+    def test_unsafe_attached_configurations_are_refused_before_any_metadata_request(self):
+        cases = {
+            "no runtime account": attached_env(ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=None),
+            "not an email": attached_env(ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=SENTINEL),
+            "another project": attached_env(
+                ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT="staging-runtime@route2unikl.iam.gserviceaccount.com"),
+            "the migrator": attached_env(
+                ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=f"staging-migrator@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com"),
+            "the inspector": attached_env(
+                ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=f"staging-inspector@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com"),
+            "a credential file as well": attached_env(ROUTE2UNIKL_SERVICE_ACCOUNT_PATH=OUTSIDE_KEY_PATH),
+            "unknown source": attached_env(ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE="metadata"),
+            "runtime account without the attached source": staging_env(
+                ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT=RUNTIME_ACCOUNT),
+            "application default credentials": attached_env(GOOGLE_APPLICATION_CREDENTIALS=SENTINEL),
+            "emulator settings": attached_env(FIRESTORE_EMULATOR_HOST="127.0.0.1:8080"),
+            "a conflicting Google project": attached_env(GOOGLE_CLOUD_PROJECT=PRODUCTION_PROJECT),
+        }
+        for label, env in cases.items():
+            with self.subTest(label):
+                self.reset_firebase()
+                self.assert_refused(env)
+                self.metadata.assert_not_called()
+
+    def test_production_and_emulator_refuse_the_hosted_identity_settings(self):
+        for name, value in (("ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE", "attached"),
+                            ("ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT", RUNTIME_ACCOUNT)):
+            for env in (PRODUCTION_ENV, VALID_EMULATOR_ENV):
+                with self.subTest(name=name, mode=env["ROUTE2UNIKL_FIREBASE_MODE"]):
+                    self.reset_firebase()
+                    self.assert_refused({**env, name: value})
+                    self.metadata.assert_not_called()
+
+    def test_the_file_based_staging_path_is_unchanged(self):
+        self.key_project.return_value = STAGING_TEST_PROJECT
+        self.service_account.project_id = STAGING_TEST_PROJECT
+        self.assertIs(self.initialize(staging_env(ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE="file")), mock.sentinel.db)
+        self.metadata.assert_not_called()
+        self.staging_identity.assert_called_once()
+
+
+class MetadataReaderTests(unittest.TestCase):
+    """The real metadata reader with a fake opener (no network): header required, failures refused."""
+
+    def setUp(self):
+        self.reader = isolation._real["read_metadata"]
+
+    def opener(self, body=b"value", header="Google", error=None):
+        response = mock.MagicMock()
+        response.__enter__.return_value = response
+        response.headers = {"Metadata-Flavor": header} if header else {}
+        response.read.return_value = body
+        opener = mock.Mock()
+        opener.open.side_effect = error or (lambda request, timeout: response)
+        return opener
+
+    def test_the_real_reader_is_blocked_in_tests(self):
+        with self.assertRaises(isolation.IsolationError):
+            core_firebase._read_metadata("project/project-id")
+
+    def test_reads_with_the_metadata_header_and_no_proxy(self):
+        opener = self.opener(b"route2unikl-unit-test\n")
+        with mock.patch("urllib.request.build_opener", return_value=opener) as build:
+            self.assertEqual(self.reader("project/project-id"), "route2unikl-unit-test")
+        request = opener.open.call_args.args[0]
+        self.assertEqual(request.full_url, "http://metadata.google.internal/computeMetadata/v1/project/project-id")
+        self.assertEqual(request.get_header("Metadata-flavor"), "Google")
+        self.assertEqual(build.call_args.args[0].proxies, {}, "environment proxies are ignored")
+
+    def test_a_missing_header_or_an_unreachable_server_is_refused(self):
+        for opener in (self.opener(header=None), self.opener(error=OSError("no route"))):
+            with self.subTest(opener=opener), mock.patch("urllib.request.build_opener", return_value=opener):
+                with self.assertRaises(core_firebase.FirebaseConfigError):
+                    self.reader("instance/service-accounts/default/email")
+
+
 if __name__ == "__main__":
     unittest.main()

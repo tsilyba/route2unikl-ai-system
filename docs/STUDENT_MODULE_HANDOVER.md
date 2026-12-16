@@ -341,3 +341,8 @@ virtual environment. Never use the real project `route2unikl` or production/stag
   enable draft publication and T101 creation (separately approved).
 - **Restrictions you inherit:** no production or staging access, no deployments, no live AI calls or ChromaDB indexing
   without the owner's approval each time (CLAUDE.md).
+- **Registration and profile completion in cloud environments (M6-3D):** both requests carry a Firebase App Check token
+  (`X-Firebase-AppCheck`, reCAPTCHA Enterprise; `src/appCheckClient.js`, `src/utils/appCheck.js`) outside the emulator,
+  and are NOT sent when no token can be obtained. Pass the `appCheck` object from `appCheckClient.js` to
+  `registerThroughBackend` / `completeProfile`; never add a debug token or initialise App Check elsewhere. The emulator
+  workflow is unchanged (no App Check). Hosted staging plan: RELEASE_READINESS_RUNBOOK.md section 17.

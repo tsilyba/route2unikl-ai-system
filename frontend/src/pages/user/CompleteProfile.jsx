@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, capabilities } from '../../firebase';
+import { appCheck } from '../../appCheckClient';
 import { authFetch } from '../../utils/apiClient';
 import { hasAdminClaim } from '../../utils/adminClaims';
 import { PROFILE_MESSAGES, STUDENT_TYPES, completeProfile, fetchProfileStatus } from '../../utils/profileCompletionApi';
@@ -35,7 +36,7 @@ const CompleteProfile = () => {
     event.preventDefault();
     if (saving) return;
     setSaving(true);
-    const result = await completeProfile(authFetch, { name, role });
+    const result = await completeProfile(authFetch, { name, role }, appCheck);
     setSaving(false);
     setMessage(result.message);
     if (result.ok) navigate('/dashboard', { replace: true });

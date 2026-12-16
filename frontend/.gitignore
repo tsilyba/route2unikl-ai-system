@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
+# M6-3D: Firebase Hosting build output (firebase.json "public"); never committed
+dist-hosting
 *.local
 .env
 

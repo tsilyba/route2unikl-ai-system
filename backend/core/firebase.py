@@ -19,7 +19,13 @@ nothing is ever initialized by default.
   resolves OUTSIDE this Git repository: a service-account key of the staging project, or (M6-3C) an
   impersonated-service-account credential file (gcloud auth application-default login
   --impersonate-service-account) whose target service account belongs to the staging project, with no
-  delegation chain and no foreign quota project. Production accepts only its key. It refuses every emulator setting,
+  delegation chain and no foreign quota project. Production accepts only its key.
+  HOSTED staging (M6-3D): ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE=attached uses the service account ATTACHED to the
+  hosting platform's runtime (Cloud Run), obtained ONLY from the platform metadata server (no key, no file, no
+  google.auth.default() fallback chain); ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT names the exact expected
+  identity, and the metadata server must report exactly that account and the staging project before any app is
+  created. ROUTE2UNIKL_SERVICE_ACCOUNT_PATH must then be unset. A tool identity (…-inspector, …-migrator) is
+  refused as a runtime identity. Production refuses these settings. It refuses every emulator setting,
   GOOGLE_APPLICATION_CREDENTIALS and a conflicting GOOGLE_CLOUD_PROJECT /
   GCLOUD_PROJECT. Staging enables no gated workflow by default: since M5-2 each one is
   enabled only when listed in ROUTE2UNIKL_STAGING_CAPABILITIES (core/environment_policy.py), a
@@ -66,7 +72,12 @@ EMULATOR_PROJECT_ENV = "ROUTE2UNIKL_EMULATOR_PROJECT_ID"
 STAGING_PROJECT_ENV = "ROUTE2UNIKL_STAGING_PROJECT_ID"
 SERVICE_ACCOUNT_PATH_ENV = "ROUTE2UNIKL_SERVICE_ACCOUNT_PATH"
 STAGING_CAPABILITIES_ENV = "ROUTE2UNIKL_STAGING_CAPABILITIES"   # M5-2: core/environment_policy.py
-STAGING_ONLY_ENVS = (STAGING_PROJECT_ENV, SERVICE_ACCOUNT_PATH_ENV, STAGING_CAPABILITIES_ENV)
+# M6-3D: hosted staging runtime identity (the platform's attached service account; no key or credential file).
+STAGING_CREDENTIAL_SOURCE_ENV = "ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE"     # 'file' (default) or 'attached'
+STAGING_RUNTIME_ACCOUNT_ENV = "ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT"  # required with 'attached'
+CREDENTIAL_SOURCE_FILE, CREDENTIAL_SOURCE_ATTACHED = "file", "attached"
+STAGING_ONLY_ENVS = (STAGING_PROJECT_ENV, SERVICE_ACCOUNT_PATH_ENV, STAGING_CAPABILITIES_ENV,
+                     STAGING_CREDENTIAL_SOURCE_ENV, STAGING_RUNTIME_ACCOUNT_ENV)
 AUTH_EMULATOR_ENV = "FIREBASE_AUTH_EMULATOR_HOST"
 FIRESTORE_EMULATOR_ENV = "FIRESTORE_EMULATOR_HOST"
 EMULATOR_HOST_ENVS = (AUTH_EMULATOR_ENV, FIRESTORE_EMULATOR_ENV)
@@ -91,6 +102,12 @@ ADMIN_SDK_SCOPES = (
     "https://www.googleapis.com/auth/identitytoolkit",
     "https://www.googleapis.com/auth/userinfo.email",
 )
+_SERVICE_ACCOUNT_EMAIL = re.compile(
+    r"([a-z][a-z0-9-]{4,28}[a-z0-9])@([a-z][a-z0-9-]{4,28}[a-z0-9])\.iam\.gserviceaccount\.com")
+# Identities of the data tools (read-only inspection, migration): never a backend runtime identity.
+_TOOL_IDENTITY = re.compile(r".*-(inspector|migrator)")
+METADATA_HOST = "metadata.google.internal"
+METADATA_TIMEOUT_SECONDS = 3
 _IMPERSONATION_URL = re.compile(
     r"https://iamcredentials\.googleapis\.com/v1/projects/-/serviceAccounts/"
     r"([a-z][a-z0-9-]{4,28}[a-z0-9])@([a-z][a-z0-9-]{4,28}[a-z0-9])\.iam\.gserviceaccount\.com:generateAccessToken")
@@ -152,6 +169,48 @@ class ImpersonatedServiceAccountCredential(credentials.Base):
         if getattr(loaded, "quota_project_id", None) not in (None, project_id):
             raise FirebaseConfigError("The staging credential names another quota project.")
         self._credential = loaded
+        self.project_id = project_id
+        self.service_account_email = service_account_email
+
+    def get_credential(self):
+        return self._credential
+
+
+def _read_metadata(path: str) -> str:
+    """One value from the hosting platform's metadata server (a seam: blocked in tests by tests/isolation.py).
+
+    Plain HTTP to the link-local metadata host with the required header, NO proxy (environment proxies are ignored),
+    a short timeout and no retry. Raises FirebaseConfigError when unreachable (e.g. not running on Google Cloud).
+    """
+    import urllib.request
+    request = urllib.request.Request(f"http://{METADATA_HOST}/computeMetadata/v1/{path}",
+                                     headers={"Metadata-Flavor": "Google"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=METADATA_TIMEOUT_SECONDS) as response:
+            if response.headers.get("Metadata-Flavor") != "Google":
+                raise FirebaseConfigError("The runtime metadata server answered without its identifying header.")
+            return response.read(4096).decode("utf-8").strip()
+    except FirebaseConfigError:
+        raise
+    except Exception:
+        raise FirebaseConfigError(
+            "The runtime metadata server is unreachable: attached credentials work only on the hosting platform.") \
+            from None
+
+
+class AttachedServiceAccountCredential(credentials.Base):
+    """Firebase Admin SDK credential for the service account ATTACHED to the hosting runtime (M6-3D; no key).
+
+    Tokens come only from the platform metadata server (google.auth.compute_engine) for the instance's 'default'
+    account, which _create_app has just verified to be exactly the expected account (the attached account cannot change
+    within a running instance); Application Default Credentials' other sources (key files, gcloud logins) are never
+    consulted. 'default' is the alias every Google Cloud runtime's metadata server serves.
+    """
+
+    def __init__(self, service_account_email: str, project_id: str):
+        from google.auth import compute_engine
+        self._credential = compute_engine.Credentials(service_account_email="default")
         self.project_id = project_id
         self.service_account_email = service_account_email
 
@@ -259,8 +318,45 @@ def staging_project_id() -> str:
     if project_id.startswith("demo-"):
         raise FirebaseConfigError(f"{STAGING_PROJECT_ENV} must not be a demo- (emulator) project.")
     _refuse_conflicting_google_project(project_id, STAGING_PROJECT_ENV)
-    staging_service_account_path()  # the path must be valid too; the key itself is checked before use
+    if staging_credential_source() == CREDENTIAL_SOURCE_ATTACHED:
+        staging_runtime_service_account(project_id)
+    else:
+        staging_service_account_path()  # the path must be valid too; the key itself is checked before use
     return project_id
+
+
+def staging_credential_source() -> str:
+    """'file' (default: a key or impersonated file at ROUTE2UNIKL_SERVICE_ACCOUNT_PATH) or 'attached' (M6-3D)."""
+    value = os.environ.get(STAGING_CREDENTIAL_SOURCE_ENV)
+    if value is None:
+        if STAGING_RUNTIME_ACCOUNT_ENV in os.environ:
+            raise FirebaseConfigError(
+                f"{STAGING_RUNTIME_ACCOUNT_ENV} is used only with {STAGING_CREDENTIAL_SOURCE_ENV}={CREDENTIAL_SOURCE_ATTACHED}.")
+        return CREDENTIAL_SOURCE_FILE
+    if value not in (CREDENTIAL_SOURCE_FILE, CREDENTIAL_SOURCE_ATTACHED):
+        raise FirebaseConfigError(
+            f"{STAGING_CREDENTIAL_SOURCE_ENV} must be '{CREDENTIAL_SOURCE_FILE}' or '{CREDENTIAL_SOURCE_ATTACHED}'.")
+    if value == CREDENTIAL_SOURCE_FILE and STAGING_RUNTIME_ACCOUNT_ENV in os.environ:
+        raise FirebaseConfigError(
+            f"{STAGING_RUNTIME_ACCOUNT_ENV} is used only with {STAGING_CREDENTIAL_SOURCE_ENV}={CREDENTIAL_SOURCE_ATTACHED}.")
+    return value
+
+
+def staging_runtime_service_account(project_id: str) -> str:
+    """The expected attached runtime identity: a service account of the staging project, never a tool identity."""
+    if SERVICE_ACCOUNT_PATH_ENV in os.environ:
+        raise FirebaseConfigError(
+            f"{SERVICE_ACCOUNT_PATH_ENV} must not be set with {STAGING_CREDENTIAL_SOURCE_ENV}={CREDENTIAL_SOURCE_ATTACHED}.")
+    email = os.environ.get(STAGING_RUNTIME_ACCOUNT_ENV)
+    match = _SERVICE_ACCOUNT_EMAIL.fullmatch(email) if isinstance(email, str) else None
+    if match is None:
+        raise FirebaseConfigError(f"{STAGING_RUNTIME_ACCOUNT_ENV} must be a service-account email address.")
+    if match.group(2) != project_id:
+        raise FirebaseConfigError(f"{STAGING_RUNTIME_ACCOUNT_ENV} must belong to {STAGING_PROJECT_ENV}.")
+    if _TOOL_IDENTITY.fullmatch(match.group(1)):
+        raise FirebaseConfigError(
+            f"{STAGING_RUNTIME_ACCOUNT_ENV} names a data-tool identity (inspector or migrator), not a runtime identity.")
+    return email
 
 
 def staging_service_account_path() -> Path:
@@ -405,6 +501,17 @@ def _create_app(required: FirebaseConfig):
     if required.mode == EMULATOR_MODE:
         app = firebase_admin.initialize_app(EmulatorCredential(),
                                             {"projectId": required.project_id, "httpTimeout": 10})
+    elif required.mode == STAGING_MODE and staging_credential_source() == CREDENTIAL_SOURCE_ATTACHED:
+        # M6-3D: the hosting platform's attached identity, verified with the metadata server BEFORE any credential
+        # object or app is created: exactly the expected account, in exactly the staging project.
+        expected = staging_runtime_service_account(required.project_id)
+        if _read_metadata("project/project-id") != required.project_id:
+            raise FirebaseConfigError("The hosting runtime belongs to a different project than staging mode requires.")
+        if _read_metadata("instance/service-accounts/default/email") != expected:
+            raise FirebaseConfigError(
+                f"The hosting runtime's service account is not {STAGING_RUNTIME_ACCOUNT_ENV}.")
+        cred = AttachedServiceAccountCredential(expected, required.project_id)
+        app = firebase_admin.initialize_app(cred, {"projectId": required.project_id})
     elif required.mode == STAGING_MODE:
         key_path = _service_account_path(required.mode)
         # Project identity is verified BEFORE any credential object or app is created (M3D-0A; M6-3C).

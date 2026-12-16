@@ -15,7 +15,8 @@
 //
 //   emulator    the selector, the legacy emulator flag, the optional loopback API address (no Firebase value at all:
 //               the emulator configuration is fixed in firebaseEmulator.js)
-//   staging     the selector, the API address, VITE_ROUTE2UNIKL_STAGING_PROJECT_ID and VITE_STAGING_FIREBASE_* only
+//   staging     the selector, the API address, VITE_ROUTE2UNIKL_STAGING_PROJECT_ID, VITE_STAGING_FIREBASE_* and the
+//               optional public App Check site key VITE_STAGING_APP_CHECK_SITE_KEY (M6-3D) only
 //   production  the selector, the API address and VITE_FIREBASE_* only
 //
 // A staging bundle therefore cannot contain a production value and a production bundle cannot contain a staging or
@@ -34,6 +35,7 @@ import {
   PRODUCTION_ENVIRONMENT,
   STAGING_CONFIG_VARIABLES,
   STAGING_ENVIRONMENT,
+  STAGING_OPTIONAL_VARIABLES,
   STAGING_PROJECT_VARIABLE,
   resolveFirebaseEnvironment,
 } from './firebaseEnvironment.js';
@@ -53,6 +55,7 @@ export const EXPOSED_VARIABLES = Object.freeze({
   [EMULATOR_ENVIRONMENT]: Object.freeze([ENVIRONMENT_VARIABLE, LEGACY_EMULATOR_FLAG, API_BASE_URL_VARIABLE]),
   [STAGING_ENVIRONMENT]: Object.freeze([
     ENVIRONMENT_VARIABLE, API_BASE_URL_VARIABLE, STAGING_PROJECT_VARIABLE, ...Object.values(STAGING_CONFIG_VARIABLES),
+    ...STAGING_OPTIONAL_VARIABLES,
   ]),
   [PRODUCTION_ENVIRONMENT]: Object.freeze([
     ENVIRONMENT_VARIABLE, API_BASE_URL_VARIABLE, ...Object.values(PRODUCTION_CONFIG_VARIABLES),

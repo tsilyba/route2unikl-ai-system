@@ -9,6 +9,10 @@
 // (environmentCapabilities.js): 'backend' (emulator), 'browser' (production, unchanged) or nothing at all.
 
 import { REGISTRATION_PLANS, REGISTRATION_UNAVAILABLE_MESSAGE } from './environmentCapabilities.js';
+import { APP_CHECK_HEADER, appCheckHeaders, protectedRequestHeaders } from './appCheck.js';
+
+// M6-2/M6-3D: the backend's bot protection (Firebase App Check) reads this header (utils/appCheck.js).
+export { APP_CHECK_HEADER, appCheckHeaders };
 
 export const REGISTRATION_PATH = '/api/account/register';
 
@@ -53,20 +57,7 @@ export const REGISTRATION_MESSAGES = {
   failed: 'Registration failed. Please try again.',
   rateLimited: 'Too many registration attempts. Please wait a while and try again.',
   verification: 'We could not verify this registration request. Please reload the page and try again.',
-};
-
-// M6-2: the backend's bot protection (Firebase App Check, an owner decision; not enabled by default) reads this header.
-export const APP_CHECK_HEADER = 'X-Firebase-AppCheck';
-
-/** Headers carrying an App Check token from `getToken` (async; resolves to a string), or {} (never throws). */
-export const appCheckHeaders = async (getToken) => {
-  if (typeof getToken !== 'function') return {};
-  try {
-    const token = await getToken();
-    return typeof token === 'string' && token ? { [APP_CHECK_HEADER]: token } : {};
-  } catch {
-    return {};
-  }
+  protectionUnavailable: 'Registration is temporarily unavailable because the security check could not be completed. Please reload the page and try again.',
 };
 
 const FIELD_LABELS = {
@@ -100,18 +91,26 @@ export const registrationResult = (status, body) => {
   return { ok: false, message: REGISTRATION_MESSAGES.failed };
 };
 
-/** POST the registration to the backend; resolves to { ok, message } and never rejects. */
+/**
+ * POST the registration to the backend; resolves to { ok, message } and never rejects.
+ * `appCheck` ({ required, getToken }, firebase.js): where a token is required (staging, production) and none can be
+ * obtained, NOTHING is sent (fail closed); the emulator needs none (M6-3D).
+ */
 export const registerThroughBackend = async (baseUrl, { name, email, password, role }, fetchImpl = fetch,
-  getAppCheckToken = null) => {
+  appCheck = null) => {
   const passwordProblem = passwordValidationMessage(password);
   if (passwordProblem) {
     return { ok: false, message: passwordProblem };
+  }
+  const protectionHeaders = await protectedRequestHeaders(appCheck);
+  if (protectionHeaders === null) {
+    return { ok: false, message: REGISTRATION_MESSAGES.protectionUnavailable };
   }
   let response;
   try {
     response = await fetchImpl(`${baseUrl}${REGISTRATION_PATH}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(await appCheckHeaders(getAppCheckToken)) },
+      headers: { 'Content-Type': 'application/json', ...protectionHeaders },
       body: JSON.stringify({ name, email, password, role }),
     });
   } catch {

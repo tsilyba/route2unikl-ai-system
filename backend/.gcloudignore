@@ -1,0 +1,22 @@
+# backend/.gcloudignore — ALLOWLIST for the Cloud Build source upload (M6-3D). gcloud builds submit / gcloud run deploy
+# --source upload this folder to a Cloud Storage bucket BEFORE .dockerignore applies, so this file — not .dockerignore —
+# decides what leaves the machine. Everything is excluded except what the Dockerfile needs. Never uploaded:
+# serviceAccountKey.json, .env, .venv/, chroma_db/, .cache/, scripts/, tests/, integration_tests/, __pycache__/.
+*
+!Dockerfile
+!.dockerignore
+!requirements.txt
+!main.py
+!core/
+!core/**
+!routes/
+!routes/**
+!services/
+!services/**
+!data/
+!data/**
+**/__pycache__/
+**/*.pyc
+**/.env
+**/serviceAccountKey*.json
+**/application_default_credentials.json

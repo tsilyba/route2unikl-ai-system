@@ -52,3 +52,17 @@ test('the page, route and dashboard prompt: students only, never administrators'
   assert.match(dashboard, /hasAdminClaim\(user\)/);
   assert.match(dashboard, /to="\/complete-profile"/);
 });
+
+test('App Check (M6-3D): the token is sent where required; without one nothing is sent', async () => {
+  const sent = [];
+  const request = async (path, init) => { sent.push(init.headers); return response(201, {}); };
+  const input = { name: 'Aina', role: 'form_4_5' };
+  assert.equal((await completeProfile(request, input)).ok, true);
+  assert.equal((await completeProfile(request, input, { required: true, getToken: async () => 'tok' })).ok, true);
+  assert.deepEqual(sent, [{}, { 'X-Firebase-AppCheck': 'tok' }]);
+  for (const getToken of [null, async () => { throw new Error('down'); }]) {
+    assert.deepEqual(await completeProfile(request, input, { required: true, getToken }),
+      { ok: false, message: PROFILE_MESSAGES.protectionUnavailable });
+  }
+  assert.equal(sent.length, 2, 'no request without a required token');
+});

@@ -1,0 +1,16 @@
+# backend/.dockerignore — ALLOWLIST (M6-3D): everything is excluded except what the Dockerfile copies.
+# Keeps credential files (serviceAccountKey.json, *.json keys, ADC), .env, chroma_db/, .cache/ (ONNX models),
+# emulator exports, scripts, tests, evidence and __pycache__ out of the build context entirely.
+*
+!requirements.txt
+!main.py
+!core/
+!routes/
+!services/
+!data/
+**/__pycache__
+**/*.pyc
+**/.env
+**/*.env
+**/serviceAccountKey*.json
+**/application_default_credentials.json

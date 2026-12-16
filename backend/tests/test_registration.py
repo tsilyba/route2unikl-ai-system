@@ -868,5 +868,77 @@ class ProfileCompletionTests(RegistrationTestBase):
         self.assertEqual(codes, [422] * 5 + [429])
 
 
+
+class RealAppCheckVerificationTests(unittest.TestCase):
+    """M6-3D: verify_bot_token with the REAL firebase_admin.app_check.verify_token on locally signed tokens (synthetic
+    RSA key; the JWKS lookup is patched, so nothing reaches Google). Missing, invalid, expired, foreign-project and
+    otherwise malformed tokens are refused; a valid one is accepted; a verifier failure never bypasses protection."""
+
+    PROJECT, NUMBER = "route2unikl-unit-test", "100000000001"
+
+    @classmethod
+    def setUpClass(cls):
+        import firebase_admin
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        from core.firebase import EmulatorCredential
+        cls.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.other_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        cls.app = firebase_admin.initialize_app(EmulatorCredential(), {"projectId": cls.PROJECT},
+                                                name="m63d-app-check-unit")
+
+    @classmethod
+    def tearDownClass(cls):
+        import firebase_admin
+        firebase_admin.delete_app(cls.app)
+
+    def token(self, key=None, alg="RS256", typ="JWT", **claims):
+        import time
+        import jwt
+        now = int(time.time())
+        payload = {"iss": f"https://firebaseappcheck.googleapis.com/{self.NUMBER}",
+                   "aud": [f"projects/{self.NUMBER}", f"projects/{self.PROJECT}"],
+                   "sub": f"1:{self.NUMBER}:web:0123456789abcdef", "iat": now, "exp": now + 3600}
+        payload.update(claims)
+        signing = key or self.key
+        if alg == "HS256":
+            return jwt.encode(payload, "a-shared-secret-that-is-long-enough-32b", algorithm=alg,
+                              headers={"kid": "k1", "typ": typ})
+        return jwt.encode(payload, signing, algorithm=alg, headers={"kid": "k1", "typ": typ})
+
+    def verify(self, token, verifier=None):
+        from firebase_admin import app_check
+        public = self.key.public_key()
+        with mock.patch("jwt.PyJWKClient.get_signing_key_from_jwt", return_value=SimpleNamespace(key=public)):
+            return protection.verify_bot_token(
+                protection.Configuration("app_check", 5, 30, ()), token,
+                verifier or (lambda t: app_check.verify_token(t, app=self.app)))
+
+    def test_a_valid_token_for_this_project_is_accepted(self):
+        self.assertTrue(self.verify(self.token()))
+
+    def test_missing_invalid_expired_and_foreign_tokens_are_refused(self):
+        import time
+        now = int(time.time())
+        cases = {
+            "missing": None, "empty": "", "not a JWT": "not-a-token", "too long": "x" * 5000,
+            "signed by another key": self.token(key=self.other_key),
+            "expired": self.token(iat=now - 7200, exp=now - 3600),
+            "another project (audience)": self.token(aud=["projects/999", "projects/route2unikl"]),
+            "the production project": self.token(aud=["projects/200000000002", "projects/route2unikl"]),
+            "another issuer": self.token(iss="https://securetoken.google.com/route2unikl-unit-test"),
+            "HS256 (shared secret)": self.token(alg="HS256"),
+            "wrong type header": self.token(typ="at+jwt"),
+        }
+        for label, token in cases.items():
+            with self.subTest(label):
+                self.assertFalse(self.verify(token))
+
+    def test_a_verifier_failure_never_bypasses_protection(self):
+        for error in (ValueError("bad"), RuntimeError("JWKS unreachable"), Exception("anything")):
+            with self.subTest(error=type(error).__name__):
+                self.assertFalse(self.verify(self.token(), verifier=mock.Mock(side_effect=error)))
+        self.assertFalse(protection.verify_bot_token(protection.Configuration(None, 5, 30, ("x",)), self.token()))
+
+
 if __name__ == "__main__":
     unittest.main()

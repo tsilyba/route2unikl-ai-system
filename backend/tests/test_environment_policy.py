@@ -206,5 +206,44 @@ class MountedRoutesTests(unittest.TestCase):
         self.assertEqual(self.mounted(staging("registration")), {"/api/account/register"})
 
 
+
+class HostingReadinessTests(unittest.TestCase):
+    """M6-3D: health probes and the App Check header in the CORS allowlist (main.py)."""
+
+    def client(self):
+        from fastapi.testclient import TestClient
+        sys.modules.pop("main", None)
+        self.addCleanup(sys.modules.pop, "main", None)
+        with environment(VALID_EMULATOR_ENV), mock.patch("core.firebase.initialize_firebase", return_value=None),                 contextlib.redirect_stdout(io.StringIO()):
+            return TestClient(importlib.import_module("main").app)
+
+    def test_liveness_and_readiness_reveal_nothing_and_call_no_service(self):
+        client = self.client()
+        self.assertEqual((client.get("/api/health").status_code, client.get("/api/health").json()), (200, {"status": "ok"}))
+        with mock.patch("core.firebase.check_runtime_configuration",
+                        side_effect=core_firebase.FirebaseConfigError("ROUTE2UNIKL_FIREBASE_MODE must be set")):
+            response = client.get("/api/health/ready")
+        self.assertEqual((response.status_code, response.json()), (503, {"status": "not_ready"}))
+        with mock.patch("core.firebase.check_runtime_configuration", return_value=None):
+            response = client.get("/api/health/ready")
+        self.assertEqual((response.status_code, response.json()), (200, {"status": "ready"}))
+        paths = client.app.openapi()["paths"]
+        self.assertNotIn("/api/health", paths)
+
+    def test_the_app_check_header_passes_the_cors_preflight_and_others_do_not(self):
+        client = self.client()
+        preflight = {"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"}
+        ok = client.options("/api/account/register",
+                            headers={**preflight, "Access-Control-Request-Headers": "content-type,x-firebase-appcheck"})
+        self.assertEqual(ok.status_code, 200)
+        self.assertIn("x-firebase-appcheck", ok.headers["access-control-allow-headers"].lower())
+        refused = client.options("/api/account/register",
+                                 headers={**preflight, "Access-Control-Request-Headers": "x-forwarded-for"})
+        self.assertEqual(refused.status_code, 400)
+        other_origin = client.options("/api/account/register", headers={
+            **preflight, "Origin": "https://evil.example", "Access-Control-Request-Headers": "x-firebase-appcheck"})
+        self.assertEqual(other_origin.status_code, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

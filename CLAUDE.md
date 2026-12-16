@@ -87,7 +87,7 @@ initialise Firebase, nothing connects, and every authenticated endpoint returns 
 | Mode | Use | Requirements |
 |---|---|---|
 | `emulator` | **Day-to-day development and testing** (local Firebase emulators) | `ROUTE2UNIKL_EMULATOR_PROJECT_ID=demo-route2unikl`; `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`; `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`; `GOOGLE_APPLICATION_CREDENTIALS` unset; `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` unset or `demo-route2unikl`. Bind to `127.0.0.1`, never `0.0.0.0` |
-| `staging` | The separate real Firebase project `route2unikl-staging` (M6-3B; fictional accounts only). **No staging backend started yet** (M6-3D) | `ROUTE2UNIKL_STAGING_PROJECT_ID` (a valid project ID, never `route2unikl`, never `demo-…`) and `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` (absolute, outside this repository: a staging service-account key or, since M6-3C, an impersonated-service-account ADC file whose target belongs to the staging project; production accepts only its key); no emulator settings; no `GOOGLE_APPLICATION_CREDENTIALS`; `ROUTE2UNIKL_CORS_ORIGINS` required. Enables only the workflows listed in `ROUTE2UNIKL_STAGING_CAPABILITIES` (none by default) |
+| `staging` | The separate real Firebase project `route2unikl-staging` (M6-3B; fictional accounts only). **No staging backend deployed yet** (M6-3D prepared Cloud Run: `backend/Dockerfile`) | `ROUTE2UNIKL_STAGING_PROJECT_ID` (a valid project ID, never `route2unikl`, never `demo-…`) and EITHER `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` (local; absolute, outside this repository: a staging service-account key or, since M6-3C, an impersonated-service-account ADC file whose target belongs to the staging project) OR, hosted (M6-3D), `ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE=attached` + `ROUTE2UNIKL_STAGING_RUNTIME_SERVICE_ACCOUNT` (the Cloud Run service's attached account, verified through the metadata server; never the inspector or migrator). Production accepts only its key and refuses both hosted settings; no emulator settings; no `GOOGLE_APPLICATION_CREDENTIALS`; `ROUTE2UNIKL_CORS_ORIGINS` required. Enables only the workflows listed in `ROUTE2UNIKL_STAGING_CAPABILITIES` (none by default) |
 | `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | `backend/serviceAccountKey.json`, whose `project_id` must be `route2unikl` (checked before initialisation); no emulator or staging settings; `ROUTE2UNIKL_CORS_ORIGINS` required. Enables no gated workflow (M5-2 policy) |
 
 Day-to-day backend start (emulator mode):
@@ -114,7 +114,7 @@ SDK failure after validation shows the same page with a generic message.
 | Mode | Use | Requirements |
 |---|---|---|
 | `emulator` | **Day-to-day development** (local emulators, `demo-route2unikl`) | Vite dev server only, never a build. `VITE_USE_FIREBASE_EMULATORS` unset or exactly `true`; no staging variables. The production values in `frontend/.env` are ignored and never delivered to the browser |
-| `staging` | The separate real Firebase project `route2unikl-staging`. **No staging build deployed yet** (M6-3D) | `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` (never `route2unikl`, never `demo-…`) and all six `VITE_STAGING_FIREBASE_*` values of that project, never filled from `VITE_FIREBASE_*`; `VITE_USE_FIREBASE_EMULATORS` unset; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required. The UI offers the backend-managed account workflows; the backend's staging policy decides |
+| `staging` | The separate real Firebase project `route2unikl-staging`. **No staging build deployed yet** (M6-3D prepared Firebase Hosting: build into `frontend/dist-hosting`, never `frontend/dist`) | `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` (never `route2unikl`, never `demo-…`) and all six `VITE_STAGING_FIREBASE_*` values of that project, never filled from `VITE_FIREBASE_*`; optional public App Check site key `VITE_STAGING_APP_CHECK_SITE_KEY` (M6-3D; without it registration and profile completion fail closed); `VITE_USE_FIREBASE_EMULATORS` unset; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required. The UI offers the backend-managed account workflows; the backend's staging policy decides |
 | `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | The six `VITE_FIREBASE_*` values from `frontend/.env`, with the project exactly `route2unikl`; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required; `VITE_USE_FIREBASE_EMULATORS` and every staging variable unset |
 
 Day-to-day frontend start (emulator mode):
@@ -159,7 +159,13 @@ commands in `docs/config-examples/`; starting a staging backend or build needs t
   `backend/.env`.
 - The Firebase web configuration (`VITE_FIREBASE_*`, and the future `VITE_STAGING_FIREBASE_*`) is intentionally public. It identifies the Firebase
   project and is not a provider secret; access is controlled by Firebase Auth, `firestore.rules` and
-  API-key restrictions.
+  API-key restrictions. The App Check reCAPTCHA Enterprise SITE key (`VITE_STAGING_APP_CHECK_SITE_KEY`) is public too;
+  App Check DEBUG tokens are never used in code, builds or Git (M6-3D).
+- Hosted backend images (`backend/Dockerfile`) contain no credential: `backend/.gcloudignore` (what Cloud Build UPLOADS;
+  `.dockerignore` does not govern the upload) and `.dockerignore` are allowlists, the runtime uses
+  the attached service account, and no local ADC file, key or `.env` is ever copied into an image. Firebase Hosting
+  deploys pass the predeploy guard (`frontend/scripts/verify-hosting-deploy.mjs`): a build deploys only to the project it
+  was built for, and production Hosting deploys are locked in code.
 - Any `firestore.rules` change follows the change procedure in [docs/FIRESTORE_BASELINE.md](docs/FIRESTORE_BASELINE.md).
 
 ## Actions that require explicit owner approval every time

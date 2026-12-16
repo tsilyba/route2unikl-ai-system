@@ -25,6 +25,10 @@ import {
 export const ENVIRONMENT_VARIABLE = 'VITE_ROUTE2UNIKL_ENV';
 export const LEGACY_EMULATOR_FLAG = 'VITE_USE_FIREBASE_EMULATORS';
 export const STAGING_PROJECT_VARIABLE = 'VITE_ROUTE2UNIKL_STAGING_PROJECT_ID';
+// M6-3D: the PUBLIC reCAPTCHA Enterprise site key used by Firebase App Check in staging (optional at build time; without
+// it backend registration and profile completion fail closed in the browser). Never a secret; never a debug token.
+export const STAGING_APP_CHECK_SITE_KEY_VARIABLE = 'VITE_STAGING_APP_CHECK_SITE_KEY';
+export const APP_CHECK_SITE_KEY_PATTERN = /^[A-Za-z0-9_-]{20,100}$/;
 
 export const EMULATOR_ENVIRONMENT = 'emulator';
 export const STAGING_ENVIRONMENT = 'staging';
@@ -54,6 +58,9 @@ export const STAGING_ONLY_VARIABLES = Object.freeze([
   ...Object.values(STAGING_CONFIG_VARIABLES),
 ]);
 
+// Optional staging variables (M6-3D); emulator and production modes refuse them like the required ones.
+export const STAGING_OPTIONAL_VARIABLES = Object.freeze([STAGING_APP_CHECK_SITE_KEY_VARIABLE]);
+
 // Every variable firebase.js must pass, by name (a build inlines only the names it reads).
 export const ENVIRONMENT_VARIABLE_NAMES = Object.freeze([
   'DEV',
@@ -61,6 +68,7 @@ export const ENVIRONMENT_VARIABLE_NAMES = Object.freeze([
   LEGACY_EMULATOR_FLAG,
   ...Object.values(PRODUCTION_CONFIG_VARIABLES),
   ...STAGING_ONLY_VARIABLES,
+  ...STAGING_OPTIONAL_VARIABLES,
 ]);
 
 // Firebase / Google Cloud project ID shape (same rule as the backend's core/firebase.py).
@@ -144,7 +152,7 @@ const resolveEmulator = (env) => {
   if (flag !== undefined && flag !== 'true') {
     fail(`${LEGACY_EMULATOR_FLAG} contradicts ${ENVIRONMENT_VARIABLE}=emulator: unset it or set it to exactly 'true'.`);
   }
-  refuseVariables(env, STAGING_ONLY_VARIABLES, EMULATOR_ENVIRONMENT);
+  refuseVariables(env, [...STAGING_ONLY_VARIABLES, ...STAGING_OPTIONAL_VARIABLES], EMULATOR_ENVIRONMENT);
 
   // Fixed demo configuration: no production or staging value is ever read in emulator mode.
   const config = emulatorFirebaseConfig();
@@ -196,12 +204,23 @@ const resolveStaging = (env) => {
     }
   }
 
+  // Optional App Check site key (public): well-formed when present, and never a production value.
+  const siteKey = env[STAGING_APP_CHECK_SITE_KEY_VARIABLE];
+  if (siteKey !== undefined) {
+    if (typeof siteKey !== 'string' || !APP_CHECK_SITE_KEY_PATTERN.test(siteKey)) {
+      fail(`${STAGING_APP_CHECK_SITE_KEY_VARIABLE} must be a reCAPTCHA Enterprise site key (20 to 100 letters, digits, '-' or '_').`);
+    }
+    if (productionValues.has(siteKey)) {
+      fail(`${STAGING_APP_CHECK_SITE_KEY_VARIABLE} repeats a production configuration value.`);
+    }
+  }
+
   return { environment: STAGING_ENVIRONMENT, useEmulators: false, projectId: id, config, emulators: null };
 };
 
 const resolveProduction = (env) => {
   refuseLegacyFlag(env, PRODUCTION_ENVIRONMENT);
-  refuseVariables(env, STAGING_ONLY_VARIABLES, PRODUCTION_ENVIRONMENT);
+  refuseVariables(env, [...STAGING_ONLY_VARIABLES, ...STAGING_OPTIONAL_VARIABLES], PRODUCTION_ENVIRONMENT);
 
   const config = {};
   for (const [field, name] of Object.entries(PRODUCTION_CONFIG_VARIABLES)) {

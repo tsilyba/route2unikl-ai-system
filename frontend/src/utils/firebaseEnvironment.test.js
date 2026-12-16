@@ -825,3 +825,18 @@ describe('firebase.js and main.jsx wiring (static source checks)', () => {
     assert.equal(mainSource.match(/<App\b/g).length, 1);
   });
 });
+
+describe('App Check site key (M6-3D): optional, staging-only, well-formed, public', () => {
+  const KEY = 'synthetic-site-key-0123456789abcdefghij';
+  test('accepted in staging when well-formed, optional, and refused everywhere else', async () => {
+    const { STAGING_APP_CHECK_SITE_KEY_VARIABLE: NAME } = await import('./firebaseEnvironment.js');
+    assert.equal(resolveFirebaseEnvironment(stagingEnv({ [NAME]: KEY })).environment, 'staging');
+    assert.equal(resolveFirebaseEnvironment(stagingEnv()).environment, 'staging');
+    for (const bad of ['', 'short', 'has spaces in the key value here', `${KEY}!`, 'x'.repeat(101)]) {
+      assertRefused(stagingEnv({ [NAME]: bad }), new RegExp(`${NAME} must be a reCAPTCHA Enterprise site key`));
+    }
+    assertRefused(stagingEnv({ [NAME]: PRODUCTION_VALUES.VITE_FIREBASE_API_KEY }), /repeats a production configuration value/);
+    assertRefused(productionEnv({ [NAME]: KEY }), /must not be set in production mode/);
+    assertRefused(emulatorEnv({ [NAME]: KEY }), /must not be set in emulator mode/);
+  });
+});

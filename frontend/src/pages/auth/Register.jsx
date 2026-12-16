@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { createUserWithEmailAndPassword } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { auth, db, capabilities } from '../../firebase';
+import { appCheck } from '../../appCheckClient';
 import { API_BASE_URL } from '../../utils/apiClient';
 import { passwordValidationMessage, registerThroughBackend, registerWithPlan } from '../../utils/registrationApi';
 import {
@@ -22,7 +23,7 @@ const REGISTRATION_UNAVAILABLE = REGISTRATION_PLAN === REGISTRATION_PLANS.unavai
 // The only places a registration can reach Firebase or the backend; registerWithPlan calls them only for
 // the matching plan.
 const REGISTRATION_DEPENDENCIES = Object.freeze({
-  registerThroughBackend: (form) => registerThroughBackend(API_BASE_URL, form),
+  registerThroughBackend: (form) => registerThroughBackend(API_BASE_URL, form, undefined, appCheck),
   createBrowserAccount: async (email, password) => (await createUserWithEmailAndPassword(auth, email, password)).user,
   writeBrowserProfile: (uid, profile) => setDoc(doc(db, 'users', uid), profile),
 });

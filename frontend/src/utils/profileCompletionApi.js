@@ -7,6 +7,8 @@
 // workflow is offered (the `backendRegistration` capability); elsewhere the student is told to contact the
 // administrator. `request` is authFetch (apiClient.js) in the app and a mock in tests.
 
+import { protectedRequestHeaders } from './appCheck.js';
+
 export const PROFILE_STATUS_PATH = '/api/account/profile-status';
 export const COMPLETE_PROFILE_PATH = '/api/account/complete-profile';
 export const STUDENT_TYPES = Object.freeze([
@@ -22,6 +24,7 @@ export const PROFILE_MESSAGES = Object.freeze({
   unavailable: 'Your profile could not be saved right now. Please try again in a moment.',
   notAvailable: 'Profile completion is not available here. Please contact the Route2UniKL administrator.',
   network: "We couldn't reach the Route2UniKL server. Please check your connection and try again.",
+  protectionUnavailable: 'Your profile could not be saved because the security check could not be completed. Please reload the page and try again.',
 });
 
 /** 'missing' | 'present' | 'not_required', or null when the status cannot be read (never guessed). */
@@ -53,12 +56,18 @@ export const validateProfileInput = ({ name, role } = {}) => {
   return { name: clean, role };
 };
 
-export const completeProfile = async (request, input) => {
+// `appCheck` ({ required, getToken }, firebase.js): the backend protects profile completion like registration (M6-3D);
+// where a token is required and none can be obtained, nothing is sent.
+export const completeProfile = async (request, input, appCheck = null) => {
   const valid = validateProfileInput(input);
   if (!valid) return { ok: false, message: PROFILE_MESSAGES.invalid };
+  const protectionHeaders = await protectedRequestHeaders(appCheck);
+  if (protectionHeaders === null) return { ok: false, message: PROFILE_MESSAGES.protectionUnavailable };
   let response;
   try {
-    response = await request(COMPLETE_PROFILE_PATH, { method: 'POST', body: JSON.stringify(valid) });
+    response = await request(COMPLETE_PROFILE_PATH, {
+      method: 'POST', body: JSON.stringify(valid), headers: protectionHeaders,
+    });
   } catch {
     return { ok: false, message: PROFILE_MESSAGES.network };
   }

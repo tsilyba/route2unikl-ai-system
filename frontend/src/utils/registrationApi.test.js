@@ -439,16 +439,31 @@ test('rate limiting and failed bot verification have their own messages (codes o
   assert.equal(result(503, { code: 'REGISTRATION_PROTECTION_NOT_CONFIGURED' }).message, M.unavailable);
 });
 
-test('an App Check token is attached only when a provider is configured, and never breaks registration', async () => {
-  const { registerThroughBackend: register, APP_CHECK_HEADER, appCheckHeaders } = await import('./registrationApi.js');
+test('App Check (M6-3D): no token in the emulator; the token is attached where required; no token, no request', async () => {
+  const { registerThroughBackend: register, APP_CHECK_HEADER, appCheckHeaders, REGISTRATION_MESSAGES: M } =
+    await import('./registrationApi.js');
   const seen = [];
   const fetchImpl = async (url, init) => { seen.push(init.headers); return { status: 201, json: async () => ({}) }; };
   const details = { name: 'N', email: 'e@example.test', password: 'Valid-pass-1', role: 'spm_leaver' };
-  await register('http://localhost:8000', details, fetchImpl);
-  await register('http://localhost:8000', details, fetchImpl, async () => 'app-check-token');
-  await register('http://localhost:8000', details, fetchImpl, async () => { throw new Error('provider down'); });
+  // Emulator (no App Check) and the legacy no-argument call: sent without a token.
+  assert.equal((await register('http://localhost:8000', details, fetchImpl)).ok, true);
+  assert.equal((await register('http://localhost:8000', details, fetchImpl, { required: false, getToken: null })).ok, true);
+  // Staging: the token is attached.
+  assert.equal((await register('http://localhost:8000', details, fetchImpl,
+    { required: true, getToken: async () => 'app-check-token' })).ok, true);
+  assert.equal(seen.length, 3);
   assert.equal(seen[0][APP_CHECK_HEADER], undefined);
-  assert.equal(seen[1][APP_CHECK_HEADER], 'app-check-token');
-  assert.equal(seen[2][APP_CHECK_HEADER], undefined, 'no token: the backend decides (it refuses where required)');
+  assert.equal(seen[1][APP_CHECK_HEADER], undefined);
+  assert.equal(seen[2][APP_CHECK_HEADER], 'app-check-token');
+  // Required but unobtainable (provider down, not configured, empty token): fail closed, nothing is sent.
+  for (const getToken of [async () => { throw new Error('provider down'); }, null, async () => '']) {
+    const result = await register('http://localhost:8000', details, fetchImpl, { required: true, getToken });
+    assert.deepEqual(result, { ok: false, message: M.protectionUnavailable });
+  }
+  assert.equal(seen.length, 3, 'no request without a required token');
+  // An invalid password is refused before any token is requested.
+  let asked = false;
+  await register('', { ...details, password: '1' }, fetchImpl, { required: true, getToken: async () => { asked = true; return 't'; } });
+  assert.equal(asked, false);
   assert.deepEqual(await appCheckHeaders(null), {});
 });

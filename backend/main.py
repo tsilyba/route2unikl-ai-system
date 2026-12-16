@@ -1,6 +1,7 @@
 # backend/main.py
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
+from core import firebase as core_firebase
 from core.environment_policy import cors_origins, startup_report
 from core.firebase import initialize_firebase
 from routes.assessment import router as assessment_router
@@ -36,7 +37,9 @@ app.add_middleware(
     allow_origins=list(cors_origins()),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    # X-Firebase-AppCheck (M6-3D): the registration / profile-completion bot-protection token. Without it in the
+    # allowlist a cross-origin browser (Firebase Hosting -> Cloud Run) could never send it (preflight refused).
+    allow_headers=["Authorization", "Content-Type", "X-Firebase-AppCheck"],
 )
 
 # AI assessment (server-owned sessions) and the legacy recommendation endpoint
@@ -106,8 +109,29 @@ for line in startup_report():          # mode, capabilities, origin count and pr
 try:
     db = initialize_firebase()
     print("Firebase successfully connected!")
+except core_firebase.FirebaseConfigError as e:
+    print(f"Error connecting to Firebase: {e}")       # configuration messages name variables, never values
 except Exception as e:
-    print(f"Error connecting to Firebase: {e}")
+    print(f"Error connecting to Firebase: {type(e).__name__}")   # never an SDK message (may echo paths or URLs)
+
+
+# M6-3D: hosting probes. Neither reveals configuration, identity or data, and neither calls Firebase or the network.
+@app.get("/api/health", include_in_schema=False)
+def health():
+    """Liveness: the process answers."""
+    return {"status": "ok"}
+
+
+@app.get("/api/health/ready", include_in_schema=False)
+def ready(response: Response):
+    """Readiness: Firebase was initialised for the configured mode and the environment still matches it."""
+    try:
+        core_firebase.check_runtime_configuration()
+    except Exception:
+        response.status_code = 503
+        return {"status": "not_ready"}
+    return {"status": "ready"}
+
 
 @app.get("/")
 def read_root():

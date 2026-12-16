@@ -8,6 +8,21 @@ import {
   browserEnvironmentDefines,
   selectBrowserEnvironment,
 } from './src/utils/browserEnvironment.js'
+import { BUILD_MANIFEST_FILE, buildManifest } from './src/utils/buildManifest.js'
+
+// M6-3D: every staging/production build carries route2unikl-build.json (environment + public project ID only), which the
+// Firebase Hosting predeploy hook checks against the deploy target (src/utils/buildManifest.js). Not uploaded.
+const buildManifestPlugin = (selection) => ({
+  name: 'route2unikl-build-manifest',
+  apply: 'build',
+  generateBundle() {
+    const manifest = buildManifest(selection)
+    if (manifest) {
+      this.emitFile({ type: 'asset', fileName: BUILD_MANIFEST_FILE, source: `${JSON.stringify(manifest, null, 2)}
+` })
+    }
+  },
+})
 
 // M6-2 completion (strict environment isolation; src/utils/browserEnvironment.js). Vite exposes NO variable to the
 // browser by itself (envPrefix matches nothing). The complete environment (the .env files for this mode, with the
@@ -35,6 +50,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      buildManifestPlugin(selection),
     ],
   }
 })
