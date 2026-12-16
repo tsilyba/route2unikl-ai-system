@@ -328,7 +328,8 @@ def change_record_state(uid: str, snapshot: RecordSnapshot, *, state: str,
     return RecordChange(version, result.update_time)
 
 
-def delete_documents_during_deletion(uid: str, snapshot: RecordSnapshot, collections: Sequence[str]) -> RecordChange:
+def delete_documents_during_deletion(uid: str, snapshot: RecordSnapshot, collections: Sequence[str],
+                                     extra_documents: Sequence[Tuple[str, str]] = ()) -> RecordChange:
     """For a record in 'deleting' (M3B-3): ONE atomic Firestore batch deletes `{collection}/{uid}` for each
     collection and increments the record's version (state unchanged), only if the record is unchanged since
     `snapshot`. Either every write is applied or none is.
@@ -348,6 +349,8 @@ def delete_documents_during_deletion(uid: str, snapshot: RecordSnapshot, collect
     batch = db.batch()
     for collection in collections:
         batch.delete(db.collection(collection).document(uid))
+    for collection, doc_id in extra_documents:      # M6-2: the student's pre-Batch-2 sessions under auto IDs
+        batch.delete(db.collection(collection).document(doc_id))
     batch.update(_document(db, uid), {"version": version}, option=db.write_option(last_update_time=snapshot.update_time))
     try:
         results = batch.commit(retry=None, timeout=WRITE_TIMEOUT_SECONDS)

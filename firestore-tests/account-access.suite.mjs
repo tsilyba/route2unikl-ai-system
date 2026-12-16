@@ -497,3 +497,53 @@ describe('18. No browser assessment writes (M5-2, finding F-2)', () => {
     await assertFails(getDoc(doc(dbAs(STUDENT_B), 'ai_assessments', STUDENT_B.uid)));
   });
 });
+
+// =============================================================================
+describe('19. Legacy and archived student records are backend-only (M6-2)', () => {
+  // M6-1 found pre-Batch-2 assessment_sessions under auto IDs with a `uid` field and an obsolete spm_results
+  // collection; M6-2 adds legacy_archive/{uid} (verbatim copies of replaced legacy records). No rule allows any of
+  // them: the catch-all denies every browser read, write and query, for the owner, other students, an Admin-claim
+  // client and a signed-out client. Only the backend (Admin SDK) reads or writes them.
+  const AUTO_ID = 'AutoIdLegacySession001';
+  const seedLegacy = () => testEnv.withSecurityRulesDisabled((context) => Promise.all([
+    setDoc(doc(context.firestore(), 'assessment_sessions', AUTO_ID), { uid: STUDENT_B.uid, status: 'in_progress' }),
+    setDoc(doc(context.firestore(), 'assessment_sessions', STUDENT_B.uid),
+      { schemaVersion: 1, uid: STUDENT_B.uid, status: 'submitted' }),
+    setDoc(doc(context.firestore(), 'spm_results', STUDENT_B.uid), { userId: STUDENT_B.uid, status: 'verified' }),
+    setDoc(doc(context.firestore(), 'legacy_archive', STUDENT_B.uid),
+      { schemaVersion: 1, uid: STUDENT_B.uid, records: [{ kind: 'results', data: { status: 'verified' } }] }),
+  ]));
+  const ops = (db) => [
+    ['get own legacy session (auto ID)', () => getDoc(doc(db, 'assessment_sessions', AUTO_ID))],
+    ['get own current session', () => getDoc(doc(db, 'assessment_sessions', STUDENT_B.uid))],
+    ['query sessions by uid', () => getDocs(query(collection(db, 'assessment_sessions'), where('uid', '==', STUDENT_B.uid)))],
+    ['get own spm_results', () => getDoc(doc(db, 'spm_results', STUDENT_B.uid))],
+    ['get own legacy_archive', () => getDoc(doc(db, 'legacy_archive', STUDENT_B.uid))],
+    ['list legacy_archive', () => getDocs(collection(db, 'legacy_archive'))],
+    ['collection-group legacy_archive', () => getDocs(collectionGroup(db, 'legacy_archive'))],
+    ['write own legacy_archive', () => setDoc(doc(db, 'legacy_archive', STUDENT_B.uid), { schemaVersion: 1, records: [] })],
+    ['delete own legacy_archive', () => deleteDoc(doc(db, 'legacy_archive', STUDENT_B.uid))],
+    ['rewrite own legacy session', () => updateDoc(doc(db, 'assessment_sessions', AUTO_ID), { status: 'submitted' })],
+    ['create own spm_results', () => setDoc(doc(db, 'spm_results', NEW_STUDENT.uid), { status: 'verified' })],
+    ['delete own spm_results', () => deleteDoc(doc(db, 'spm_results', STUDENT_B.uid))],
+  ];
+
+  it('the active owner can neither read nor write them', async () => {
+    await seedLegacy();
+    await expectEach(assertFails, ops(dbAs(STUDENT_B)), 'active STUDENT_B (owner)');
+    await assertSucceeds(getDoc(doc(dbAs(STUDENT_B), 'users', STUDENT_B.uid)));    // control: the guard is open
+  });
+
+  it('nor can another student, an Admin-claim client or a signed-out client', async () => {
+    await seedLegacy();
+    for (const [label, makeDb] of [['STUDENT_A', () => dbAs(STUDENT_A)], ['admin claim', adminDb],
+      ['string admin claim', stringClaimAdminDb], ['signed out', anonDb]]) {
+      await expectEach(assertFails, ops(makeDb()), label);
+    }
+    let view = null;
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      view = (await getDoc(doc(context.firestore(), 'legacy_archive', STUDENT_B.uid))).data();
+    });
+    assert.equal(view.records.length, 1, 'nothing was changed');
+  });
+});

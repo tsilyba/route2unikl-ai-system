@@ -1,7 +1,7 @@
 # Route2UniKL — Staging and Production Readiness Runbook (M5-2)
 
 Status (16 Dec 2026): **accepted and committed (M5-2); prepared and verified locally only.** No staging project exists and nothing has been deployed.
-Production Firebase was contacted once, strictly read-only, for the M6-1 inspection on 16 Dec 2026 (section 9). Every step below that touches a cloud project needs the
+Production Firebase was contacted once, strictly read-only, for the M6-1 inspection on 16 Dec 2026 (section 9). M6-2 (16 Dec 2026, uncommitted): legacy compatibility, the cloud-capable catalogue release tool (production apply locked), registration protection and the cutover procedure (sections 10-13) are prepared and rehearsed on a disposable emulator only; no cloud contact. M6-2 completion patch (16 Dec 2026, uncommitted): strict frontend environment isolation (section 1), a reliable disposable integration runner (section 14), the legacy-archive review (section 15) and the minimal staging checklist (section 13). Every step below that touches a cloud project needs the
 owner's explicit approval at the time (CLAUDE.md, "Actions that require explicit owner approval").
 
 ## 1. Environments
@@ -17,6 +17,22 @@ owner's explicit approval at the time (CLAUDE.md, "Actions that require explicit
 | Frontend `VITE_ROUTE2UNIKL_ENV` | `emulator` (dev server only; builds refused) | `staging` (`--mode staging` build) | `production` build |
 | Frontend API (`VITE_ROUTE2UNIKL_API_BASE_URL`) | optional; default `http://localhost:8000` | **required** `https://` origin | **required** `https://` origin |
 | Frontend Firebase config | fixed demo config | the six `VITE_STAGING_FIREBASE_*` + `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` | the six `VITE_FIREBASE_*` (from `frontend/.env`) |
+
+**Strict frontend isolation (M6-2 completion; `frontend/src/utils/browserEnvironment.js`).** Vite loads `frontend/.env`
+(the production web configuration) in every mode. Vite therefore exposes NO variable to the browser by itself
+(`envPrefix` matches nothing); `vite.config.js` validates the complete environment in Node (selector, missing values,
+mixed or mismatched project, foreign variables, staging values repeating production ones) and hands the browser only
+the selected environment's variables through one compile-time constant:
+
+| Selected | The browser receives | Never |
+|---|---|---|
+| `emulator` (dev server) | `VITE_ROUTE2UNIKL_ENV`, `VITE_USE_FIREBASE_EMULATORS`, optional loopback `VITE_ROUTE2UNIKL_API_BASE_URL` | any Firebase value (the demo configuration is fixed in code) |
+| `staging` | the selector, the API address, `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID`, the six `VITE_STAGING_FIREBASE_*` | any `VITE_FIREBASE_*` (production) value |
+| `production` | the selector, the API address, the six `VITE_FIREBASE_*` | any staging or emulator variable |
+
+Production is now checked for project consistency like staging (own auth domain and bucket, web app ID of the same
+project number). A refused configuration fails the build; in the dev server it exposes no variable and the browser shows
+the "cannot start" page with the reason. Evidence: PROJECT_STATUS.md section 8 AY.
 
 Placeholder examples: `docs/config-examples/`. Nothing silently defaults to production: a missing or invalid mode
 initialises nothing (backend: 503 on every authenticated endpoint, no CORS origin; frontend: build refused, or the
@@ -212,6 +228,11 @@ from production's own Authentication accounts. Production is never replaced with
 6. **Catalogue verification:** T101, MIMET-2 and provisional rules stay as they are and are shown with their state.
 7. **Live assessment provider and RAG** unverified; device testing outstanding.
 
+**M6-2 update (16 Dec 2026, uncommitted):** blocker 1 (the cloud-capable catalogue tool) and blocker 2 (legacy session
+handling) are implemented and rehearsed on a disposable emulator (sections 10.8, PROJECT_STATUS.md section 8 AX); the
+registration protection is prepared (section 11). Still open: the owner's legacy-collection decisions, staging,
+hosting/HTTPS/monitoring, App Check enablement, backup prerequisites, catalogue verification, live AI, devices.
+
 ### 9.3 Recommended sequence (each step separately approved)
 
 1. **M6-2 (code, emulator-tested):**
@@ -258,3 +279,272 @@ from production's own Authentication accounts. Production is never replaced with
   - **Rules:** redeploy the previous release.
   - **Backend and frontend:** redeploy the previous versions. Order: frontend, rules, backend.
   - **Clean-up of legacy collections:** only after a verified export; restore from that export if needed.
+
+## 10. Production cutover procedure (M6-2, prepared; nothing executed)
+
+Every step is executed or explicitly approved by the owner at the time. The M6-2 tooling was rehearsed only against a
+disposable emulator reproducing the inspected production shapes (PROJECT_STATUS.md section 8 AX). The production
+database is **upgraded in place**: it is never replaced by, or rebuilt from, an emulator export.
+
+### 10.1 Identities and permissions
+
+| Identity | Used for | Roles (least privilege) |
+|---|---|---|
+| `route2unikl-readonly-inspector@…` (M6-1) | read-only inventory and re-inspection | Firebase Authentication Viewer, Cloud Datastore Viewer. **It cannot back up, migrate, write, deploy rules or change IAM** (all 35 write permissions denied, M6-1); never grant it more. |
+| Owner account | exports, rules deploy, App Check / hosting configuration, IAM | Owner / Editor (the owner's own session; never stored in the repository) |
+| A separate migration service account (to be created by the owner, release window only) | `catalogue_2027_release.py apply`, `account_access_backfill.py --apply` | Cloud Datastore User (Firestore read/write) and Firebase Authentication Viewer (the backfill reads Auth); no IAM, rules or export roles. Credentials via impersonation (no key file) or a key stored outside the repository and deleted after the release. |
+| Backend runtime service account | the deployed FastAPI | Cloud Datastore User, Firebase Authentication Admin (account workflows), App Check token verification |
+
+### 10.2 Billing and managed export
+
+- A managed Firestore export (`gcloud firestore export`) needs the **Blaze (pay-as-you-go) plan** and a Cloud Storage
+  bucket. Cost: one read per exported document (about 70 today) plus storage; negligible at this size. Enabling billing
+  is an owner decision; nothing in this repository enables it.
+- Alternative without billing: none equivalent for a full, restorable backup. The release tool's own lossless
+  `programs` backup (10.8) covers the catalogue step only; it is not a database backup.
+
+### 10.3 Restricted backup storage
+
+- A dedicated bucket in `asia-southeast1` (the database's region), uniform bucket-level access, public access
+  prevention enforced, no public or project-wide readers, object versioning on, a retention policy for the release
+  period. Only the owner (and the export service agent) may write; only the owner may read.
+- The export contains **private student records** (names, emails, self-reported grades, assessment answers): it is
+  never downloaded into the repository, never shared and deleted at the end of the agreed retention period.
+
+### 10.4 Deployed rules preservation
+
+- Before any rules deploy: copy the currently published ruleset (Firebase console, Firestore → Rules → history; or the
+  Firebase Rules API `releases/cloud.firestore`) to a dated file outside the repository, with its SHA-256. The
+  inspection identity cannot read rules (no `firebaserules.*` permission): the owner does this.
+- Rules rollback = publish that saved ruleset again (FIRESTORE_BASELINE.md §6).
+
+### 10.5 Firebase Authentication backup (separate from Firestore)
+
+- A Firestore export does NOT contain Firebase Authentication accounts. No M6 step modifies Auth accounts (the backfill
+  only reads Auth; profile completion creates a Firestore profile only), so the Auth state is preserved by not touching
+  it. If the owner wants an Auth backup anyway: `firebase auth:export <file> --project route2unikl` (run from outside
+  the repository, `--config` as in CLAUDE.md). The file contains password hashes and emails: encrypted storage outside
+  the repository, restricted to the owner, deleted after the release. Never imported into another project.
+
+### 10.6 Write quiescence (maintenance window)
+
+- Announce a short maintenance window. During it no student or administrator writes: the production frontend is not
+  yet hosted and production capabilities are off, so the only possible writers are the owner's own sessions and the
+  legacy browser pages of a locally run production frontend — none may run during the window.
+- The release tool does not depend on quiescence for safety (update-time preconditions refuse any concurrent change;
+  M6-2 rehearsal test 03), but a quiet window avoids a refused run.
+
+### 10.7 Fresh source inventory and fingerprints (read-only, inspection identity)
+
+1. Re-run the M6-1 inspection scripts (evidence folder `m61-cloud-inspection-…/scripts`) with the read-only identity:
+   counts must match M6-1 or every difference must be explained (new students since M6-1 are expected: see 10.13).
+2. `python -m scripts.catalogue_2027_release plan --mode production --project route2unikl --database "(default)"
+   --credentials <read-only credential file outside the repository> --plan-out <new file outside the repository>`
+   (read-only): the outcome must be `planned` with source content fingerprint `9ba7d591…0f2d`; it records the 35
+   update times. `divergent` stops the release (someone edited the catalogue: reviewed correction first).
+3. `python -m scripts.account_access_backfill --expect-project route2unikl --report <file outside the repository>`
+   (dry run; needs a backend production environment with read access): expect `create_missing_record` for every
+   account (11 at M6-1) and nothing inconsistent.
+
+### 10.8 Catalogue migration and verification
+
+- `PRODUCTION_RELEASE_AUTHORISATION` in `backend/scripts/catalogue_2027_release.py` is `None`: production apply and
+  rollback are refused. The release change sets it, in a reviewed commit, to `{"id": <release ID>,
+  "plan_fingerprint": <the reviewed production plan>, "backup_sha256": <filled after the apply, for a rollback>}`.
+- Apply (migration identity): `apply --mode production --project route2unikl --database "(default)" --credentials
+  <file> --plan <plan> --approve-plan-fingerprint <fp> --confirm-project route2unikl --confirm-database "(default)"
+  --backup-dir <restricted directory outside the repository> --release-authorisation <release ID>`.
+  Guarantees: re-read; exact source content AND update times; lossless backup verified by read-back; one atomic batch
+  of 35 field-level updates with update-time preconditions; one commit, no retry; post-verification against the
+  accepted catalogue (`b2c34399…9fd8`, 34 active + 1 archived, unique codes, valid rules, no T101); a record next to
+  the backup. Exit 0 = `committed_verified` (or `already_migrated`), 1 = nothing applied, 2 = manual reconciliation.
+- Verify independently: the read-only inspection shows 35 documents, `status` everywhere, 34 active / 1 archived, the
+  2027 fields present; the backend `GET /api/programs` lists 34.
+
+### 10.9 Account-access backfill and verification
+
+Section 3: dry run → owner review → `--apply --confirm-project route2unikl` (migration identity) → dry run again:
+`ready_for_hardened_rules: true` (every account, the administrator and profile-less accounts included, `consistent`).
+
+### 10.10 Coordinated backend, rules and frontend release
+
+In ONE window, in this order: (1) backend with the production policy change (registration and profile completion on
+the backend, App Check required, rate limits set; section 11), HTTPS, `ROUTE2UNIKL_CORS_ORIGINS`; (2) rules deploy
+(`firebase deploy --only firestore:rules --project route2unikl --config <absolute path>` from outside the repository,
+dry run first); (3) frontend production build (`backendRegistration` replaces browser registration in the production
+capabilities, in the same reviewed change) and hosting. Production capabilities stay blocked by policy until this
+release is approved.
+
+### 10.11 Smoke tests (owner's accounts and one fictional test account created for the purpose, deleted after)
+
+Sign-in (administrator and a student), student data pages, a profile-less account completing its profile, a legacy
+student reconfirming results, the dashboard statistics (legacy counts visible, nothing counted as completed that is
+legacy), programme listing (34), recommendations and preparation plan, disable / enable of the test account,
+registration (rate limit and App Check), sign-out. Record the evidence (FIRESTORE_BASELINE.md).
+
+### 10.12 Targeted rollback (per step; never a whole-database import)
+
+| Step | Rollback |
+|---|---|
+| Catalogue migration | `catalogue_2027_release.py rollback` with the apply backup and its SHA-256 (production: with the release authorisation): only while the catalogue is still exactly the migrated one; restores each changed field (added fields removed, M101 title restored). After later edits: a reviewed, targeted correction instead. Last resort: `gcloud firestore import --collection-ids=programs` of the pre-release export — it overwrites every programme document, so any later catalogue edit is lost; owner decision only. |
+| Backfill | additive: leave the records, or delete exactly the records listed as created in the apply report. |
+| Rules | republish the saved previous ruleset (10.4). |
+| Backend / frontend | redeploy the previous versions; order: frontend, rules, backend. |
+| Profile completion, legacy archive | per document; nothing is deleted by these workflows (archives only add copies). |
+
+A whole-database `gcloud firestore import` is NOT a harmless rollback: it overwrites every exported document with its
+export-time content (losing every later student change, registration, profile completion and assessment) and does not
+delete documents created after the export. It is a disaster-recovery measure needing an explicit owner decision.
+
+### 10.13 Records created after the migration
+
+New registrations, profile completions, academic profiles and assessments after the release belong to the current
+schema and are never touched by the release tooling: the catalogue tool writes only the 35 programme documents; the
+backfill only creates missing access records (create-only; re-runs create nothing for existing records). A rollback of
+a later step never deletes student records; records created between the export and a disaster-recovery import must be
+reconciled by hand (owner decision).
+
+## 11. Registration protection and profile completion (M6-2)
+
+| Variable (backend) | Values | Default |
+|---|---|---|
+| `ROUTE2UNIKL_REGISTRATION_BOT_PROTECTION` | `none` (emulator only) or `app_check` | emulator `none`; staging / production: REQUIRED `app_check`, otherwise registration answers 503 `REGISTRATION_PROTECTION_NOT_CONFIGURED` |
+| `ROUTE2UNIKL_REGISTRATION_MAX_PER_CLIENT_PER_HOUR` | 1–100 | 5 |
+| `ROUTE2UNIKL_REGISTRATION_MAX_PER_HOUR` | 1–10000 | 30 |
+
+- Rate limiting is in-memory per backend process (peer address, hashed; no `X-Forwarded-For` trusted). With several
+  instances or a proxy in front, the effective limit changes: **owner infrastructure decision** (a shared limiter or the
+  hosting platform's rate limiting, and how the client address is obtained behind the proxy).
+- Bot protection: Firebase App Check token (`X-Firebase-AppCheck`) verified by the Admin SDK. **Owner decisions:**
+  enable App Check for the web app, choose the attestation provider (reCAPTCHA Enterprise has a free tier and paid
+  usage beyond it; reCAPTCHA v3 is free), register the site key, and decide enforcement. The frontend attaches a token
+  only when a token provider is configured (none today). **Release blocker:** the frontend does not yet initialise
+  App Check (`firebase/app-check`), so registration cannot succeed in staging or production until a separate change
+  adds it (its public site-key variable must then be added to the browser selection in `browserEnvironment.js`).
+- Profile completion: `GET /api/account/profile-status`, `POST /api/account/complete-profile` (same capability as
+  backend registration; authenticated; active access record; 5 attempts per account per hour; administrators refused;
+  the email comes from Firebase Authentication). Frontend: Dashboard prompt and `/complete-profile`.
+
+## 12. Exclusion policy
+
+Never migrated to staging or production: synthetic emulator accounts; the fictional draft Z98 and any other test
+draft; UAT announcements; synthetic or demonstration assessment records; test academic profiles; emulator catalogue
+edits not in the reviewed artefact (the accepted catalogue is the M4-3D5 content, reproduced by the release tool from
+committed sources); any full emulator export. Production legacy records are preserved in place (section 9.1); the
+3 orphaned `ai_assessments` and the 2 `spm_results` stay until a separate retention decision (PROJECT_STATUS.md
+section 8 AX).
+
+Owner retention decisions (M6-2 completion, 16 Dec 2026): preserve the 3 orphaned `ai_assessments`, the 5 legacy
+(pre-Batch-2) assessment sessions and the obsolete `spm_results` records; account deletion removes that account's
+private history (`legacy_archive`, its auto-ID legacy sessions) and its obsolete academic records (`spm_results`),
+subject to applicable retention requirements. No bulk clean-up is implemented and no existing production record is
+deleted by this release.
+
+## 13. Minimal staging setup checklist (M3D-1; owner; nothing provisioned)
+
+Purpose: rehearse the section 10 cutover (backfill, catalogue migration, rules, release, every rollback) on a real
+Firebase project holding fictional data only, at the lowest cost suitable for an FYP. **M** = mandatory for that
+rehearsal; **O** = optional. Costs are estimates from the public price lists at the time of writing: check the current
+Firebase and Google Cloud pricing pages before enabling anything paid. Every step that creates, enables, deploys or
+grants is the owner's action, separately approved (CLAUDE.md).
+
+**A. Project and owner permissions**
+
+| # | | Item |
+|---|---|---|
+| A1 | M | A new Firebase project, e.g. `route2unikl-staging-<suffix>` (valid ID; never `route2unikl`, never `demo-…`). Only the backend and the tools check it; it is the value of `ROUTE2UNIKL_STAGING_PROJECT_ID` / `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID`. |
+| A2 | M | The owner's Google account is Owner of that project (automatic for the creator). No other human member. |
+| A3 | O | Billing Account User on a billing account, only if a Blaze-only item below is chosen (B4, B5, F2). Set a budget alert (e.g. USD 5/month) before anything else. |
+
+**B. Firebase services**
+
+| # | | Item | Plan / estimated cost |
+|---|---|---|---|
+| B1 | M | Cloud Firestore `(default)`, **Native mode, `asia-southeast1`** (same as production; the location cannot be changed later), Standard edition; delete protection on | Spark: free quota (1 GiB stored, 50k reads, 20k writes, 20k deletes per day) is far above the rehearsal (≈ 100 documents). USD 0 |
+| B2 | M | Firebase Authentication: Email/Password only; email enumeration protection on; authorised domains: the staging hosting domain | Spark: USD 0 for email/password |
+| B3 | M | One web app registered → the six public `VITE_STAGING_FIREBASE_*` values | USD 0 |
+| B4 | O | Managed Firestore export to a private Cloud Storage bucket in `asia-southeast1` (rehearses the production backup step 10.2/10.3) | Blaze; a few cents at this size (export reads + KB of storage) |
+| B5 | O | Point-in-time recovery | Blaze; storage of retained versions, negligible at this size. Not needed to rehearse the tools (they keep their own lossless backups) |
+| B6 | M if registration is rehearsed, else O | App Check for the web app with **reCAPTCHA v3** (free) and `ROUTE2UNIKL_REGISTRATION_BOT_PROTECTION=app_check`. Blocked today: the frontend does not initialise App Check (section 11) | Spark: USD 0 |
+
+**C. APIs** (most are enabled automatically by creating a Firebase project; verify, enable nothing else)
+
+M: Firebase Management, Cloud Firestore (`firestore.googleapis.com`), Identity Toolkit (`identitytoolkit.googleapis.com`),
+Firebase Rules (`firebaserules.googleapis.com`, rules deploy), Firebase Hosting (`firebasehosting.googleapis.com`),
+IAM Service Account Credentials (`iamcredentials.googleapis.com`, impersonation). O: Firebase App Check (B6); Cloud Run
+Admin, Artifact Registry, Cloud Build and Secret Manager (F2 only); Cloud Storage (B4).
+
+**D. Service accounts** (created in the staging project only; never in `route2unikl`; no key in the repository)
+
+| Account | Roles (minimum) | Credential |
+|---|---|---|
+| `r2u-staging-readonly` (M) | Cloud Datastore Viewer, Firebase Authentication Viewer | impersonation by the owner (Service Account Token Creator on this account), no key — as M6-1 |
+| `r2u-staging-migration` (M) | Cloud Datastore User, Firebase Authentication Viewer | key file outside the repository (the release tool's `--credentials`, the backfill's staging mode); delete the key after the rehearsal |
+| `r2u-staging-runtime` (M) | Cloud Datastore User, Firebase Authentication Admin (registration, account actions, claims) | key file at `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` (staging mode requires one today); on Cloud Run mount it from Secret Manager |
+
+The fictional administrator's `admin: true` claim and its account-access record are set once by the owner
+(`provision_access_record`; RELEASE_READINESS section 6).
+
+**E. Fictional, production-shaped seed data** (M)
+
+The M6-1 shapes with fictional identities only (the disposable rehearsal fixtures are the reference): one administrator;
+7 students with profiles; 3 without (profile completion); legacy `results` (including self-asserted verified/OCR
+labels); browser-written `ai_assessments` (including 3 orphans); 5 auto-ID legacy `assessment_sessions`; 2
+`spm_results`; the 35-programme legacy catalogue (no `status`; content fingerprint `9ba7d591…`). **Not built yet:** a
+staging seeder that refuses `route2unikl` and any non-staging project is a prerequisite (small, separate change).
+Never seed from an emulator export (section 12).
+
+**F. Hosting (HTTPS) and environment variables**
+
+| # | | Item | Estimated cost |
+|---|---|---|---|
+| F1 | M | Frontend on Firebase Hosting of the staging project (`https://<project>.web.app`): `VITE_ROUTE2UNIKL_ENV=staging`, `VITE_ROUTE2UNIKL_API_BASE_URL=https://<backend host>`, `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID`, the six `VITE_STAGING_FIREBASE_*`; build with `--mode staging` (`docs/config-examples/frontend-staging-build.example.ps1`) | Spark: USD 0 |
+| F2 | M (one of) | Backend on an HTTPS host. Lowest-cost managed option: Cloud Run, `asia-southeast1`, min instances 0, max 1, runtime key from Secret Manager (Blaze; within the monthly free tier at rehearsal traffic, expected ≈ USD 0–2/month incl. image storage; verify the region's pricing). A free PaaS tier is an alternative if it supports a secret file and HTTPS | ≈ USD 0–2/month |
+| F3 | M | Backend variables: `ROUTE2UNIKL_FIREBASE_MODE=staging`, `ROUTE2UNIKL_STAGING_PROJECT_ID`, `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH`, `ROUTE2UNIKL_CORS_ORIGINS=https://<project>.web.app`, `ROUTE2UNIKL_STAGING_CAPABILITIES` (only what is rehearsed), `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled` if recommendations are rehearsed, `ROUTE2UNIKL_REGISTRATION_BOT_PROTECTION=app_check` if registration is rehearsed; no assessment provider (`docs/config-examples/backend-staging.example.ps1`) | — |
+| F4 | O | Monitoring: Cloud Logging's free allotment and an uptime check | USD 0 |
+
+**G. Rehearsal and rollback verification** (M; each step approved)
+
+1. Read-only inventory with `r2u-staging-readonly`; confirm the seed matches section E.
+2. Deploy `firestore.rules` to staging only (`firebase deploy --only firestore:rules --project <staging-id> --config <absolute path>`, run outside the repository) after the backfill (step 3), never before.
+3. Account-access backfill: dry run, apply, verify (11 records expected for the M6-1 shape).
+4. Catalogue: `catalogue_2027_release.py --mode staging` plan → apply (verified result `b2c34399…`) → rerun (no change) → rollback (source `9ba7d591…` restored) → re-apply; also a rollback refused after a deliberate later edit.
+5. Backend and frontend release; smoke tests with the fictional accounts (section 10.11), profile completion, legacy
+   results reconfirmation (original archived), a new assessment over legacy history, admin statistics, account deletion.
+6. Targeted rollbacks of section 10.12, then record the evidence. Delete the migration key; keep the project for the
+   production rehearsal or delete it.
+
+Estimated total for an FYP rehearsal: **USD 0** on Spark with a free backend host, or **≈ USD 0–5/month** on Blaze with
+Cloud Run, a managed export and a budget alert.
+
+## 14. Disposable integration runner (M6-2 completion)
+
+`backend/scripts/run_disposable_integration.py` replaces the scratch batch files. It runs each required
+`integration_tests` module in its own interpreter against a disposable emulator pair and returns **0** only when every
+required module ran at least one test and passed with nothing skipped; **1** when any module failed (failure, error, no
+test, skipped test, crash or timeout); **2** when it refused before running (not a disposable emulator — day-to-day
+ports 8080/9099 or a project other than `demo-route2unikl-disposable` —, an unclassified or missing module, bad
+arguments). Every module is classified once (required, or excluded with a reason: `test_migrated_catalogue_emulator`
+reads the main emulator by design), so a new module cannot be skipped silently. Per-module output is kept; a summary
+table and an optional JSON report (`--report`, no test output) follow. Run it outside the repository:
+
+```
+firebase emulators:exec --only auth,firestore --project demo-route2unikl-disposable --config <disposable firebase.json>
+  "<repo>\backend\.venv\Scripts\python.exe <repo>\backend\scripts\run_disposable_integration.py --report <file>"
+```
+
+The disposable `firebase.json` uses Firestore 8181, Auth 9199, hub 4410, logging 4510, UI disabled, and a copy of the
+repository `firestore.rules`. The registration limits are raised for the run unless already set (setting
+`ROUTE2UNIKL_REGISTRATION_MAX_PER_CLIENT_PER_HOUR=1` is the documented way to inject a failure).
+
+## 15. Legacy archive safeguards (M6-2 completion review)
+
+`legacy_archive/{uid}` (backend only): records are appended in the SAME atomic batch as the write that replaces the
+original, with update-time preconditions on both documents (a concurrent change fails the whole batch; nothing is
+archived or replaced). A record is archived only while its source is legacy; the replacing write makes the source
+current, so a retry or a later workflow never archives it twice. Limits: at most 40 records and an estimated size of
+at most 900,000 bytes (Firestore's document limit is 1 MiB); beyond either, or for an archive that cannot be understood,
+the replacing workflow is refused and the original stays in place. An unreadable archive no longer hides the account
+from the administrator (reported as unreadable). Account deletion removes it in the same batch as the other student
+documents (at most 408 writes: 7 collections, ≤ 400 auto-ID legacy sessions, the access record; Firestore allows 500).
+Browsers have no access (rules section 19).

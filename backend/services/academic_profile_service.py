@@ -36,7 +36,10 @@ Rules:
     admission date is assumed; a later intake is only "possible". 'NOT_YET_LISTED' lets a student whose intake is
     not in the catalogue yet save grades for preparation guidance without any admission claim.
   * Existing records are never back-filled: a legacy `results` list without an academicProfile is reported with
-    catalogue suggestions for the student to review; nothing is saved until the student saves.
+    catalogue suggestions for the student to review; nothing is saved until the student saves. Legacy labels
+    (`status: verified`, `OFFICIAL_SPM_CERT`, `AI_OCR_GEMINI`) are never trusted and never imply OCR consent.
+    M6-2: the first confirmed save replaces the legacy fields; their original values are archived verbatim into
+    legacy_archive/{uid} in the same atomic batch (services/legacy_records.py), never silently destroyed.
   * Optimistic concurrency: a save must name the revision it was based on; the write carries an update-time
     precondition.
   * OCR: a draft is stored only by the server (a future provider route, or the emulator-only simulation). It becomes
@@ -54,6 +57,7 @@ from google.cloud.firestore import DELETE_FIELD, SERVER_TIMESTAMP
 from core.firebase import initialize_firebase
 from services import eligibility_evaluator as evaluator
 from services import eligibility_schema as schema
+from services import legacy_records as legacy
 from services import program_admin_service as catalogue_admin
 from services import subject_catalogue as sc
 
@@ -532,9 +536,37 @@ def save_profile(uid: str, email: Optional[str], payload: Dict[str, Any], source
     elif _draft_expired(data.get(DRAFT_FIELD)):
         fields[DRAFT_FIELD] = DELETE_FIELD                     # retention: an expired reading goes with the next save
     ref = _get_db().collection(RESULTS_COLLECTION).document(uid)
-    _commit(snapshot, ref, fields, uid, "save")
+    if not stored and legacy.has_legacy_results(data):
+        _commit_preserving_legacy(snapshot, ref, fields, uid, data)
+    else:
+        _commit(snapshot, ref, fields, uid, "save")
     logger.info("Academic profile saved (uid=%s, source=%s, revision=%s)", uid, source, stored_revision + 1)
     return get_profile(uid)
+
+
+def _commit_preserving_legacy(snapshot: Any, ref: Any, fields: Dict[str, Any], uid: str, data: Dict[str, Any]) -> None:
+    """First confirmation over a legacy results record: archive the legacy fields verbatim, then replace them, in ONE
+    batch guarded by the update times of both documents."""
+    db = _get_db()
+    original = {name: data[name] for name in legacy.LEGACY_RESULTS_FIELDS if name in data}
+    try:
+        archive = db.collection(legacy.ARCHIVE_COLLECTION).document(uid).get()
+        batch = db.batch()
+        legacy.queue_archive(db, batch, uid, archive, [legacy.archive_entry(
+            legacy.KIND_RESULTS, RESULTS_COLLECTION, uid, snapshot.update_time, original,
+            "replaced_by_confirmed_academic_profile", _now())], _now())
+        batch.update(ref, fields, option=db.write_option(last_update_time=snapshot.update_time))
+        batch.commit(retry=None, timeout=WRITE_TIMEOUT_SECONDS)
+    except legacy.LegacyArchiveError as error:
+        logger.error("Legacy results not archived (uid=%s): %s; nothing saved", uid, error.code)
+        raise AcademicProfileError(UNAVAILABLE) from None
+    except (google_exceptions.FailedPrecondition, google_exceptions.Aborted, google_exceptions.AlreadyExists,
+            google_exceptions.Conflict, google_exceptions.NotFound):
+        raise AcademicProfileError(PROFILE_CHANGED) from None
+    except Exception as exc:
+        logger.error("Academic profile save failed (uid=%s): %s", uid, type(exc).__name__)
+        raise AcademicProfileError(UNAVAILABLE) from None
+    logger.info("Legacy results archived before the confirmed profile replaced them (uid=%s)", uid)
 
 
 def store_ocr_draft(uid: str, entries: List[Tuple[Any, ...]], origin: str) -> Dict[str, Any]:

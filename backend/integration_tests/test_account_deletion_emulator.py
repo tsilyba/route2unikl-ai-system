@@ -235,8 +235,11 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
 
         [audit] = self.audits(student.uid)
         self.assertEqual((audit["operation"], audit["outcome"], audit["actorUid"]), ("delete", "completed", self.admin.uid))
+        # M6-2: the audit also covers legacy_archive, spm_results and pre-Batch-2 sessions (none for this student)
+        absent_extra = {"legacy_archive": False, "spm_results": False, "legacy_assessment_sessions": False}
         self.assertEqual((audit["dataPresentBefore"], audit["dataPresentAfter"]),
-                         (dict.fromkeys(STUDENT_DATA, True), dict.fromkeys(STUDENT_DATA, False)))
+                         ({**dict.fromkeys(STUDENT_DATA, True), **absent_extra},
+                          {**dict.fromkeys(STUDENT_DATA, False), **absent_extra}))
         self.assertNotIn(student.email, repr(audit))
         self.assertNotIn("Mathematics", repr(audit), "no academic content retained")
 

@@ -116,6 +116,25 @@ const checkStagingProjectId = (projectId, name) => {
   }
 };
 
+// Every value of one web configuration must belong to the same project (M6-2 completion: applied to production as
+// well as staging): the project's own auth domain and bucket, and a web app ID of the same project number. A
+// configuration assembled from two projects (mixed or mismatched) is refused before Firebase is initialised.
+const checkProjectConsistency = (config, id, names, environment) => {
+  if (![`${id}.firebaseapp.com`, `${id}.web.app`].includes(config.authDomain)) {
+    fail(`${names.authDomain} must be the ${environment} project's own domain (<project>.firebaseapp.com or <project>.web.app).`);
+  }
+  if (![`${id}.firebasestorage.app`, `${id}.appspot.com`].includes(config.storageBucket)) {
+    fail(`${names.storageBucket} must be the ${environment} project's own bucket (<project>.firebasestorage.app or <project>.appspot.com).`);
+  }
+  if (!SENDER_ID_PATTERN.test(config.messagingSenderId)) {
+    fail(`${names.messagingSenderId} must be the ${environment} project number.`);
+  }
+  const appId = WEB_APP_ID_PATTERN.exec(config.appId);
+  if (!appId || appId[1] !== config.messagingSenderId) {
+    fail(`${names.appId} must be a web app ID of the same project as ${names.messagingSenderId}.`);
+  }
+};
+
 const resolveEmulator = (env) => {
   // Emulator mode exists only in the Vite dev server; a build never uses it and never falls back.
   if (env.DEV !== true) {
@@ -163,19 +182,7 @@ const resolveStaging = (env) => {
     fail(`${STAGING_CONFIG_VARIABLES.projectId} must equal ${STAGING_PROJECT_VARIABLE}.`);
   }
   const id = intendedProjectId;
-  if (![`${id}.firebaseapp.com`, `${id}.web.app`].includes(config.authDomain)) {
-    fail(`${STAGING_CONFIG_VARIABLES.authDomain} must be the staging project's own domain (<project>.firebaseapp.com or <project>.web.app).`);
-  }
-  if (![`${id}.firebasestorage.app`, `${id}.appspot.com`].includes(config.storageBucket)) {
-    fail(`${STAGING_CONFIG_VARIABLES.storageBucket} must be the staging project's own bucket (<project>.firebasestorage.app or <project>.appspot.com).`);
-  }
-  if (!SENDER_ID_PATTERN.test(config.messagingSenderId)) {
-    fail(`${STAGING_CONFIG_VARIABLES.messagingSenderId} must be the staging project number.`);
-  }
-  const appId = WEB_APP_ID_PATTERN.exec(config.appId);
-  if (!appId || appId[1] !== config.messagingSenderId) {
-    fail(`${STAGING_CONFIG_VARIABLES.appId} must be a web app ID of the same project as ${STAGING_CONFIG_VARIABLES.messagingSenderId}.`);
-  }
+  checkProjectConsistency(config, id, STAGING_CONFIG_VARIABLES, STAGING_ENVIRONMENT);
 
   // Mixed configuration: no staging value may repeat a production value (copied or inherited).
   const productionValues = new Set(
@@ -203,6 +210,7 @@ const resolveProduction = (env) => {
   if (config.projectId !== PRODUCTION_PROJECT_ID) {
     fail(`${PRODUCTION_CONFIG_VARIABLES.projectId} must be the production project '${PRODUCTION_PROJECT_ID}' in production mode.`);
   }
+  checkProjectConsistency(config, PRODUCTION_PROJECT_ID, PRODUCTION_CONFIG_VARIABLES, PRODUCTION_ENVIRONMENT);
   return { environment: PRODUCTION_ENVIRONMENT, useEmulators: false, projectId: PRODUCTION_PROJECT_ID, config, emulators: null };
 };
 

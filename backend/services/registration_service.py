@@ -25,6 +25,11 @@ deleted) and REGISTRATION_INCOMPLETE is reported: it stays restricted until an
 administrator completes or removes it. Success is reported only after step 3 is
 confirmed.
 
+Profile completion (M6-2): an existing, active student account WITHOUT a users/{uid} profile (production has
+accounts created before the profile existed, M6-1) completes it with complete_profile(): the caller's verified uid,
+the email exactly as Firebase Authentication stores it (never client-supplied), a validated name and student type,
+create-only. Administrators are never asked or allowed to create a student profile (PROFILE_NOT_REQUIRED).
+
 Passwords go straight to Firebase Authentication, which stores them; they are
 never stored, logged, returned or put into an exception here. Logs contain the
 uid, the step and codes or exception types only: never the password, email
@@ -59,6 +64,10 @@ INVALID_REGISTRATION = "INVALID_REGISTRATION"          # nothing was created
 EMAIL_IN_USE = "EMAIL_IN_USE"                          # nothing was created or changed
 REGISTRATION_UNAVAILABLE = "REGISTRATION_UNAVAILABLE"  # no account confirmed as created
 REGISTRATION_INCOMPLETE = "REGISTRATION_INCOMPLETE"    # account created but not completed; disabled
+PROFILE_EXISTS = "PROFILE_EXISTS"                      # profile completion: a profile already exists; unchanged
+PROFILE_NOT_REQUIRED = "PROFILE_NOT_REQUIRED"          # profile completion: administrators have no student profile
+REGISTRATION_RATE_LIMITED = "REGISTRATION_RATE_LIMITED"
+REGISTRATION_VERIFICATION_FAILED = "REGISTRATION_VERIFICATION_FAILED"   # bot protection token missing or invalid
 
 
 class RegistrationError(Exception):
@@ -170,3 +179,56 @@ def register_student(*, name, email, password, role) -> str:
 
     logger.info("Student registered (uid=%s)", uid)
     return uid
+
+
+# ------------------------------------------------------------------------------------- profile completion (M6-2)
+def validate_profile(name, role) -> str:
+    """The cleaned name, or INVALID_REGISTRATION naming the invalid fields (same limits as registration)."""
+    invalid = []
+    clean_name = name.strip() if isinstance(name, str) else ""
+    if not clean_name or len(clean_name) > NAME_MAX_LENGTH or _CONTROL_RE.search(clean_name):
+        invalid.append("name")
+    if not isinstance(role, str) or role not in STUDENT_TYPES:
+        invalid.append("role")
+    if invalid:
+        raise RegistrationError(INVALID_REGISTRATION, fields=invalid)
+    return clean_name
+
+
+def profile_status(uid: str, is_admin: bool) -> str:
+    """'not_required' (administrator), 'present' or 'missing'. Raises REGISTRATION_UNAVAILABLE."""
+    if is_admin:
+        return "not_required"
+    try:
+        snapshot = initialize_firebase().collection(PROFILE_COLLECTION).document(uid).get(field_paths=["role"])
+    except Exception as exc:
+        logger.error("Profile status unavailable (uid=%s): %s", uid, type(exc).__name__)
+        raise RegistrationError(REGISTRATION_UNAVAILABLE) from None
+    return "present" if snapshot.exists else "missing"
+
+
+def complete_profile(uid: str, is_admin: bool, *, name, role) -> None:
+    """Create users/{uid} for an existing student account that has none. The caller has passed the student-data
+    access check (an active, well-formed account-access record). Never modifies an existing profile."""
+    if is_admin:
+        raise RegistrationError(PROFILE_NOT_REQUIRED)
+    clean_name = validate_profile(name, role)
+    try:
+        db = initialize_firebase()
+        account = firebase_auth.get_user(uid)
+    except Exception as exc:
+        logger.error("Profile completion unavailable (uid=%s): %s", uid, type(exc).__name__)
+        raise RegistrationError(REGISTRATION_UNAVAILABLE) from None
+    claims = account.custom_claims or {}
+    if claims.get("admin") is True:                        # re-read: never a student profile for an administrator
+        raise RegistrationError(PROFILE_NOT_REQUIRED)
+    if account.disabled or not account.email:
+        raise RegistrationError(REGISTRATION_UNAVAILABLE)
+    try:
+        _create_profile(db, uid, clean_name, account.email, role)
+    except Exception as exc:
+        if type(exc).__name__ in ("AlreadyExists", "Conflict"):
+            raise RegistrationError(PROFILE_EXISTS) from None
+        logger.error("Profile completion failed (uid=%s): %s", uid, type(exc).__name__)
+        raise RegistrationError(REGISTRATION_UNAVAILABLE) from None
+    logger.info("Student profile completed (uid=%s)", uid)

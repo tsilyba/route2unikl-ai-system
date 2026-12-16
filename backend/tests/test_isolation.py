@@ -341,7 +341,7 @@ class DirectExecutionTests(unittest.TestCase):
         return names
 
     def test_every_test_module_installs_the_guards_at_import(self):
-        self.assertEqual(len(TEST_MODULES), 48)  # 35 unit and 13 emulator integration modules (M5-2: +4 unit, +2)
+        self.assertEqual(len(TEST_MODULES), 51)  # 37 unit and 14 emulator integration modules (M6-2: +2 unit, +1)
         for path in TEST_MODULES:
             with self.subTest(module=relative(path)):
                 imports = self.module_level_imports(path)

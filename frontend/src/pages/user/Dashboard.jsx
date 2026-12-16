@@ -3,7 +3,8 @@ import { db, auth } from '../../firebase'; // 1. Added auth import
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore'; // 2. Added doc and getDoc imports
 import { activeProgrammes } from '../../utils/programmeCatalogue';
 import StudentAnnouncements from '../../components/student/StudentAnnouncements';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { hasAdminClaim } from '../../utils/adminClaims';
 import { onAuthStateChanged } from 'firebase/auth'; // 3. Added auth listener
 
 const Dashboard = () => {
@@ -12,6 +13,9 @@ const Dashboard = () => {
   const [error, setError] = useState(null);
   
   const [userRole, setUserRole] = useState(null); 
+  // M6-2: a student account without a profile (created before profiles existed) is offered profile completion;
+  // administrators are never asked to create a student profile.
+  const [profileMissing, setProfileMissing] = useState(false);
   
   const navigate = useNavigate();
 
@@ -22,6 +26,8 @@ const Dashboard = () => {
           const userDoc = await getDoc(doc(db, "users", user.uid));
           if (userDoc.exists()) {
             setUserRole(userDoc.data().role); 
+          } else if (!(await hasAdminClaim(user).catch(() => false))) {
+            setProfileMissing(true);
           }
         } catch (err) {
           console.error("Error fetching user role:", err);
@@ -53,6 +59,10 @@ const Dashboard = () => {
 
   // 6. THE TRAFFIC COP FUNCTION: Routes the user based on their state
   const handleStartAssessment = () => {
+    if (profileMissing) {
+      navigate('/complete-profile');
+      return;
+    }
     if (!userRole) {
       alert("Still verifying your account details. Please wait a moment.");
       return;
@@ -79,6 +89,12 @@ const Dashboard = () => {
     <div className="py-12 px-4">
       <div className="mx-auto bg-white rounded-2xl shadow-xl w-full max-w-6xl border border-gray-100 overflow-hidden">
         
+        {profileMissing && (
+          <div className="m-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900" role="status">
+            Your account does not have a student profile yet.{' '}
+            <Link to="/complete-profile" className="font-semibold underline">Complete your profile</Link> to continue.
+          </div>
+        )}
         {/* Welcome Section */}
         <div className="text-center p-12 bg-white">
           <h2 className="text-4xl font-extrabold mb-4 text-blue-600">Ready to discover your best path?</h2>

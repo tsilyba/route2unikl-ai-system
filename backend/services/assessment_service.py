@@ -29,11 +29,19 @@ Flow:
   3. submit_answers: the session must belong to the caller (doc ID = verified uid; the session ID must match), be in
      progress and unexpired, with exactly one valid option index per question. The server scores it; one submission
      only (update-time precondition). The browser never sends a score.
-  4. A legacy-shaped ai_assessments/{uid} record (server-scored answers) is written in the same batch for the Admin
-     overview counts and account detail; no recommendation path reads or trusts that collection.
+  4. A legacy-shaped ai_assessments/{uid} MIRROR (server-scored answers, with provenance: source, sessionId,
+     schemaVersion) is written in the same batch for the Admin overview counts and account detail; no recommendation
+     path reads or trusts that collection. M6-2: a legacy browser-written record at that address is archived verbatim
+     into legacy_archive/{uid} in the same batch before it is replaced (services/legacy_records.py); every replaced
+     document carries an update-time precondition, so nothing is silently destroyed or counted twice.
   5. Synthetic demonstration sessions count as evidence only in the local demonstration workflow
      (demonstration_workflow_active: emulator mode AND the synthetic provider configured); elsewhere they are excluded
      on the server (structured_recommendation.assessment_evidence).
+  6. M6-2 legacy compatibility: only a session passing legacy_records.is_current_session (explicit schema version,
+     uid = document ID, session ID, known status, provider provenance, complete question set) is resumed, saved,
+     submitted, shown or used as evidence. A pre-Batch-2 session stored at assessment_sessions/{uid} is never shown as
+     current and never blocks a new assessment: starting one archives it verbatim into legacy_archive/{uid} in the
+     same atomic batch as the replacement. Pre-Batch-2 sessions under other document IDs are never read here.
 A short quiz is indicative only: it is not a validated measurement of aptitude or admission suitability.
 """
 import datetime
@@ -50,6 +58,7 @@ from core.firebase import initialize_firebase
 from services import academic_profile_service as profiles
 from services import assessment_providers as providers
 from services import interest_mapping as im
+from services import legacy_records as legacy
 from services import program_repository as repo
 from services import programme_retrieval as retrieval
 from services import structured_recommendation as sr
@@ -59,7 +68,7 @@ logger = logging.getLogger(__name__)
 COLLECTION = "assessment_sessions"
 LEGACY_COLLECTION = "ai_assessments"
 USERS_COLLECTION = "users"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = legacy.SESSION_SCHEMA_VERSION
 PROMPT_VERSION = "assessment-v2-2026-12-11"           # v2: retrieved passages + source_program_ids
 QUESTION_COUNT = 10
 OPTION_COUNT = 4
@@ -72,7 +81,7 @@ GENERATIONS_PER_DAY = 5
 MAX_CONTEXT_TEXT = 300
 WRITE_TIMEOUT_SECONDS = 30.0
 STATUS_IN_PROGRESS, STATUS_SUBMITTED = "in_progress", "submitted"
-_SESSION_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
+_SESSION_ID = legacy.SESSION_ID_RE
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 NOTICE = ("This short assessment is indicative only. It is not a validated measurement of aptitude and does not decide "
@@ -369,7 +378,8 @@ async def start_session(uid: str) -> Dict[str, Any]:
     """Starts (or resumes) the caller's assessment. Raises AssessmentError."""
     _require_ready(uid)
     snapshot = _snapshot(uid)
-    stored = (snapshot.to_dict() or {}) if getattr(snapshot, "exists", False) else None
+    raw = (snapshot.to_dict() or {}) if getattr(snapshot, "exists", False) else None
+    stored = raw if legacy.is_current_session(uid, raw) else None     # a legacy session is never resumed or counted
     if stored and stored.get("status") == STATUS_IN_PROGRESS and not _expired(stored):
         return session_view(stored)                       # resume: no new provider call, no re-rolled questions
     config = provider_configuration()
@@ -409,14 +419,18 @@ async def start_session(uid: str) -> Dict[str, Any]:
         "expiresAt": now + SESSION_TTL, "submittedAt": None, "answers": None, "result": None,
         "progress": {"answers": [None] * len(questions), "revision": 0, "savedAt": None},
     }
-    _write_session(snapshot, uid, session, stored)
+    _write_session(snapshot, uid, session, raw, archive_original=raw is not None and stored is None)
     logger.info("Assessment session started (uid=%s, provider=%s, attempt=%s)", uid, config.provider_id,
                 session["attempt"])
     return session_view(session)
 
 
-def _write_session(snapshot: Any, uid: str, session: Dict[str, Any], stored: Optional[Dict[str, Any]]) -> None:
+def _write_session(snapshot: Any, uid: str, session: Dict[str, Any], stored: Optional[Dict[str, Any]],
+                   archive_original: bool = False) -> None:
     ref = _get_db().collection(COLLECTION).document(uid)
+    if archive_original:
+        _replace_preserving_legacy(snapshot, uid, session, stored)
+        return
     try:
         if getattr(snapshot, "exists", False):
             fields = {**{k: DELETE_FIELD for k in stored or {} if k not in session}, **session}
@@ -432,6 +446,43 @@ def _write_session(snapshot: Any, uid: str, session: Dict[str, Any], stored: Opt
         raise AssessmentError(RECORDS_UNAVAILABLE) from None
 
 
+def _archive_snapshot(db: Any, uid: str) -> Any:
+    try:
+        return db.collection(legacy.ARCHIVE_COLLECTION).document(uid).get()
+    except Exception as exc:
+        logger.error("Legacy archive read failed (uid=%s): %s", uid, type(exc).__name__)
+        raise AssessmentError(RECORDS_UNAVAILABLE) from None
+
+
+def _queue_archive(db: Any, batch: Any, uid: str, entries: List[Dict[str, Any]]) -> None:
+    try:
+        legacy.queue_archive(db, batch, uid, _archive_snapshot(db, uid), entries, _now())
+    except legacy.LegacyArchiveError as error:
+        logger.error("Legacy record not archived (uid=%s): %s; nothing replaced", uid, error.code)
+        raise AssessmentError(RECORDS_UNAVAILABLE) from None
+
+
+def _replace_preserving_legacy(snapshot: Any, uid: str, session: Dict[str, Any], stored: Dict[str, Any]) -> None:
+    """A legacy (pre-Batch-2 or unrecognised) document at assessment_sessions/{uid}: archived verbatim, then replaced,
+    in ONE batch with update-time preconditions on both documents."""
+    db = _get_db()
+    batch = db.batch()
+    _queue_archive(db, batch, uid, [legacy.archive_entry(legacy.KIND_SESSION, COLLECTION, uid, snapshot.update_time,
+                                                         stored, "replaced_by_new_assessment_session", _now())])
+    fields = {**{k: DELETE_FIELD for k in stored if k not in session}, **session}
+    batch.update(db.collection(COLLECTION).document(uid), fields,
+                 option=db.write_option(last_update_time=snapshot.update_time))
+    try:
+        batch.commit(retry=None, timeout=WRITE_TIMEOUT_SECONDS)
+    except (google_exceptions.FailedPrecondition, google_exceptions.Aborted, google_exceptions.AlreadyExists,
+            google_exceptions.Conflict, google_exceptions.NotFound):
+        raise AssessmentError(SESSION_CHANGED) from None
+    except Exception as exc:
+        logger.error("Assessment session write failed (uid=%s): %s", uid, type(exc).__name__)
+        raise AssessmentError(RECORDS_UNAVAILABLE) from None
+    logger.info("Legacy assessment session archived before replacement (uid=%s)", uid)
+
+
 # ------------------------------------------------------------------------------------------------ progress
 def _own_open_session(uid: str, session_id: Any) -> Tuple[Any, Dict[str, Any]]:
     """(snapshot, stored) for the caller's own in-progress, unexpired session with this ID. Raises AssessmentError."""
@@ -439,7 +490,7 @@ def _own_open_session(uid: str, session_id: Any) -> Tuple[Any, Dict[str, Any]]:
         raise AssessmentError(SESSION_NOT_FOUND)
     snapshot = _snapshot(uid)                    # the document ID IS the verified uid: never another student's
     stored = (snapshot.to_dict() or {}) if getattr(snapshot, "exists", False) else None
-    if not stored or stored.get("sessionId") != session_id or stored.get("uid") != uid:
+    if not legacy.is_current_session(uid, stored) or stored.get("sessionId") != session_id:
         raise AssessmentError(SESSION_NOT_FOUND)
     if stored.get("status") == STATUS_SUBMITTED:
         raise AssessmentError(ALREADY_SUBMITTED)
@@ -455,7 +506,8 @@ def _stale(uid: str, session_id: str) -> AssessmentError:
         stored = (snapshot.to_dict() or {}) if getattr(snapshot, "exists", False) else None
     except AssessmentError:
         stored = None
-    if stored and stored.get("sessionId") == session_id and stored.get("status") == STATUS_IN_PROGRESS:
+    if legacy.is_current_session(uid, stored) and stored.get("sessionId") == session_id \
+            and stored.get("status") == STATUS_IN_PROGRESS:
         return AssessmentError(PROGRESS_STALE, {"progress": _progress(stored)})
     return AssessmentError(PROGRESS_STALE)
 
@@ -524,7 +576,7 @@ def submit_answers(uid: str, session_id: Any, answers: Any, revision: Any = None
     batch.update(db.collection(COLLECTION).document(uid),
                  {"status": STATUS_SUBMITTED, "answers": list(answers), "result": result, "submittedAt": now},
                  option=db.write_option(last_update_time=snapshot.update_time))
-    batch.set(db.collection(LEGACY_COLLECTION).document(uid), _legacy_record(uid, stored, answers, result))
+    _queue_mirror(db, batch, uid, _legacy_record(uid, stored, answers, result))
     try:
         batch.commit(retry=None, timeout=WRITE_TIMEOUT_SECONDS)
     except (google_exceptions.FailedPrecondition, google_exceptions.Aborted, google_exceptions.Conflict,
@@ -536,6 +588,27 @@ def submit_answers(uid: str, session_id: Any, answers: Any, revision: Any = None
     logger.info("Assessment submitted (uid=%s, attempt=%s)", uid, stored.get("attempt"))
     return session_view({**stored, "status": STATUS_SUBMITTED, "answers": list(answers), "result": result,
                          "submittedAt": now})
+
+
+def _queue_mirror(db: Any, batch: Any, uid: str, record: Dict[str, Any]) -> None:
+    """The server mirror at ai_assessments/{uid}: created when absent; otherwise replaced with an update-time
+    precondition, after archiving a legacy (non-mirror) record verbatim in the same batch (M6-2)."""
+    ref = db.collection(LEGACY_COLLECTION).document(uid)
+    try:
+        existing = ref.get()
+    except Exception as exc:
+        logger.error("Assessment mirror read failed (uid=%s): %s", uid, type(exc).__name__)
+        raise AssessmentError(RECORDS_UNAVAILABLE) from None
+    if not getattr(existing, "exists", False):
+        batch.create(ref, record)
+        return
+    data = existing.to_dict() or {}
+    if not legacy.is_session_mirror(uid, data):
+        _queue_archive(db, batch, uid, [legacy.archive_entry(legacy.KIND_AI_ASSESSMENT, LEGACY_COLLECTION, uid,
+                                                             existing.update_time, data,
+                                                             "replaced_by_server_scored_assessment", _now())])
+    batch.update(ref, {**{k: DELETE_FIELD for k in data if k not in record}, **record},
+                 option=db.write_option(last_update_time=existing.update_time))
 
 
 def _legacy_record(uid: str, stored: Dict[str, Any], answers: List[int], result: Dict[str, Any]) -> Dict[str, Any]:
@@ -551,14 +624,16 @@ def _legacy_record(uid: str, stored: Dict[str, Any], answers: List[int], result:
             "answers": [{"category": q["field"], "question": q["question"], "selectedOption": q["options"][a],
                          "isCorrect": a == q["correct_index"]} for q, a in zip(questions, answers)],
             "scoresByPathway": {f: s["score"] for f, s in result["fields"].items()},
-            "completedAt": SERVER_TIMESTAMP, "isDemoMode": stored.get("demonstration") is True}
+            "completedAt": SERVER_TIMESTAMP, "isDemoMode": stored.get("demonstration") is True,
+            "source": legacy.MIRROR_SOURCE, "sessionId": stored.get("sessionId"),
+            "schemaVersion": legacy.MIRROR_SCHEMA_VERSION}
 
 
 # ------------------------------------------------------------------------------------------------ reads
 def current_session(uid: str) -> Dict[str, Any]:
     snapshot = _snapshot(uid)
     stored = (snapshot.to_dict() or {}) if getattr(snapshot, "exists", False) else None
-    view = session_view(stored)
+    view = session_view(stored if legacy.is_current_session(uid, stored) else None)   # legacy: never shown as current
     config = provider_configuration()
     view["provider"] = {"configured": config.ready, "provider": config.provider_id if config.ready else None,
                         "model": config.model if config.ready else None,
@@ -574,8 +649,8 @@ def trusted_evidence(uid: str) -> Any:
         stored = _read(COLLECTION, uid)
     except AssessmentError:
         return sr.ASSESSMENT_RECORD_UNAVAILABLE
-    if not stored or stored.get("status") != STATUS_SUBMITTED or stored.get("uid") != uid:
-        return None
+    if not legacy.is_current_session(uid, stored) or stored.get("status") != STATUS_SUBMITTED:
+        return None                                   # legacy sessions are never evidence (M6-2)
     result = stored.get("result") or {}
     overall = (result.get("overall") or {}).get("score")
     fields = {f: s.get("score") for f, s in (result.get("fields") or {}).items() if isinstance(s, dict)}

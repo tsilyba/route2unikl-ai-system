@@ -233,6 +233,29 @@ to F-4, staging and production configuration, live AI question generation, five 
   (`pages/user/Announcements.jsx`, in both navigations) lists all of them with "Load more"
   (`GET /api/announcements?offset=&limit=`; `utils/announcementsApi.js`).
 
+**M6-2 legacy compatibility and migration readiness (16 Dec 2026, uncommitted; PROJECT_STATUS.md section 8 AX):**
+- `services/legacy_records.py` decides what is CURRENT: a session counts (resume, save, submit, display, statistics,
+  recommendation and preparation-plan evidence) only if `is_current_session` holds (schemaVersion 1, uid = document
+  ID, session ID, known status, provider provenance, complete question set). Pre-Batch-2 sessions (production has 5
+  under auto IDs) are history only. Test fixtures that seed a session must use the full current schema.
+- Nothing legacy is silently destroyed: starting an assessment over a legacy session at `assessment_sessions/{uid}`,
+  writing the server mirror over a browser-written `ai_assessments/{uid}`, and the first confirmed academic profile
+  over legacy `results` fields each copy the original verbatim into `legacy_archive/{uid}` in the SAME atomic batch
+  (update-time preconditions on both documents). The mirror now carries provenance (`source`, `sessionId`,
+  `schemaVersion`); only marked mirrors (or records of a counted submitted session) are not "legacy".
+- Account deletion also removes `legacy_archive/{uid}`, `spm_results/{uid}` and the student's auto-ID legacy sessions
+  in the same fenced batch. Orphaned records of already-deleted accounts are NOT cleaned up (retention decision).
+- Accounts without a profile: `GET /api/account/profile-status`, `POST /api/account/complete-profile` (backend; the
+  email comes from Firebase Authentication; administrators refused), Dashboard prompt and `/complete-profile`.
+- Registration protection: per-client and global rate limits and App Check verification
+  (`core/registration_protection.py`; required outside the emulator). Integration runs that register many accounts set
+  the two `ROUTE2UNIKL_REGISTRATION_MAX_*` variables high; `backend/scripts/run_disposable_integration.py` does that
+  and is the way to run the disposable integration modules (exit 0 only when every required module passes;
+  RELEASE_READINESS_RUNBOOK.md section 14). A new integration module must be classified in that script.
+- The archive is also limited to 900,000 estimated bytes (beyond: refused, nothing replaced).
+- Frontend configuration (M6-2 completion): never read `import.meta.env.VITE_*` in a module. Browser variables come only
+  from the per-environment selection in `src/utils/browserEnvironment.js` (via `firebase.js`).
+
 ## 6a. Admin module status for the student developer (3 Dec 2026)
 
 - Complete and owner-tested (local emulators): Manage Users and account actions, Manage Programmes (details, intakes,

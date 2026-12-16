@@ -37,9 +37,10 @@ from routes import assessment as assessment_routes  # noqa: E402
 from services import assessment_providers as providers  # noqa: E402
 from services import assessment_service as svc  # noqa: E402
 from services import interest_mapping as im  # noqa: E402
+from services import legacy_records as legacy  # noqa: E402
 from services import program_repository as repo  # noqa: E402
 from services import structured_recommendation as sr  # noqa: E402
-from tests.test_academic_profile import FakeFirestore, FakeRef  # noqa: E402
+from tests.test_academic_profile import FakeBatch, FakeFirestore, FakeRef  # noqa: E402
 from tests.test_auth import ACTIVE_ACCESS_LOOKUP, OTHER_STUDENT_UID, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 
 COMPUTING, HEALTH = "Computing & Digital Technology", "Health & Medical Sciences"
@@ -51,28 +52,8 @@ START, SUBMIT, CURRENT = "/api/assessment/start", "/api/assessment/submit", "/ap
 PROGRESS = "/api/assessment/progress"
 
 
-class FakeBatch:
-    def __init__(self, db):
-        self.db, self.ops = db, []
-
-    def update(self, ref, fields, option=None):
-        self.ops.append(("update", ref, fields, option))
-
-    def set(self, ref, data):
-        self.ops.append(("set", ref, data, None))
-
-    def commit(self, retry=None, timeout=None):
-        for kind, ref, fields, option in self.ops:          # all preconditions first: atomic
-            if kind == "update" and (ref._key() not in self.db.docs or option is None
-                                     or option.last_update_time != self.db.times[ref._key()]):
-                raise google_exceptions.FailedPrecondition("stale")
-        for kind, ref, fields, option in self.ops:
-            (ref.update(fields, option=option) if kind == "update" else ref.set(fields))
-
-
 class BatchFirestore(FakeFirestore):
-    def batch(self):
-        return FakeBatch(self)
+    """FakeFirestore with its atomic batch (create / update / set), shared with tests/test_academic_profile.py."""
 
 
 def programme(pid, category, status="active", title=None):
@@ -596,6 +577,176 @@ class TrustedEvidenceTests(AssessmentTestCase):
             self.assertEqual(len(svc.validate_questions(providers.synthetic_questions(plan), plan)), svc.QUESTION_COUNT)
         plan = svc.blueprint([])
         self.assertEqual(len(svc.validate_questions(providers.synthetic_questions(plan), plan)), svc.QUESTION_COUNT)
+
+
+# ----------------------------------------------------------------------------------------------- M6-2 legacy records
+# The pre-Student-Batch-2 session shape found in production (M6-1): no schemaVersion, `attempts`, `answer_index`.
+LEGACY_SESSION = {"uid": STUDENT_UID, "status": "in_progress", "attempts": 1, "model": "legacy-model",
+                  "generation_ms": 1200, "interests": [COMPUTING], "created_at": NOW,
+                  "questions": [{"id": f"q{i}", "field": COMPUTING, "skill": "Logic", "question": f"Legacy {i}?",
+                                 "options": ["a", "b", "c", "d"], "answer_index": 1} for i in range(10)]}
+# A browser-written ai_assessments record (production shape).
+LEGACY_BROWSER_RECORD = {"userId": STUDENT_UID, "userRole": "spm_leaver", "isDemoMode": True,
+                         "academicSnapshot": [{"subject": "BM", "grade": "A"}],
+                         "answers": [{"category": "x", "question": "q", "selectedOption": "o", "isCorrect": True}],
+                         "scoresByPathway": {"General Logic": 100}, "completedAt": NOW}
+
+
+class LegacyAssessmentTests(AssessmentTestCase):
+    def seed(self, collection, data, uid=STUDENT_UID):
+        self.db.docs[(collection, uid)] = copy.deepcopy(data)
+        self.db.times[(collection, uid)] = NOW - datetime.timedelta(days=30)
+
+    def archive(self):
+        return self.db.docs.get(("legacy_archive", STUDENT_UID))
+
+    def test_a_legacy_session_is_never_shown_as_current_or_resumed(self):
+        self.seed(svc.COLLECTION, {**LEGACY_SESSION, "expiresAt": NOW + datetime.timedelta(hours=1)})
+        current = self.current()
+        current = current.json() if hasattr(current, "json") else current
+        self.assertEqual((current["state"], current["session"]), ("not_started", None))
+        self.assertIsNone(svc.trusted_evidence(STUDENT_UID))
+        response = self.save("legacy-session-id-0000", [None] * 10, 0)
+        self.assertEqual(self.code(response)[1], "ASSESSMENT_SESSION_NOT_FOUND")
+
+    def test_starting_archives_the_legacy_session_verbatim_in_the_same_batch(self):
+        self.seed(svc.COLLECTION, LEGACY_SESSION)
+        body = self.start().json()
+        self.assertEqual((body["state"], body["session"]["attempt"]), ("in_progress", 1), "legacy attempts not counted")
+        stored = self.stored()
+        self.assertEqual(stored["schemaVersion"], 1)
+        for name in ("attempts", "model", "generation_ms", "interests", "created_at"):
+            self.assertNotIn(name, stored)
+        archive = self.archive()
+        self.assertEqual((archive["schemaVersion"], archive["uid"], len(archive["records"])), (1, STUDENT_UID, 1))
+        record = archive["records"][0]
+        self.assertEqual((record["kind"], record["sourceCollection"], record["sourceDocumentId"], record["reason"]),
+                         ("assessment_session", "assessment_sessions", STUDENT_UID, "replaced_by_new_assessment_session"))
+        self.assertEqual(record["data"], LEGACY_SESSION, "verbatim")
+
+    def test_a_legacy_record_changed_during_the_start_is_neither_archived_nor_replaced(self):
+        self.seed(svc.COLLECTION, LEGACY_SESSION)
+        original = FakeRef.get
+
+        def changed_after_read(ref):
+            snapshot = original(ref)
+            if ref.collection == "legacy_archive":
+                self.db.times[(svc.COLLECTION, STUDENT_UID)] = NOW            # a concurrent writer
+            return snapshot
+        with mock.patch.object(FakeRef, "get", changed_after_read):
+            self.assertEqual(self.code(self.start()), (409, "ASSESSMENT_SESSION_CHANGED"))
+        self.assertIsNone(self.archive())
+        self.assertEqual(self.stored(), LEGACY_SESSION)
+
+    def test_a_full_or_unreadable_archive_refuses_instead_of_losing_data(self):
+        self.seed(svc.COLLECTION, LEGACY_SESSION)
+        self.seed("legacy_archive", {"schemaVersion": 1, "uid": STUDENT_UID,
+                                     "records": [{"kind": "results", "data": {}}] * legacy.MAX_ARCHIVED_RECORDS})
+        self.assertEqual(self.code(self.start())[0], 503)
+        self.assertEqual(self.stored(), LEGACY_SESSION)
+        self.seed("legacy_archive", {"schemaVersion": 99, "uid": STUDENT_UID, "records": []})
+        self.assertEqual(self.code(self.start())[0], 503)
+        self.assertEqual(self.stored(), LEGACY_SESSION)
+
+    def test_an_archive_that_would_exceed_the_size_budget_refuses_before_commit(self):
+        """M6-2 completion: the record cap does not bound bytes; Firestore would reject a document over 1 MiB at
+        commit time. The estimated size is checked first, so the workflow refuses and nothing is replaced."""
+        self.seed(svc.COLLECTION, LEGACY_SESSION)
+        large = {"kind": "results", "data": {"text": "x" * 100_000}}
+        self.seed("legacy_archive", {"schemaVersion": 1, "uid": STUDENT_UID, "records": [large] * 9})
+        before = copy.deepcopy(self.archive())
+        self.assertEqual(self.code(self.start())[0], 503)
+        self.assertEqual(self.stored(), LEGACY_SESSION, "the legacy session stays in place")
+        self.assertEqual(self.archive(), before, "the archive is unchanged")
+        # Below the budget the same archive is extended normally.
+        self.seed("legacy_archive", {"schemaVersion": 1, "uid": STUDENT_UID, "records": [large] * 7})
+        self.assertEqual(self.start().status_code, 200)
+        self.assertEqual(len(self.archive()["records"]), 8)
+
+    def test_a_browser_record_is_archived_before_the_server_mirror_replaces_it(self):
+        self.seed(svc.LEGACY_COLLECTION, LEGACY_BROWSER_RECORD)
+        session = self.start().json()["session"]
+        self.assertEqual(self.submit(session["session_id"], answer_key(session)).status_code, 200)
+        mirror = self.stored(collection=svc.LEGACY_COLLECTION)
+        self.assertEqual((mirror["source"], mirror["sessionId"], mirror["schemaVersion"]),
+                         ("assessment_session", session["session_id"], 1))
+        self.assertTrue(legacy.is_session_mirror(STUDENT_UID, mirror))
+        self.assertNotIn("academicSnapshot", [k for k, v in mirror.items() if v])
+        [record] = self.archive()["records"]
+        self.assertEqual((record["kind"], record["data"]), ("ai_assessment", LEGACY_BROWSER_RECORD))
+        # a retake replaces the server's own mirror without archiving it again (no double counting)
+        self.now = NOW + datetime.timedelta(hours=3)
+        session = self.start().json()["session"]
+        self.submit(session["session_id"], answer_key(session))
+        self.assertEqual(len(self.archive()["records"]), 1)
+        self.assertEqual(self.stored(collection=svc.LEGACY_COLLECTION)["sessionId"], session["session_id"])
+
+    def test_a_concurrently_changed_browser_record_fails_the_whole_submission(self):
+        self.seed(svc.LEGACY_COLLECTION, LEGACY_BROWSER_RECORD)
+        session = self.start().json()["session"]
+        original = FakeRef.get
+
+        def changed_after_read(ref):
+            snapshot = original(ref)
+            if ref.collection == "legacy_archive":
+                self.db.times[(svc.LEGACY_COLLECTION, STUDENT_UID)] = NOW + datetime.timedelta(minutes=1)
+            return snapshot
+        with mock.patch.object(FakeRef, "get", changed_after_read):
+            self.assertEqual(self.submit(session["session_id"], answer_key(session)).status_code, 409)
+        self.assertEqual(self.stored()["status"], "in_progress", "nothing applied: atomic")
+        self.assertEqual(self.stored(collection=svc.LEGACY_COLLECTION), LEGACY_BROWSER_RECORD)
+        self.assertIsNone(self.archive())
+
+
+class LegacyClassificationTests(unittest.TestCase):
+    def test_size_estimate_follows_firestore_storage_rules(self):
+        # Firestore's documented example: users/jeff/tasks/my_task_id with four fields is 147 bytes; here the same
+        # rules for a one-level name (collection "tasks", ID "my_task_id": 6 + 11 + 16 = 33 for the name).
+        data = {"type": "Personal", "done": False, "priority": 1, "description": "Learn Cloud Firestore"}
+        self.assertEqual(legacy.estimated_document_size("tasks", "my_task_id", data), 33 + 71 + 32)
+        nested = {"a": {"b": [1, "xy", None, True, datetime.datetime(2026, 1, 1)]}}
+        self.assertEqual(legacy._value_size(nested), 2 + 2 + (8 + 3 + 1 + 1 + 8))
+        self.assertLess(legacy.MAX_ARCHIVE_BYTES, legacy.FIRESTORE_MAX_DOCUMENT_BYTES)
+
+    def test_queue_archive_refuses_an_oversized_new_archive(self):
+        batch = mock.Mock()
+        db = mock.Mock()
+        entry = legacy.archive_entry("results", "results", "u1", None, {"t": "x" * (legacy.MAX_ARCHIVE_BYTES + 1)},
+                                     "r", datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc))
+        with self.assertRaises(legacy.LegacyArchiveError) as caught:
+            legacy.queue_archive(db, batch, "u1", None, [entry], datetime.datetime(2026, 1, 1))
+        self.assertEqual(caught.exception.code, legacy.ARCHIVE_FULL)
+        batch.create.assert_not_called()
+        batch.update.assert_not_called()
+
+    def current(self, **changes):
+        question = {"field": "x", "skill": "s", "mqf_domain": "C1", "question": "q", "options": ["a", "b", "c", "d"],
+                    "correct_index": 0}
+        data = {"schemaVersion": 1, "uid": "u1", "sessionId": "abcdefghijklmnop", "status": "submitted",
+                "provider": "synthetic_demo", "demonstration": False, "questions": [question] * 10}
+        data.update(changes)
+        return data
+
+    def test_current_sessions_need_explicit_schema_and_provenance(self):
+        self.assertTrue(legacy.is_current_session("u1", self.current()))
+        for changes in ({"schemaVersion": None}, {"schemaVersion": True}, {"schemaVersion": 2}, {"uid": "u2"},
+                        {"sessionId": "short"}, {"status": "completed"}, {"provider": ""}, {"demonstration": "no"},
+                        {"questions": [{"answer_index": 1}] * 10}, {"questions": []}):
+            self.assertFalse(legacy.is_current_session("u1", self.current(**changes)), changes)
+        self.assertFalse(legacy.is_current_session("AutoId0001", {**LEGACY_SESSION}))
+        self.assertTrue(legacy.is_current_session("u1", self.current(questions=None), require_questions=False))
+        self.assertFalse(legacy.is_current_session("u1", None))
+
+    def test_mirror_provenance_and_legacy_results(self):
+        mirror = {"source": "assessment_session", "sessionId": "abcdefghijklmnop", "schemaVersion": 1, "userId": "u1"}
+        self.assertTrue(legacy.is_session_mirror("u1", mirror))
+        self.assertFalse(legacy.is_session_mirror("u2", mirror))
+        self.assertFalse(legacy.is_session_mirror("u1", {**mirror, "source": "browser"}))
+        self.assertFalse(legacy.is_session_mirror("u1", LEGACY_BROWSER_RECORD))
+        self.assertTrue(legacy.has_legacy_results({"results": [], "status": "verified"}))
+        self.assertFalse(legacy.has_legacy_results({"results": [], "academicProfile": {"revision": 1}}))
+        with self.assertRaises(legacy.LegacyArchiveError):
+            legacy.validate_archive("u1", {"schemaVersion": 1, "uid": "u2", "records": []})
 
 
 if __name__ == "__main__":

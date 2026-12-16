@@ -42,7 +42,8 @@ from tests.test_auth import ADMIN_UID, bearer  # noqa: E402
 from tests.test_auth import fake_verify_id_token  # noqa: E402
 
 EXTRA = ("programme_drafts", "programme_code_claims", "announcements", "announcement_audit", "users", "results", "ai_assessments",
-         "assessment_sessions")
+         "assessment_sessions", "legacy_archive")
+SESSION_ID = "session-id-0123456789ab"
 NEW_ID = "unikl_test_diploma_new"
 
 
@@ -373,10 +374,19 @@ class OverviewTests(Batch2TestCase):
             self.db.add("users", uid, {"name": SECRET, "email": f"{SECRET}@x.test", "role": role, "currentStep": step,
                                        "hasUploadedResults": uploaded, "chosenInterests": [SECRET]})
         self.db.add("results", "u1", {"status": "manual_entry", "results": [{"subject": SECRET, "grade": "A"}]})
-        self.db.add("ai_assessments", "u1", {"answers": [SECRET]})            # legacy record, also server-scored
+        self.db.add("ai_assessments", "u1", {"answers": [SECRET]})            # unmarked record of a submitted session
+        self.db.add("ai_assessments", "u2", {"answers": [SECRET], "source": "assessment_session",   # M6-2 mirror
+                                             "sessionId": SESSION_ID, "schemaVersion": 1, "userId": "u2"})
         self.db.add("ai_assessments", "u3", {"answers": [SECRET]})            # legacy record only: unverified
-        self.db.add("assessment_sessions", "u1", {"status": "submitted", "demonstration": True, "questions": [SECRET]})
-        self.db.add("assessment_sessions", "u2", {"status": "in_progress", "demonstration": False})
+        current = {"schemaVersion": 1, "sessionId": SESSION_ID, "provider": "synthetic_demo", "questions": [SECRET]}
+        self.db.add("assessment_sessions", "u1", {**current, "uid": "u1", "status": "submitted", "demonstration": True})
+        self.db.add("assessment_sessions", "u2", {**current, "uid": "u2", "status": "in_progress", "demonstration": False})
+        # M6-1 production shapes: a pre-Batch-2 session under an auto ID, and one at the uid without a schema version
+        self.db.add("assessment_sessions", "AutoIdLegacy0001", {"uid": "u3", "status": "in_progress", "model": SECRET})
+        self.db.add("assessment_sessions", "u3", {"uid": "u3", "status": "completed", "questions": [SECRET]})
+        self.db.add("legacy_archive", "u2", {"schemaVersion": 1, "uid": "u2", "records": [
+            {"kind": "assessment_session", "data": {"secret": SECRET}}, {"kind": "ai_assessment", "data": {}},
+            {"kind": "results", "data": {}}]})
         body = self.client.get("/api/admin/dashboard", headers=ADMIN).json()
         text = json.dumps(body)
         self.assertNotIn(SECRET, text)
@@ -388,16 +398,23 @@ class OverviewTests(Batch2TestCase):
                           students["progress"]["hasUploadedResults"], students["results_records"]["manual_entry"],
                           students["assessments"]["completed"]), (3, 2, 1, 1, 2, 1, 1))
         self.assertEqual(students["assessments"], {"completed": 1, "completed_genuine": 0, "completed_demonstration": 1,
-                                                   "in_progress": 1, "other": 0, "legacy_unverified": 1})
+                                                   "in_progress": 1, "legacy_unverified": 2, "legacy_sessions": 3})
+        self.assertEqual(students["results_confirmation"], {"confirmed_profile": 0, "legacy_unconfirmed": 1})
         self.assertEqual(body["programmes"]["active"], 2)
         self.assertEqual((body["programmes"]["resources"], body["programmes"]["draft_count"]), (4, 0))
         self.assertEqual(body["announcements"], {"draft": 0, "published": 0, "archived": 0})
         self.assertIn(("users", tuple(sorted(("role", "currentStep", "hasCompletedProfile", "hasUploadedResults",
                                               "hasViewedRecommendations", "hasCompletedPreparationPlan")))),
                       [(n, tuple(sorted(f))) for n, f in self.db.selects])
-        self.assertIn(("ai_assessments", ()), self.db.selects)
-        self.assertIn(("assessment_sessions", ("demonstration", "status")),
+        self.assertIn(("ai_assessments", ("schemaVersion", "sessionId", "source", "userId")),
                       [(n, tuple(sorted(f))) for n, f in self.db.selects])
+        self.assertIn(("assessment_sessions", ("demonstration", "provider", "schemaVersion", "sessionId", "status", "uid")),
+                      [(n, tuple(sorted(f))) for n, f in self.db.selects])
+
+    def test_an_unreadable_legacy_archive_makes_the_section_unavailable_never_zero(self):
+        self.db.add("legacy_archive", "u9", {"schemaVersion": 2, "uid": "u9", "records": []})
+        body = self.client.get("/api/admin/dashboard", headers=ADMIN).json()
+        self.assertIsNone(body["students"])
 
     def test_an_unreadable_section_is_null_not_invented(self):
         self.db.failing.add("users")

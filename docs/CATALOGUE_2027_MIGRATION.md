@@ -966,6 +966,30 @@ accepted M4-3D5 snapshot are exactly the approved migration (section 1), so migr
 catalogue. The existing executor is emulator-only and bound to the emulator import; production needs a separately
 approved cloud-capable executor (RELEASE_READINESS_RUNBOOK.md section 9; PROJECT_STATUS.md section 8 AW).
 
+### 4.16 M6-2 cloud-capable release tool (16 Dec 2026; implemented and rehearsed on a disposable emulator; NOT run in any cloud project)
+
+[backend/scripts/catalogue_2027_release.py](../backend/scripts/catalogue_2027_release.py) extends this architecture to
+the production-shaped source (the retired JSON, no `status`; PROJECT_STATUS.md section 8 AW):
+
+- **Transformation:** the executor's approved operation set, rebuilt from the committed, fingerprint-bound manifest and
+  reviewed artefact (`rebuild_approved_plan`; T101 blocked), plus `status: active` on the 34 updates and
+  `status: archived` on Science and Arts. Applied to the legacy source (content `9ba7d591…0f2d`) it reproduces EXACTLY
+  the accepted catalogue (`b2c34399…9fd8`, the M4-3D5 snapshot content): 35 IDs, legacy fields preserved except M101's
+  approved title, 34 active + 1 archived, unique codes, reviewed rules only (31 provisional, 3 incomplete; no MIMET-2
+  or other unverified criteria). Any deviation refuses.
+- **Modes:** `emulator` (loopback host, demo- project, no credentials), `staging` (separate project, explicit
+  credentials of that project, outside the repository), `production` (exactly `route2unikl`). No implicit credentials
+  (`GOOGLE_APPLICATION_CREDENTIALS` refused), no emulator variables outside emulator mode, the client checked against
+  the target. **Production apply and rollback are locked** (`PRODUCTION_RELEASE_AUTHORISATION = None`).
+- **plan** (read-only): binds the source content and the 35 update times; **apply**: re-read, exact source and update
+  times, verified lossless backup, one atomic batch of field-level updates with update-time preconditions, one commit,
+  post-verification, never-overwritten record; idempotent (`already_migrated`); **rollback**: only from an exactly
+  migrated catalogue, field-level restore verified against the backup.
+- Tests: `tests/test_catalogue_release.py` (23, fakes) and the disposable rehearsal
+  `integration_tests/test_production_rehearsal_disposable_emulator.py` (16 steps, real emulator): dry run, injected
+  concurrent write rejected atomically, stale plan, apply, idempotent rerun, rollback and re-migration, refused rollback
+  after an edit. Procedure: RELEASE_READINESS_RUNBOOK.md section 10.8.
+
 ### 4.8 Keeping the old and new views consistent
 
 The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),

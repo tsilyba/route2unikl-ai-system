@@ -54,6 +54,12 @@ def plan_for(response_programs, pid, **kwargs):
 
 
 # ======================================================================================= service (pure)
+# M6-2: only a session of the current schema (legacy_records.is_current_session) is evidence.
+_QUESTION = {"field": "x", "skill": "logical_reasoning", "mqf_domain": "C2", "question": "Q?",
+             "options": ["a", "b", "c", "d"], "correct_index": 0}
+CURRENT_SESSION = {"schemaVersion": 1, "provider": "synthetic_demo", "questions": [_QUESTION] * 10}
+
+
 class PlanServiceTests(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch("services.program_repository._get_db", side_effect=AssertionError("no Firestore"))
@@ -241,6 +247,7 @@ class PlanEndpointTests(RecommendationRouteTestCase):
 
     def test_synthetic_scores_are_isolated_on_the_server(self):
         self.db.docs[("assessment_sessions", STUDENT_UID)] = {
+            **CURRENT_SESSION,
             "uid": STUDENT_UID, "sessionId": "session-abcdefghijklmnop", "status": "submitted", "demonstration": True,
             "context": {"fields": [COMPUTING, CREATIVE], "selected_fields": [COMPUTING, CREATIVE]},
             "result": {"overall": {"score": 70.0}, "fields": {COMPUTING: {"score": 33.33}}}}
@@ -257,6 +264,7 @@ class PlanEndpointTests(RecommendationRouteTestCase):
 
     def test_an_assessment_for_previous_interests_is_stale(self):
         self.db.docs[("assessment_sessions", STUDENT_UID)] = {
+            **CURRENT_SESSION,
             "uid": STUDENT_UID, "sessionId": "session-abcdefghijklmnop", "status": "submitted", "demonstration": False,
             "context": {"fields": [CREATIVE], "selected_fields": [CREATIVE]},
             "result": {"overall": {"score": 70.0}, "fields": {CREATIVE: {"score": 100.0}}}}

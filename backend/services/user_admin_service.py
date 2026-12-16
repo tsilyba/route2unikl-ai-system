@@ -27,8 +27,10 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from firebase_admin import auth as firebase_auth
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from core.firebase import initialize_firebase
+from services import legacy_records as legacy
 
 logger = logging.getLogger("user_admin_service")
 
@@ -59,7 +61,8 @@ DETAIL_PROFILE_FIELDS = [
 RESULTS_SUMMARY_FIELDS = ["recordType", "status", "verificationMethod", "updatedAt", "results"]
 # M5-2 (F-2): the summary comes from the server-owned session; the browser-writable ai_assessments record is only
 # reported as present (no field values are read from it).
-SESSION_SUMMARY_FIELDS = ["status", "submittedAt", "createdAt", "demonstration", "attempt"]
+SESSION_SUMMARY_FIELDS = ["status", "submittedAt", "createdAt", "demonstration", "attempt", "schemaVersion", "uid",
+                          "sessionId", "provider"]
 
 PROGRESS_FLAGS = {
     "has_completed_profile": "hasCompletedProfile",
@@ -247,20 +250,31 @@ def _results_summary(snapshot: Any) -> Dict[str, Any]:
     }
 
 
-def _assessment_summary(session_snapshot: Any, legacy_snapshot: Any) -> Dict[str, Any]:
+def _assessment_summary(session_snapshot: Any, legacy_snapshot: Any, uid: str = None, legacy_sessions: int = 0,
+                        archived: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
     """The server-scored assessment (assessment_sessions/{uid}); a legacy ai_assessments record without a submitted
-    session is flagged as unverified and never shown as a completed assessment (M5-2, F-2)."""
-    session = (session_snapshot.to_dict() or {}) if session_snapshot.exists else None
-    status = session.get("status") if session else None
+    session is flagged as unverified and never shown as a completed assessment (M5-2, F-2). M6-2: a session that is not
+    of the current schema (legacy_records.is_current_session) is never shown as current; legacy sessions (at the uid,
+    under auto IDs, or archived) and archived legacy records are counted separately."""
+    raw = (session_snapshot.to_dict() or {}) if session_snapshot.exists else None
+    doc_id = uid if uid is not None else getattr(session_snapshot, "id", None)
+    current = raw if legacy.is_current_session(doc_id, raw, require_questions=False) else None
+    status = current.get("status") if current else None
     submitted = status == "submitted"
+    legacy_data = (legacy_snapshot.to_dict() or {}) if legacy_snapshot.exists else None
+    mirror = legacy_data is not None and (legacy.is_session_mirror(doc_id, legacy_data) or submitted)
+    archived = archived or {}
     return {
         "exists": submitted,
-        "status": status if status in ("submitted", "in_progress") else ("other" if session else None),
-        "submitted_at": _iso_from_datetime(session.get("submittedAt")) if submitted else None,
-        "started_at": _iso_from_datetime(session.get("createdAt")) if session else None,
-        "demonstration": _clean_bool(session.get("demonstration")) if session else None,
-        "attempt": _clean_count_value(session.get("attempt")) if session else None,
-        "legacy_record_unverified": bool(legacy_snapshot.exists) and not submitted,
+        "status": status,
+        "submitted_at": _iso_from_datetime(current.get("submittedAt")) if submitted else None,
+        "started_at": _iso_from_datetime(current.get("createdAt")) if current else None,
+        "demonstration": _clean_bool(current.get("demonstration")) if current else None,
+        "attempt": _clean_count_value(current.get("attempt")) if current else None,
+        "legacy_record_unverified": legacy_data is not None and not mirror,
+        "legacy_sessions": legacy_sessions + (1 if raw is not None and current is None else 0)
+                           + archived.get(legacy.KIND_SESSION, 0),
+        "archived_legacy_records": sum(archived.values()),
     }
 
 
@@ -332,10 +346,25 @@ def get_user_detail(uid: str) -> Dict[str, Any]:
         profile_snapshot = db.collection("users").document(uid).get(field_paths=DETAIL_PROFILE_FIELDS)
         results_snapshot = db.collection("results").document(uid).get(field_paths=RESULTS_SUMMARY_FIELDS)
         session_snapshot = db.collection("assessment_sessions").document(uid).get(field_paths=SESSION_SUMMARY_FIELDS)
-        legacy_snapshot = db.collection("ai_assessments").document(uid).get(field_paths=[])
+        legacy_snapshot = db.collection("ai_assessments").document(uid).get(
+            field_paths=list(legacy.MIRROR_CLASSIFICATION_FIELDS))
+        # Pre-Batch-2 sessions were stored under auto IDs with a `uid` field (M6-1); only their number is used.
+        legacy_sessions = sum(1 for item in db.collection("assessment_sessions")
+                              .where(filter=FieldFilter("uid", "==", uid)).select([]).stream() if item.id != uid)
+        archive_snapshot = db.collection(legacy.ARCHIVE_COLLECTION).document(uid).get()
     except Exception as exc:
         logger.error("Admin user records unavailable: %s", type(exc).__name__)
         raise UserServiceUnavailable() from None
+    # M6-2 completion: an archive that cannot be understood never hides the rest of the account from the administrator
+    # (who may need to act on it). It is reported as unreadable; it stays untouched, and the workflows that would
+    # extend it keep refusing (legacy_records.validate_archive).
+    archived, archive_unreadable = {}, False
+    if archive_snapshot.exists:
+        try:
+            archived = legacy.archive_counts(uid, archive_snapshot.to_dict())
+        except legacy.LegacyArchiveError:
+            logger.error("Admin user detail: legacy archive unreadable (uid=%s)", uid)
+            archive_unreadable = True
 
     profile = (profile_snapshot.to_dict() or {}) if profile_snapshot.exists else None
 
@@ -352,6 +381,7 @@ def get_user_detail(uid: str) -> Dict[str, Any]:
     }
     detail["records"] = {
         "results": _results_summary(results_snapshot),
-        "assessment": _assessment_summary(session_snapshot, legacy_snapshot),
+        "assessment": {**_assessment_summary(session_snapshot, legacy_snapshot, uid, legacy_sessions, archived),
+                       "legacy_archive_unreadable": archive_unreadable},
     }
     return detail

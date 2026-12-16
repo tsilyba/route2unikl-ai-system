@@ -71,8 +71,8 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 | Backend server, day-to-day (local emulators; frontend expects port 8000) | `backend/` (venv active) | Set `ROUTE2UNIKL_FIREBASE_MODE=emulator` and the emulator variables, then `python -m uvicorn main:app --host 127.0.0.1 --port 8000` (see "Backend Firebase mode" below) |
 | Backend OCR dependency (Pillow; without it OCR reports itself unavailable and the OCR tests fail) | `backend/` | `.venv\Scripts\python.exe -m pip install -r requirements-ocr.txt` |
 | Backend tests (mocked: no network, AI or ChromaDB) | `backend/` | `python -m unittest discover -s tests -t . -v` |
-| Firestore rules tests (local emulator, `demo-route2unikl`) | OUTSIDE the repository | `firebase emulators:exec --only firestore --project demo-route2unikl --config <repo>irebase.json "node --test --test-reporter=spec <repo>irestore-tests
-ules.test.mjs"` (the `npm test` script does the same from `firestore-tests/`, which holds a log; use a config with another port while the day-to-day emulator runs on 8080) |
+| Firestore rules tests (local emulator, `demo-route2unikl`) | OUTSIDE the repository | `firebase emulators:exec --only firestore --project demo-route2unikl --config <repo>\firebase.json "node --test --test-reporter=spec <repo>\firestore-tests\rules.test.mjs"` (the `npm test` script does the same from `firestore-tests/`, which holds a log; use a config with another port while the day-to-day emulator runs on 8080) |
+| Disposable integration tests (exit 0 only when every required module passes; 1 on any failure; 2 refused) | OUTSIDE the repository | `firebase emulators:exec --only auth,firestore --project demo-route2unikl-disposable --config <disposable firebase.json: Firestore 8181, Auth 9199, hub 4410> "<repo>\backend\.venv\Scripts\python.exe <repo>\backend\scripts\run_disposable_integration.py --report <file>"` (never the day-to-day emulator; `docs/RELEASE_READINESS_RUNBOOK.md` section 14) |
 | Account-access backfill (dry run; `--apply` needs owner approval outside disposable emulators) | `backend/` | `python -m scripts.account_access_backfill --expect-project <id> [--report <file outside the repo>]` |
 
 Rules tests need the Firebase CLI and Java. Keep `@firebase/rules-unit-testing` on 5.x while using Node 22.
@@ -113,7 +113,7 @@ SDK failure after validation shows the same page with a generic message.
 
 | Mode | Use | Requirements |
 |---|---|---|
-| `emulator` | **Day-to-day development** (local emulators, `demo-route2unikl`) | Vite dev server only, never a build. `VITE_USE_FIREBASE_EMULATORS` unset or exactly `true`; no staging variables. The production values in `frontend/.env` are ignored |
+| `emulator` | **Day-to-day development** (local emulators, `demo-route2unikl`) | Vite dev server only, never a build. `VITE_USE_FIREBASE_EMULATORS` unset or exactly `true`; no staging variables. The production values in `frontend/.env` are ignored and never delivered to the browser |
 | `staging` | A future, separate real Firebase project. **Not available yet** (no staging project exists; M3D-1) | `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` (never `route2unikl`, never `demo-…`) and all six `VITE_STAGING_FIREBASE_*` values of that project, never filled from `VITE_FIREBASE_*`; `VITE_USE_FIREBASE_EMULATORS` unset; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required. The UI offers the backend-managed account workflows; the backend's staging policy decides |
 | `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | The six `VITE_FIREBASE_*` values from `frontend/.env`, with the project exactly `route2unikl`; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required; `VITE_USE_FIREBASE_EMULATORS` and every staging variable unset |
 
@@ -150,9 +150,12 @@ the owner's approval each time. Staging has no start command until a staging pro
 - Never return mock or fallback data to disguise an authentication or authorization failure.
 - Never print, copy or commit credentials: `.env` files, `backend/serviceAccountKey.json`, API keys,
   tokens or user records. Documentation names environment variables, never their values.
-- Never place provider credentials or other secrets in `VITE_*` variables. The Vite dev server delivers
-  every `VITE_*` variable in `frontend/.env` to the browser (even unused ones), and builds inline the ones
-  the code reads. Provider keys belong only in `backend/.env`.
+- Never place provider credentials or other secrets in `VITE_*` variables. Since the M6-2 completion patch Vite exposes
+  no variable by itself (`envPrefix` matches nothing): `vite.config.js` validates the complete environment in Node and
+  hands the browser only the selected environment's variables (`frontend/src/utils/browserEnvironment.js`), so a staging
+  bundle holds no production value and vice versa. Whatever is selected still reaches the browser: a new browser
+  variable must be added to that selection deliberately, and must never be a secret. Provider keys belong only in
+  `backend/.env`.
 - The Firebase web configuration (`VITE_FIREBASE_*`, and the future `VITE_STAGING_FIREBASE_*`) is intentionally public. It identifies the Firebase
   project and is not a provider secret; access is controlled by Firebase Auth, `firestore.rules` and
   API-key restrictions.
@@ -162,8 +165,9 @@ the owner's approval each time. Staging has no start command until a staging pro
 
 - Any deployment: `firebase deploy` (always with `--project route2unikl`; there is no `.firebaserc`), hosting, backend.
 - Seeders and data scripts: `npm run seed`, `scripts/seedPrograms.js`, `scripts/uploadPrograms.js`,
-  `backend/seed_chroma.py`, `scripts/build_master_json.py`, and `backend/scripts/account_access_backfill.py` against
-  any project other than a disposable emulator (its dry run against a cloud project counts as cloud access too).
+  `backend/seed_chroma.py`, `scripts/build_master_json.py`, `backend/scripts/account_access_backfill.py` and
+  `backend/scripts/catalogue_2027_release.py` against any project other than a disposable emulator (their dry runs
+  against a cloud project count as cloud access too; the catalogue tool's production apply is locked in code).
 - Live AI provider calls (the backend assessment endpoint and any future OCR endpoint).
 - Starting the backend with `ROUTE2UNIKL_FIREBASE_MODE=production` or `staging` (it connects to real Firebase).
 - Starting the frontend with `VITE_ROUTE2UNIKL_ENV=production` or `staging` (the browser connects to real Firebase).

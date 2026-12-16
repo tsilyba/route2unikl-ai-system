@@ -113,6 +113,34 @@ class FakeRef:
         self.db.docs[self._key()] = _resolve(copy.deepcopy(data), self._tick())
 
 
+class FakeBatch:
+    """An atomic batch over FakeFirestore: every precondition is checked before any write is applied (M6-2)."""
+
+    def __init__(self, db):
+        self.db, self.ops = db, []
+
+    def update(self, ref, fields, option=None):
+        self.ops.append(("update", ref, fields, option))
+
+    def set(self, ref, data):
+        self.ops.append(("set", ref, data, None))
+
+    def create(self, ref, data):
+        self.ops.append(("create", ref, data, None))
+
+    def commit(self, retry=None, timeout=None):
+        if self.db.write_error:
+            raise self.db.write_error
+        for kind, ref, fields, option in self.ops:
+            if kind == "update" and (ref._key() not in self.db.docs or option is None
+                                     or option.last_update_time != self.db.times[ref._key()]):
+                raise google_exceptions.FailedPrecondition("stale")
+            if kind == "create" and ref._key() in self.db.docs:
+                raise google_exceptions.AlreadyExists("exists")
+        for kind, ref, fields, option in self.ops:
+            getattr(ref, kind)(fields, option=option) if kind == "update" else getattr(ref, kind)(fields)
+
+
 class FakeCollection:
     def __init__(self, db, name):
         self.db, self.name = db, name
@@ -128,9 +156,12 @@ class FakeFirestore:
         self.read_error = self.write_error = None
 
     def collection(self, name):
-        if name not in ("results", "users", "ocr_consents", "assessment_sessions", "ai_assessments"):
+        if name not in ("results", "users", "ocr_consents", "assessment_sessions", "ai_assessments", "legacy_archive"):
             raise AssertionError(f"unexpected collection {name}")
         return FakeCollection(self, name)
+
+    def batch(self):
+        return FakeBatch(self)
 
     def seed_user(self, uid, role):
         self.docs[("users", uid)] = {"name": "Synthetic Student", "role": role}
@@ -350,7 +381,42 @@ class LegacyTests(ProfileTestCase):
         stored = self.db.doc()
         self.assertEqual(stored["academicProfile"]["revision"], 1)
         self.assertEqual(len(stored["results"]), 5)
-        self.assertEqual(self.db.writes, [("update", "results", STUDENT_UID)])
+        # M6-2: the legacy fields are archived verbatim in the same atomic batch before they are replaced
+        self.assertEqual(self.db.writes, [("create", "legacy_archive", STUDENT_UID), ("update", "results", STUDENT_UID)])
+        archive = self.db.docs[("legacy_archive", STUDENT_UID)]
+        self.assertEqual((archive["schemaVersion"], archive["uid"], len(archive["records"])), (1, STUDENT_UID, 1))
+        record = archive["records"][0]
+        self.assertEqual((record["kind"], record["sourceCollection"], record["reason"]),
+                         ("results", "results", "replaced_by_confirmed_academic_profile"))
+        self.assertEqual(record["data"]["results"], self.LEGACY["results"])
+        self.assertEqual(record["data"]["status"], self.LEGACY.get("status", record["data"].get("status")))
+
+    def test_a_second_save_archives_nothing_more(self):
+        self.db.seed(STUDENT_UID, self.LEGACY)
+        self.assertEqual(self.save().status_code, 200)
+        self.assertEqual(self.save(expected_revision=1).status_code, 200)
+        self.assertEqual(len(self.db.docs[("legacy_archive", STUDENT_UID)]["records"]), 1)
+
+    def test_a_legacy_record_changed_concurrently_is_neither_archived_nor_replaced(self):
+        self.db.seed(STUDENT_UID, self.LEGACY)
+        original = FakeRef.get
+
+        def changed_after_read(ref):
+            snapshot = original(ref)
+            if ref.collection == "legacy_archive":
+                self.db.seed(STUDENT_UID, {**self.LEGACY, "status": "manual_entry"})   # a concurrent writer
+            return snapshot
+        with mock.patch.object(FakeRef, "get", changed_after_read):
+            self.assertEqual(self.save().status_code, 409)
+        self.assertNotIn(("legacy_archive", STUDENT_UID), self.db.docs)
+        self.assertNotIn("academicProfile", self.db.doc())
+
+    def test_self_asserted_legacy_labels_are_never_trusted_or_treated_as_consent(self):
+        self.db.seed(STUDENT_UID, {**self.LEGACY, "status": "verified", "recordType": "OFFICIAL_SPM_CERT",
+                                   "verificationMethod": "AI_OCR_GEMINI"})
+        body = self.get()
+        self.assertIsNone(body["profile"], "a legacy record is never a confirmed profile")
+        self.assertNotIn(("ocr_consents", STUDENT_UID), self.db.docs)
 
 
 # --------------------------------------------------------------------------------------------- OCR drafts

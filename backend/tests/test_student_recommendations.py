@@ -200,8 +200,18 @@ class EndpointTests(RecommendationRouteTestCase):
         self.db.docs[("ai_assessments", STUDENT_UID)] = {"userId": STUDENT_UID, "answers": [{"isCorrect": True}] * 10,
                                                         "completedAt": "x", "isDemoMode": False}
         self.assertEqual(self.body()["assessment"]["status"], sr.ASSESSMENT_NOT_ATTEMPTED, "ai_assessments is never read")
+        # M6-2: a pre-Batch-2 session at the same address (no schema version, legacy shape) is never evidence
+        legacy_session = {"uid": STUDENT_UID, "status": "completed", "scores": {COMPUTING: {"percent": 100}},
+                          "result": {"overall": {"score": 100.0}, "fields": {COMPUTING: {"score": 100.0}}},
+                          "questions": [{"answer_index": 0}] * 10}
+        self.db.docs[("assessment_sessions", STUDENT_UID)] = {**legacy_session, "status": "submitted",
+                                                              "sessionId": "session-abcdefghijklmnop"}
+        self.assertEqual(self.body()["assessment"]["status"], sr.ASSESSMENT_NOT_ATTEMPTED, "legacy: never evidence")
+        question = {"field": COMPUTING, "skill": "logical_reasoning", "mqf_domain": "C2", "question": "Q?",
+                    "options": ["a", "b", "c", "d"], "correct_index": 0}
         self.db.docs[("assessment_sessions", STUDENT_UID)] = {
-            "uid": STUDENT_UID, "sessionId": "session-abcdefghijklmnop", "status": "submitted", "demonstration": True,
+            "schemaVersion": 1, "uid": STUDENT_UID, "sessionId": "session-abcdefghijklmnop", "status": "submitted",
+            "provider": "synthetic_demo", "demonstration": True, "questions": [question] * 10,
             "result": {"overall": {"score": 70.0}, "fields": {COMPUTING: {"score": 66.67}}}}
         # Student Batch 3: a synthetic demonstration score is excluded unless the local demonstration workflow runs
         # (emulator mode AND the synthetic provider configured), decided on the server.

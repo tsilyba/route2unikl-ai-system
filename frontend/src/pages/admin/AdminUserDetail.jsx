@@ -40,7 +40,7 @@ import {
   getConfirmation,
 } from '../../utils/adminAccountActions';
 import { AccountBadges, RequestErrorPanel } from './AdminUsers';
-import { assessmentKind } from '../../utils/adminStatistics';
+import { assessmentKind, legacyAssessmentNotes } from '../../utils/adminStatistics';
 
 const NOT_FOUND = new AdminUsersRequestError(404, 'USER_NOT_FOUND');
 
@@ -450,9 +450,7 @@ const AdminUserDetail = () => {
                   {assessment.status === 'in_progress' ? 'An assessment is in progress (not submitted).' : 'No server-scored assessment.'}
                 </p>
               )}
-              {assessment.legacy_record_unverified && (
-                <Note>A legacy assessment record written by the browser exists. It is unverified and is not counted as a completed assessment.</Note>
-              )}
+              {legacyAssessmentNotes(assessment).map((note) => <Note key={note}>{note}</Note>)}
             </div>
           </div>
           <Note>Grades and assessment answers are not shown in the admin area.</Note>

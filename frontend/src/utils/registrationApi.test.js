@@ -430,3 +430,25 @@ describe('registerWithPlan: production (browser plan, unchanged; mocks only, nev
     }
   });
 });
+
+// ------------------------------------------------------------------ M6-2 registration protection
+test('rate limiting and failed bot verification have their own messages (codes only)', async () => {
+  const { registrationResult: result, REGISTRATION_MESSAGES: M } = await import('./registrationApi.js');
+  assert.equal(result(429, { code: 'REGISTRATION_RATE_LIMITED' }).message, M.rateLimited);
+  assert.equal(result(403, { code: 'REGISTRATION_VERIFICATION_FAILED' }).message, M.verification);
+  assert.equal(result(503, { code: 'REGISTRATION_PROTECTION_NOT_CONFIGURED' }).message, M.unavailable);
+});
+
+test('an App Check token is attached only when a provider is configured, and never breaks registration', async () => {
+  const { registerThroughBackend: register, APP_CHECK_HEADER, appCheckHeaders } = await import('./registrationApi.js');
+  const seen = [];
+  const fetchImpl = async (url, init) => { seen.push(init.headers); return { status: 201, json: async () => ({}) }; };
+  const details = { name: 'N', email: 'e@example.test', password: 'Valid-pass-1', role: 'spm_leaver' };
+  await register('http://localhost:8000', details, fetchImpl);
+  await register('http://localhost:8000', details, fetchImpl, async () => 'app-check-token');
+  await register('http://localhost:8000', details, fetchImpl, async () => { throw new Error('provider down'); });
+  assert.equal(seen[0][APP_CHECK_HEADER], undefined);
+  assert.equal(seen[1][APP_CHECK_HEADER], 'app-check-token');
+  assert.equal(seen[2][APP_CHECK_HEADER], undefined, 'no token: the backend decides (it refuses where required)');
+  assert.deepEqual(await appCheckHeaders(null), {});
+});

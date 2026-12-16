@@ -51,6 +51,22 @@ export const REGISTRATION_MESSAGES = {
   tooLarge: 'The registration details are too long. Please shorten them and try again.',
   network: "We couldn't reach the Route2UniKL server. Please check your connection and try again.",
   failed: 'Registration failed. Please try again.',
+  rateLimited: 'Too many registration attempts. Please wait a while and try again.',
+  verification: 'We could not verify this registration request. Please reload the page and try again.',
+};
+
+// M6-2: the backend's bot protection (Firebase App Check, an owner decision; not enabled by default) reads this header.
+export const APP_CHECK_HEADER = 'X-Firebase-AppCheck';
+
+/** Headers carrying an App Check token from `getToken` (async; resolves to a string), or {} (never throws). */
+export const appCheckHeaders = async (getToken) => {
+  if (typeof getToken !== 'function') return {};
+  try {
+    const token = await getToken();
+    return typeof token === 'string' && token ? { [APP_CHECK_HEADER]: token } : {};
+  } catch {
+    return {};
+  }
 };
 
 const FIELD_LABELS = {
@@ -79,11 +95,14 @@ export const registrationResult = (status, body) => {
   if (status === 503) return { ok: false, message: REGISTRATION_MESSAGES.unavailable };
   if (status === 404) return { ok: false, message: REGISTRATION_MESSAGES.notAvailable };
   if (status === 413) return { ok: false, message: REGISTRATION_MESSAGES.tooLarge };
+  if (status === 429) return { ok: false, message: REGISTRATION_MESSAGES.rateLimited };
+  if (status === 403 && code === 'REGISTRATION_VERIFICATION_FAILED') return { ok: false, message: REGISTRATION_MESSAGES.verification };
   return { ok: false, message: REGISTRATION_MESSAGES.failed };
 };
 
 /** POST the registration to the backend; resolves to { ok, message } and never rejects. */
-export const registerThroughBackend = async (baseUrl, { name, email, password, role }, fetchImpl = fetch) => {
+export const registerThroughBackend = async (baseUrl, { name, email, password, role }, fetchImpl = fetch,
+  getAppCheckToken = null) => {
   const passwordProblem = passwordValidationMessage(password);
   if (passwordProblem) {
     return { ok: false, message: passwordProblem };
@@ -92,7 +111,7 @@ export const registerThroughBackend = async (baseUrl, { name, email, password, r
   try {
     response = await fetchImpl(`${baseUrl}${REGISTRATION_PATH}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await appCheckHeaders(getAppCheckToken)) },
       body: JSON.stringify({ name, email, password, role }),
     });
   } catch {

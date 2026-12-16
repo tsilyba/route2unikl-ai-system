@@ -33,10 +33,12 @@ from firebase_admin import exceptions as firebase_exceptions  # noqa: E402
 from google.api_core import exceptions as google_exceptions  # noqa: E402
 from google.cloud.firestore import SERVER_TIMESTAMP  # noqa: E402
 
+from core import registration_protection as protection  # noqa: E402
 from core.firebase import FirebaseConfigError  # noqa: E402
 from routes import registration as registration_routes  # noqa: E402
 from services import registration_service as registration  # noqa: E402
-from tests.test_firebase_config import VALID_EMULATOR_ENV, firebase_env  # noqa: E402
+from tests.test_firebase_config import VALID_EMULATOR_ENV, VALID_STAGING_ENV, firebase_env  # noqa: E402
+from tests.test_auth import ACTIVE_ACCESS_LOOKUP, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 
 # Sentinels that must never appear in logs, errors or responses.
 PASSWORD = "Sentinel-Pass-91f2"
@@ -113,7 +115,7 @@ class FakeDocument:
     def __init__(self, store, collection, doc_id):
         self.store, self.key = store, (collection, doc_id)
 
-    def get(self):
+    def get(self, field_paths=None):
         with self.store.lock:
             return FakeSnapshot(self.store.docs.get(self.key))
 
@@ -492,6 +494,12 @@ class RegistrationRouteTests(RegistrationTestBase):
         app.include_router(registration_routes.router, prefix="/api/account")
         self.client = TestClient(app)
         self.ready = self.patch("routes.registration._emulator_ready", return_value=True)
+        # M6-2: the registration rate limiter is process-wide; these route tests use generous limits and a fresh
+        # window (the limits themselves are tested in RegistrationProtectionTests).
+        protection.LIMITER.reset()
+        self.addCleanup(protection.LIMITER.reset)
+        self.patch("core.registration_protection.DEFAULT_PER_CLIENT", new=1000)
+        self.patch("core.registration_protection.DEFAULT_GLOBAL", new=10000)
 
     def post(self, body=None, env=VALID_EMULATOR_ENV, **kwargs):
         if body is None:
@@ -706,6 +714,158 @@ class EmulatorReadinessTests(unittest.TestCase):
                                                    "role": "spm_leaver"})
         self.assertEqual((response.status_code, response.json()), (503, {"code": "REGISTRATION_UNAVAILABLE"}))
         self.mocks["service"].assert_not_called()
+
+
+# ------------------------------------------------------------------- M6-2 registration protection
+class RegistrationProtectionTests(RegistrationRouteTests):
+    def body(self, n=0):
+        return {"name": NAME, "email": f"student{n}@example.test", "password": PASSWORD, "role": "form_4_5"}
+
+    def test_the_per_client_limit_is_enforced_before_any_firebase_call(self):
+        self.patch("core.registration_protection.DEFAULT_PER_CLIENT", new=2)
+        self.assertEqual([self.post(self.body(n)).status_code for n in range(2)], [201, 201])
+        calls = len(self.auth.create_kwargs)
+        response = self.post(self.body(9))
+        self.assertEqual((response.status_code, response.json()), (429, {"code": "REGISTRATION_RATE_LIMITED"}))
+        self.assertEqual(response.headers["Retry-After"], "3600")
+        self.assertEqual(len(self.auth.create_kwargs), calls, "no Firebase call once limited")
+        self.assertEqual(self.post({"name": "x"}).status_code, 429, "invalid attempts count too")
+
+    def test_the_global_limit(self):
+        self.patch("core.registration_protection.DEFAULT_GLOBAL", new=1)
+        self.assertEqual(self.post(self.body(1)).status_code, 201)
+        self.assertEqual(self.post(self.body(2)).status_code, 429)
+
+    def test_an_invalid_limit_disables_registration(self):
+        with mock.patch.dict("os.environ", {protection.ENV_PER_CLIENT: "unlimited"}):
+            response = self.post(self.body())
+        self.assertEqual((response.status_code, response.json()["code"]), (503, protection.NOT_CONFIGURED))
+        self.assertEqual(self.auth.create_kwargs, [])
+
+    def test_outside_the_emulator_bot_protection_is_required(self):
+        self.patch("routes.registration.registration_enabled", return_value=True)
+        response = self.post(self.body(), env=VALID_STAGING_ENV)
+        self.assertEqual((response.status_code, response.json()["code"]), (503, protection.NOT_CONFIGURED))
+        with mock.patch.dict("os.environ", {protection.ENV_BOT_PROTECTION: "none"}):
+            self.assertEqual(self.post(self.body(), env=VALID_STAGING_ENV).status_code, 503)
+        self.assertEqual(self.auth.create_kwargs, [])
+
+    def test_app_check_tokens_are_verified(self):
+        self.patch("routes.registration.registration_enabled", return_value=True)
+        verified = []
+
+        def verify(token):
+            if token != "valid-app-check-token":
+                raise ValueError("invalid token")
+            verified.append(token)
+            return {"app_id": "test"}
+        self.patch("firebase_admin.app_check.verify_token", side_effect=verify)
+        with mock.patch.dict("os.environ", {protection.ENV_BOT_PROTECTION: "app_check"}):
+            missing = self.post(self.body(1), env=VALID_STAGING_ENV)
+            wrong = self.post(self.body(2), env=VALID_STAGING_ENV, headers={protection.APP_CHECK_HEADER: "forged"})
+            good = self.post(self.body(3), env=VALID_STAGING_ENV,
+                             headers={protection.APP_CHECK_HEADER: "valid-app-check-token"})
+        self.assertEqual([r.status_code for r in (missing, wrong, good)], [403, 403, 201])
+        self.assertEqual(missing.json()["code"], protection.VERIFICATION_FAILED)
+        self.assertEqual(verified, ["valid-app-check-token"])
+        self.assertEqual(len(self.auth.create_kwargs), 1, "only the verified request reached Firebase")
+
+
+class RegistrationProtectionUnitTests(unittest.TestCase):
+    def test_configuration_defaults_by_mode(self):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            self.assertTrue(protection.configuration("emulator").ready)
+            self.assertEqual(protection.configuration("emulator").bot_protection, "none")
+            for mode in ("staging", "production", None):
+                self.assertFalse(protection.configuration(mode).ready, mode)
+        with mock.patch.dict("os.environ", {protection.ENV_BOT_PROTECTION: "app_check"}, clear=True):
+            self.assertTrue(protection.configuration("production").ready)
+        with mock.patch.dict("os.environ", {protection.ENV_BOT_PROTECTION: "captcha"}, clear=True):
+            self.assertFalse(protection.configuration("emulator").ready)
+        for value in ("0", "101", "-1", "5.0"):
+            with mock.patch.dict("os.environ", {protection.ENV_PER_CLIENT: value}, clear=True):
+                self.assertFalse(protection.configuration("emulator").ready, value)
+
+    def test_sliding_window(self):
+        now = [1000.0]
+        limiter = protection.RateLimiter(clock=lambda: now[0])
+        self.assertEqual([limiter.check("a", 2, 10) for _ in range(3)], [True, True, False])
+        self.assertTrue(limiter.check("b", 2, 10), "clients are separate")
+        now[0] += protection.WINDOW_SECONDS + 1
+        self.assertTrue(limiter.check("a", 2, 10), "the window slides")
+        self.assertNotIn("127.0.0.1", protection.client_key("127.0.0.1", "register"))
+
+    def test_bot_token_verification_fails_closed(self):
+        config = protection.Configuration("app_check", 5, 30, ())
+        self.assertFalse(protection.verify_bot_token(config, None, verifier=lambda t: True))
+        self.assertFalse(protection.verify_bot_token(config, "x" * 5000, verifier=lambda t: True))
+        self.assertFalse(protection.verify_bot_token(config, "t", verifier=mock.Mock(side_effect=RuntimeError("down"))))
+        self.assertTrue(protection.verify_bot_token(config, "t", verifier=lambda t: {"app_id": "a"}))
+        self.assertFalse(protection.verify_bot_token(protection.Configuration(None, 5, 30, ()), "t", verifier=lambda t: 1))
+
+
+# ------------------------------------------------------------------- M6-2 profile completion
+class ProfileCompletionTests(RegistrationTestBase):
+    STATUS, COMPLETE = "/api/account/profile-status", "/api/account/complete-profile"
+
+    def setUp(self):
+        super().setUp()
+        app = FastAPI()
+        app.include_router(registration_routes.router, prefix="/api/account")
+        self.client = TestClient(app)
+        self.patch("routes.registration._emulator_ready", return_value=True)
+        self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
+        self.patch("core.auth._ensure_firebase_app")
+        self.access = self.patch("core.student_access.read_record_or_refuse", return_value=ACTIVE_ACCESS_LOOKUP)
+        protection.LIMITER.reset()
+        self.addCleanup(protection.LIMITER.reset)
+        self.auth.add_existing(STUDENT_UID, "student@example.test")
+        self.auth.users[STUDENT_UID].custom_claims = None
+
+    def call(self, method, url, token="student-token", **kwargs):
+        with firebase_env(VALID_EMULATOR_ENV):
+            return getattr(self.client, method)(url, headers=bearer(token), **kwargs)
+
+    def test_a_student_without_a_profile_completes_it_once(self):
+        self.assertEqual(self.call("get", self.STATUS).json(), {"profile": "missing"})
+        response = self.call("post", self.COMPLETE, json={"name": NAME, "role": "spm_leaver"})
+        self.assertEqual((response.status_code, response.json()), (201, {"status": "profile_completed"}))
+        stored = self.store.doc("users", STUDENT_UID)
+        self.assertEqual({k: v for k, v in stored.items() if k != "createdAt"},
+                         {"name": NAME, "email": "student@example.test", "role": "spm_leaver"})
+        self.assertIs(stored["createdAt"], SERVER_TIMESTAMP)
+        self.assertEqual(self.call("get", self.STATUS).json(), {"profile": "present"})
+        again = self.call("post", self.COMPLETE, json={"name": "Someone Else", "role": "form_4_5"})
+        self.assertEqual((again.status_code, again.json()["code"]), (409, "PROFILE_EXISTS"))
+        self.assertEqual(self.store.doc("users", STUDENT_UID)["name"], NAME, "an existing profile is never changed")
+
+    def test_administrators_are_never_asked_to_create_a_student_profile(self):
+        self.assertEqual(self.call("get", self.STATUS, token="admin-token").json(), {"profile": "not_required"})
+        response = self.call("post", self.COMPLETE, token="admin-token", json={"name": NAME, "role": "spm_leaver"})
+        self.assertEqual((response.status_code, response.json()["code"]), (403, "PROFILE_NOT_REQUIRED"))
+        self.auth.users[STUDENT_UID].custom_claims = {"admin": True}             # claim granted after sign-in
+        response = self.call("post", self.COMPLETE, json={"name": NAME, "role": "spm_leaver"})
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.store.docs, {})
+
+    def test_the_client_cannot_choose_the_email_uid_or_extra_fields(self):
+        for body in ({"name": NAME, "role": "spm_leaver", "email": "other@example.test"},
+                     {"name": NAME, "role": "spm_leaver", "uid": "other"}, {"name": "", "role": "spm_leaver"},
+                     {"name": NAME, "role": "admin"}, ["not", "an", "object"]):
+            self.assertEqual(self.call("post", self.COMPLETE, json=body).status_code, 422, body)
+        self.assertEqual(self.store.docs, {})
+
+    def test_a_signed_out_or_restricted_account_is_refused(self):
+        with firebase_env(VALID_EMULATOR_ENV):
+            self.assertEqual(self.client.post(self.COMPLETE, json={"name": NAME, "role": "spm_leaver"}).status_code, 401)
+        from services import account_access_service as access
+        self.access.return_value = access.RecordLookup("valid", access.AccessRecord("disabled", 2))
+        self.assertEqual(self.call("post", self.COMPLETE, json={"name": NAME, "role": "spm_leaver"}).status_code, 403)
+        self.assertEqual(self.store.docs, {})
+
+    def test_profile_completion_is_rate_limited_per_account(self):
+        codes = [self.call("post", self.COMPLETE, json={"name": "", "role": "spm_leaver"}).status_code for _ in range(6)]
+        self.assertEqual(codes, [422] * 5 + [429])
 
 
 if __name__ == "__main__":

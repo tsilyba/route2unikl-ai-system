@@ -8,6 +8,7 @@ import ForgotPassword from './pages/auth/ForgotPassword';
 import Layout from './components/Layout';
 import AllPrograms from './pages/user/AllPrograms';
 import Announcements from './pages/user/Announcements';
+import CompleteProfile from './pages/user/CompleteProfile';
 import Profile from './pages/user/Profile';
 import Dashboard from './pages/user/Dashboard';
 import LandingPage from './pages/LandingPage';
@@ -48,6 +49,7 @@ function App() {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/all-programs" element={<AllPrograms />} />
           <Route path="/announcements" element={<Announcements />} />
+          <Route path="/complete-profile" element={<CompleteProfile />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/profile-ingestion" element={<ProfileIngestion />} />
           <Route path="/upload-results" element={<UploadResults />} />

@@ -395,6 +395,19 @@ describe('production mode', () => {
     }
   });
 
+  test('a mixed or mismatched production configuration is refused (M6-2 completion)', () => {
+    // Every value must belong to route2unikl: values copied from another project (staging, demo or any other) fail.
+    assertRefused(productionEnv({ VITE_FIREBASE_AUTH_DOMAIN: 'r2u-staging-test.firebaseapp.com' }), /VITE_FIREBASE_AUTH_DOMAIN must be the production project's own domain/);
+    assertRefused(productionEnv({ VITE_FIREBASE_AUTH_DOMAIN: 'demo-route2unikl.firebaseapp.com' }), /own domain/);
+    assertRefused(productionEnv({ VITE_FIREBASE_STORAGE_BUCKET: 'r2u-staging-test.firebasestorage.app' }), /VITE_FIREBASE_STORAGE_BUCKET must be the production project's own bucket/);
+    assertRefused(productionEnv({ VITE_FIREBASE_MESSAGING_SENDER_ID: 'route2unikl' }), /VITE_FIREBASE_MESSAGING_SENDER_ID must be the production project number/);
+    assertRefused(productionEnv({ VITE_FIREBASE_APP_ID: '1:100000000001:web:0123456789abcdef' }), /VITE_FIREBASE_APP_ID must be a web app ID of the same project/);
+    assertRefused(productionEnv({ VITE_FIREBASE_APP_ID: 'not-an-app-id' }), /VITE_FIREBASE_APP_ID/);
+    for (const domain of ['route2unikl.firebaseapp.com', 'route2unikl.web.app']) {
+      assert.equal(resolveFirebaseEnvironment(productionEnv({ VITE_FIREBASE_AUTH_DOMAIN: domain })).projectId, 'route2unikl');
+    }
+  });
+
   test('missing production configuration is refused', () => {
     for (const name of Object.values(PRODUCTION_CONFIG_VARIABLES)) {
       assertRefused(without(productionEnv(), name), new RegExp(`${name} must be set for production mode`));
@@ -744,10 +757,15 @@ describe('firebase.js and main.jsx wiring (static source checks)', () => {
   const read = (relative) => readFileSync(join(srcDir, relative), 'utf8');
   const firebaseSource = code(read('firebase.js'));
 
-  test('firebase.js passes every environment variable by name', () => {
-    for (const name of ENVIRONMENT_VARIABLE_NAMES) {
-      assert.ok(firebaseSource.includes(`${name}: import.meta.env.${name},`), name);
+  test('firebase.js reads no VITE_* variable from import.meta.env, only the validated browser constant (M6-2)', () => {
+    // Every variable reaches the browser only through __ROUTE2UNIKL_BROWSER_ENV__ (utils/browserEnvironment.js),
+    // which holds the selected environment's variables alone; import.meta.env supplies only Vite's DEV flag.
+    for (const name of ENVIRONMENT_VARIABLE_NAMES.filter((variable) => variable !== 'DEV')) {
+      assert.ok(!firebaseSource.includes(`import.meta.env.${name}`), name);
     }
+    assert.deepEqual([...new Set(firebaseSource.match(/import\.meta\.env\.[A-Z_][A-Z0-9_]*/g))], ['import.meta.env.DEV']);
+    assert.match(firebaseSource, /\{ \.\.\.__ROUTE2UNIKL_BROWSER_ENV__, DEV: import\.meta\.env\.DEV \}/);
+    assert.match(firebaseSource, /if \(__ROUTE2UNIKL_BROWSER_ENV_ERROR__\) \{\s*throw new FirebaseEnvironmentError/);
   });
 
   test('firebase.js never reads the whole import.meta.env object', () => {

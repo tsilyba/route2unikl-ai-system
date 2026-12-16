@@ -13,7 +13,7 @@ import AdminIcon from '../../components/admin/AdminIcons';
 import { ADMIN_AUDIT_PATH, ADMIN_NAV_ITEMS } from '../../components/admin/adminNavigation';
 import { fetchAdminDashboard } from '../../utils/adminProgrammesApi';
 import { formatDateTime, getOperationLabel, getRuleStateLabel } from '../../utils/adminProgrammes';
-import { assessmentStatistics } from '../../utils/adminStatistics';
+import { assessmentStatistics, resultsConfirmation } from '../../utils/adminStatistics';
 
 const formatVerifiedAt = (date) =>
   date instanceof Date ? date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' }) : null;
@@ -87,6 +87,7 @@ const Statistics = () => {
               <Tile label="SPM leavers" value={students.by_student_type.spm_leaver} />
               <Tile label="Form 4/5" value={students.by_student_type.form_4_5} />
               <Tile label="Results records (self-reported)" value={students.results_records.manual_entry + students.results_records.verified + students.results_records.other} />
+              {resultsConfirmation(students).map((tile) => <Tile key={tile.key} label={tile.label} value={tile.value} />)}
               {assessmentStatistics(students).map((tile) => <Tile key={tile.key} label={tile.label} value={tile.value} />)}
               <Tile label="Results uploaded" value={students.progress.hasUploadedResults} />
               <Tile label="Viewed recommendations" value={students.progress.hasViewedRecommendations} />

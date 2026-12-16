@@ -44,8 +44,9 @@ from tests.test_auth import ADMIN_UID, STUDENT_UID, bearer, fake_verify_id_token
 from tests.test_firebase_config import VALID_EMULATOR_ENV, firebase_env  # noqa: E402
 
 DATA = actions.STUDENT_DATA_COLLECTIONS
-ALL_PRESENT = {name: True for name in DATA}
-ALL_ABSENT = {name: False for name in DATA}
+LEGACY = actions.LEGACY_DATA_KEY
+ALL_PRESENT = {**{name: True for name in DATA}, LEGACY: False}
+ALL_ABSENT = {**{name: False for name in DATA}, LEGACY: False}
 
 
 class DeletionTestBase(ActionTestBase):
@@ -54,7 +55,9 @@ class DeletionTestBase(ActionTestBase):
             self.store.put(name, uid, {"marker": f"{name}-content"})
 
     def data(self, uid=TARGET):
-        return {name: self.store.data(name, uid) is not None for name in DATA}
+        legacy = any(doc_id != uid and (entry or {}).get("uid") == uid
+                     for doc_id, entry in self.store.all("assessment_sessions").items())
+        return {**{name: self.store.data(name, uid) is not None for name in DATA}, LEGACY: legacy}
 
     def delete(self, uid=TARGET, confirm=None):
         return actions.delete_account(uid, ADMIN_UID, uid if confirm is None else confirm)
@@ -78,6 +81,8 @@ class DeletionFlowTests(DeletionTestBase):
             ("users", "delete"), ("results", "delete"), ("ai_assessments", "delete"),
             ("ocr_consents", "delete"),                 # Student Batch 1B: the result-slip consent record
             ("assessment_sessions", "delete"),          # Student Batch 2: the server-owned assessment session
+            ("legacy_archive", "delete"),               # M6-2: archived legacy records
+            ("spm_results", "delete"),                  # M6-2: the obsolete pre-2026 results collection
             ("account_access", "update", "deleting"),   # the same atomic batch fences the record
             ("auth", "deleted"),                        # only after the data is confirmed gone
             ("account_access", "update", "deleted"),    # the tombstone, last
@@ -95,6 +100,21 @@ class DeletionFlowTests(DeletionTestBase):
         self.assertEqual(audit["after"], {"auth": "missing", "record": "deleted", "version": 4,
                                           "sessionsValidAfterSet": False})
 
+    def test_legacy_auto_id_sessions_are_deleted_in_the_same_fenced_batch(self):
+        """M6-1: production holds pre-Batch-2 sessions under auto IDs with a `uid` field; M6-2 deletes them with the
+        account (never another student's)."""
+        self.student(record=ACTIVE)
+        self.with_data(collections=("users", "legacy_archive"))
+        for doc_id, uid in (("AutoIdLegacy0001", TARGET), ("AutoIdLegacy0002", TARGET), ("AutoIdOther0001", "other-uid")):
+            self.store.put("assessment_sessions", doc_id, {"uid": uid, "status": "in_progress"})
+        self.assertTrue(self.delete().view.state == "deleted")
+        self.assertIsNone(self.store.data("assessment_sessions", "AutoIdLegacy0001"))
+        self.assertIsNone(self.store.data("assessment_sessions", "AutoIdLegacy0002"))
+        self.assertIsNotNone(self.store.data("assessment_sessions", "AutoIdOther0001"), "another student's record")
+        [audit] = self.audits()
+        self.assertEqual((audit["dataPresentBefore"][LEGACY], audit["dataPresentAfter"][LEGACY]), (True, False))
+        self.assertEqual(self.data(), ALL_ABSENT)
+
     def test_a_disabled_student_is_deleted(self):
         self.student(record=DISABLED, disabled=True)
         self.with_data(collections=("users",))
@@ -102,8 +122,7 @@ class DeletionFlowTests(DeletionTestBase):
         self.assertNotIn(("auth", "disabled"), self.timeline(), "already disabled")
         self.assertEqual(self.data(), ALL_ABSENT)
         self.assertEqual(self.record(), {"state": "deleted", "version": 5})
-        self.assertEqual(self.audits()[0]["dataPresentBefore"], {"users": True, "results": False, "ai_assessments": False,
-                                                              "ocr_consents": False, "assessment_sessions": False})
+        self.assertEqual(self.audits()[0]["dataPresentBefore"], {**ALL_ABSENT, "users": True})
 
     def test_a_student_without_documents_is_deleted_without_an_empty_batch(self):
         self.student(record=ACTIVE)
@@ -348,8 +367,7 @@ class DeletionRecoveryTests(DeletionTestBase):
             error = self.assert_error(actions.OPERATION_INCOMPLETE, self.delete)
         self.assertEqual((error.failed_step, error.reason), (actions.STEP_VERIFY, "DATA_REMAINS"))
         [audit] = self.audits()
-        self.assertEqual(audit["dataPresentAfter"], {"users": False, "results": True, "ai_assessments": False,
-                                                 "ocr_consents": False, "assessment_sessions": False})
+        self.assertEqual(audit["dataPresentAfter"], {**ALL_ABSENT, "results": True})
         # The tombstone is final, so a resume does not delete the late document: it reports it, never success.
         error = self.assert_error(actions.OPERATION_INCOMPLETE, self.delete)
         self.assertEqual((error.failed_step, error.reason), (actions.STEP_CONFIRM_DATA_REMOVED, "DATA_REMAINS"))
@@ -553,7 +571,7 @@ class IncompleteDeletionListTests(DeletionTestBase):
         [audit] = self.audits()
         self.assertNotIn(EMAIL, repr(audit))
         self.assertNotIn("content", repr(audit), "document contents are never copied")
-        self.assertEqual(set(audit["dataPresentBefore"]), set(DATA))
+        self.assertEqual(set(audit["dataPresentBefore"]), set(DATA) | {LEGACY})
 
 
 # ---------------------------------------------------------------------------- routes

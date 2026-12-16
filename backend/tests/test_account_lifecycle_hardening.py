@@ -48,8 +48,8 @@ from tests.test_auth import ADMIN_UID, bearer, fake_verify_id_token  # noqa: E40
 from tests.test_firebase_config import VALID_EMULATOR_ENV, firebase_env  # noqa: E402
 
 DATA = actions.STUDENT_DATA_COLLECTIONS
-ALL_PRESENT = {name: True for name in DATA}
-ALL_ABSENT = {name: False for name in DATA}
+ALL_PRESENT = {**{name: True for name in DATA}, actions.LEGACY_DATA_KEY: False}
+ALL_ABSENT = {**{name: False for name in DATA}, actions.LEGACY_DATA_KEY: False}
 NOW = 1_800_000_000          # the server's "now" for recent-sign-in checks (2027-01-15T08:00:00Z)
 S = 1_800_000_000            # reference second for the session-threshold boundary cases (as in the rules suite)
 
@@ -653,7 +653,7 @@ class SelfDeletionServiceTests(ActionTestBase):
             self.store.put(name, uid, {"marker": f"{name}-content"})
 
     def data(self, uid=TARGET):
-        return {name: self.store.data(name, uid) is not None for name in DATA}
+        return {**{name: self.store.data(name, uid) is not None for name in DATA}, actions.LEGACY_DATA_KEY: False}
 
     def test_a_student_deletes_their_own_active_account_with_the_m3b3_steps(self):
         self.student(record=ACTIVE)
@@ -792,7 +792,7 @@ class SelfDeletionRouteTests(ActionTestBase):
             return self.client.post(self.URL, headers=headers, json={"confirm_uid": TARGET} if body is None else body)
 
     def data(self):
-        return {name: self.store.data(name, TARGET) is not None for name in DATA}
+        return {**{name: self.store.data(name, TARGET) is not None for name in DATA}, actions.LEGACY_DATA_KEY: False}
 
     def assert_untouched(self):
         self.assertIn(TARGET, self.auth.users)

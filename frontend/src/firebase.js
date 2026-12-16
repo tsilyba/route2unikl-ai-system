@@ -2,7 +2,9 @@
 import { deleteApp, initializeApp } from "firebase/app";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
-import { CONFIGURATION_FAILURE, firebaseModuleExports, initializeFirebaseClients } from "./utils/firebaseEnvironment";
+import {
+  CONFIGURATION_FAILURE, FirebaseEnvironmentError, firebaseModuleExports, initializeFirebaseClients,
+} from "./utils/firebaseEnvironment";
 import { resolveApiBaseUrl } from "./utils/apiBaseUrl";
 import { capabilitiesFor } from "./utils/environmentCapabilities";
 
@@ -11,17 +13,24 @@ import { capabilitiesFor } from "./utils/environmentCapabilities";
 // utils/firebaseEnvironment.js). An invalid configuration initialises nothing, and an SDK failure
 // afterwards counts as not initialised: auth and db are null, firebaseConfigError explains why
 // (in fixed words, never the SDK's), and main.jsx shows that message instead of the app.
-// Each variable is read by name so a build inlines only these, never the whole import.meta.env.
+// M6-2 completion (strict environment isolation; utils/browserEnvironment.js): this module never reads a VITE_*
+// variable from import.meta.env (Vite exposes none). vite.config.js validated the COMPLETE environment in Node and
+// defined __ROUTE2UNIKL_BROWSER_ENV__ with only the selected environment's variables (a staging bundle holds no
+// production value and vice versa), or __ROUTE2UNIKL_BROWSER_ENV_ERROR__ with the reason it was refused (dev server).
+// Both are validated again here; nothing falls back to another environment.
 // M5-2: the backend address (VITE_ROUTE2UNIKL_API_BASE_URL; utils/apiBaseUrl.js) is validated FIRST. An invalid or
 // missing value in staging/production is a configuration failure: Firebase is not initialised and the error page
 // is shown (no default, no fallback to another environment). Emulator mode defaults to http://localhost:8000.
+/* global __ROUTE2UNIKL_BROWSER_ENV__, __ROUTE2UNIKL_BROWSER_ENV_ERROR__ */
+const browserEnv = Object.freeze({ ...__ROUTE2UNIKL_BROWSER_ENV__, DEV: import.meta.env.DEV });
+
 let apiBaseUrl = null;
 let apiConfigurationError = null;
 try {
-  apiBaseUrl = resolveApiBaseUrl({
-    VITE_ROUTE2UNIKL_ENV: import.meta.env.VITE_ROUTE2UNIKL_ENV,
-    VITE_ROUTE2UNIKL_API_BASE_URL: import.meta.env.VITE_ROUTE2UNIKL_API_BASE_URL,
-  });
+  if (__ROUTE2UNIKL_BROWSER_ENV_ERROR__) {
+    throw new FirebaseEnvironmentError(__ROUTE2UNIKL_BROWSER_ENV_ERROR__);
+  }
+  apiBaseUrl = resolveApiBaseUrl(browserEnv);
 } catch (error) {
   apiConfigurationError = error;
 }
@@ -29,24 +38,7 @@ try {
 const firebase = apiConfigurationError
   ? Object.freeze({ ok: false, reason: CONFIGURATION_FAILURE, error: apiConfigurationError })
   : initializeFirebaseClients(
-  {
-    DEV: import.meta.env.DEV,
-    VITE_ROUTE2UNIKL_ENV: import.meta.env.VITE_ROUTE2UNIKL_ENV,
-    VITE_USE_FIREBASE_EMULATORS: import.meta.env.VITE_USE_FIREBASE_EMULATORS,
-    VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY,
-    VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-    VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    VITE_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-    VITE_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID,
-    VITE_ROUTE2UNIKL_STAGING_PROJECT_ID: import.meta.env.VITE_ROUTE2UNIKL_STAGING_PROJECT_ID,
-    VITE_STAGING_FIREBASE_API_KEY: import.meta.env.VITE_STAGING_FIREBASE_API_KEY,
-    VITE_STAGING_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_STAGING_FIREBASE_AUTH_DOMAIN,
-    VITE_STAGING_FIREBASE_PROJECT_ID: import.meta.env.VITE_STAGING_FIREBASE_PROJECT_ID,
-    VITE_STAGING_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_STAGING_FIREBASE_STORAGE_BUCKET,
-    VITE_STAGING_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_STAGING_FIREBASE_MESSAGING_SENDER_ID,
-    VITE_STAGING_FIREBASE_APP_ID: import.meta.env.VITE_STAGING_FIREBASE_APP_ID,
-  },
+  browserEnv,
   { initializeApp, deleteApp, getAuth, getFirestore, connectAuthEmulator, connectFirestoreEmulator },
 );
 

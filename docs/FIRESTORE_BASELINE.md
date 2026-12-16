@@ -75,6 +75,14 @@ bundled JSON and merge-wrote the 35 programmes from the browser.
 
 `list` queries on `users`, `results` and `ai_assessments` are denied for everyone, even when filtered to the caller's own uid.
 
+> **M6-2 (16 Dec 2026, rules unchanged):** `legacy_archive/{uid}` (verbatim copies of replaced legacy records, backend
+> only), the obsolete `spm_results` collection and pre-Batch-2 `assessment_sessions` documents under auto IDs (found in
+> production by M6-1) match no allow rule: the catch-all denies every browser read, write and query, for owners, other
+> students, Admin-claim clients and signed-out clients. Asserted by the rules suite section 19
+> (`firestore-tests/account-access.suite.mjs`; 109 tests).
+> M6-2 completion review: no rules change. The archive is backend-only, bounded (40 records, 900,000 estimated
+> bytes) and deleted with the account (RELEASE_READINESS_RUNBOOK.md section 15).
+
 ### Validation details
 
 **`users/{uid}`**, written by `Register.jsx` (create); `ProfileIngestion.jsx`, `ManualGradeEntry.jsx`,

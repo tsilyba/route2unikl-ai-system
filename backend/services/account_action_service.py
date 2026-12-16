@@ -36,9 +36,11 @@ the whole operation succeeded:
            check_admin_before_data_deletion   the admin claim is re-read: never delete an administrator
            check_no_nested_data   none of the student's documents has subcollections (deleting a document
                              would orphan them); otherwise stop
-           delete_student_data   ONE atomic Firestore batch deletes users/, results/, ai_assessments/ and
+           delete_student_data   ONE atomic Firestore batch deletes users/, results/, ai_assessments/,
                              ocr_consents/{uid} (the result-slip reading consent record, Student Batch 1B),
-                             fenced by the record (version + 1 with a precondition): all or nothing
+                             assessment_sessions/{uid}, legacy_archive/{uid} and spm_results/{uid} (M6-2), plus
+                             every pre-Batch-2 assessment_sessions document whose `uid` field names the student
+                             (auto IDs, M6-1), fenced by the record (version + 1 with a precondition): all or nothing
            confirm_data_removed   the documents are re-read and must all be absent
            check_admin_before_auth_deletion   the admin claim is re-read again
            delete_auth       the Firebase Authentication account is deleted (already gone counts as done)
@@ -138,7 +140,12 @@ ACTIONS = (DISABLE, ENABLE, DELETE)
 
 # The student-owned documents a deletion removes: {collection}/{uid}. No other student data store exists
 # (no Firebase Storage, Realtime Database, backend files or ChromaDB student data; see PROJECT_STATUS.md).
-STUDENT_DATA_COLLECTIONS = ("users", "results", "ai_assessments", "ocr_consents", "assessment_sessions")
+STUDENT_DATA_COLLECTIONS = ("users", "results", "ai_assessments", "ocr_consents", "assessment_sessions",
+                            "legacy_archive", "spm_results")
+# M6-2: pre-Batch-2 assessment sessions are stored under auto IDs with a `uid` field (found in production, M6-1).
+LEGACY_SESSIONS_COLLECTION = "assessment_sessions"
+LEGACY_DATA_KEY = "legacy_assessment_sessions"
+MAX_LEGACY_DOCUMENTS = 400
 
 # Account states shown to administrators
 STATE_ACTIVE = "active"
@@ -722,10 +729,18 @@ def _activate_record(run: _Run) -> None:
 
 
 # ---------------------------------------------------------------------- deletion steps (M3B-3)
+def _legacy_session_ids(db, uid: str) -> List[str]:
+    """IDs of the student's pre-Batch-2 sessions stored under auto IDs (the `uid` field names the student)."""
+    return sorted(snapshot.id for snapshot in db.collection(LEGACY_SESSIONS_COLLECTION)
+                  .where(filter=FieldFilter("uid", "==", uid)).stream() if snapshot.id != uid)
+
+
 def _data_present(db, uid: str) -> Dict[str, bool]:
     """Which student-owned documents exist (existence only; their contents are never used)."""
     try:
-        return {name: db.collection(name).document(uid).get().exists for name in STUDENT_DATA_COLLECTIONS}
+        present = {name: db.collection(name).document(uid).get().exists for name in STUDENT_DATA_COLLECTIONS}
+        present[LEGACY_DATA_KEY] = bool(_legacy_session_ids(db, uid))
+        return present
     except Exception as exc:
         logger.error("Account actions: Firestore unavailable reading student data (uid=%s): %s", uid, type(exc).__name__)
         raise _StepFailure(REASON_STORE_UNAVAILABLE) from None
@@ -764,8 +779,10 @@ def _check_not_admin(run: _Run) -> None:
 def _check_no_nested_data(run: _Run) -> None:
     """Deleting a Firestore document does not delete its subcollections; none must exist."""
     try:
-        for name in STUDENT_DATA_COLLECTIONS:
-            if any(True for _ in run.db.collection(name).document(run.uid).collections()):
+        targets = [(name, run.uid) for name in STUDENT_DATA_COLLECTIONS]
+        targets += [(LEGACY_SESSIONS_COLLECTION, doc_id) for doc_id in _legacy_session_ids(run.db, run.uid)]
+        for name, doc_id in targets:
+            if any(True for _ in run.db.collection(name).document(doc_id).collections()):
                 logger.error("Account actions: student document has subcollections; stopped (uid=%s, collection=%s)",
                              run.uid, name)
                 raise _StepFailure(REASON_NESTED_DATA)
@@ -783,7 +800,15 @@ def _delete_data(run: _Run) -> None:
     if not any(_data_present(run.db, run.uid).values()):
         return  # deleted by an earlier attempt
     try:
-        change = access.delete_documents_during_deletion(run.uid, snapshot, STUDENT_DATA_COLLECTIONS)
+        legacy_ids = _legacy_session_ids(run.db, run.uid)
+    except Exception as exc:
+        logger.error("Account actions: legacy session lookup failed (uid=%s): %s", run.uid, type(exc).__name__)
+        raise _StepFailure(REASON_STORE_UNAVAILABLE) from None
+    if len(legacy_ids) > MAX_LEGACY_DOCUMENTS:
+        raise _StepFailure(REASON_STORE_UNAVAILABLE)
+    extra = {"extra_documents": [(LEGACY_SESSIONS_COLLECTION, doc_id) for doc_id in legacy_ids]} if legacy_ids else {}
+    try:
+        change = access.delete_documents_during_deletion(run.uid, snapshot, STUDENT_DATA_COLLECTIONS, **extra)
     except access.AccountAccessError as exc:
         raise _StepFailure(REASON_RECORD_CHANGED if exc.code == access.STALE_RECORD else REASON_STORE_UNAVAILABLE) from None
     run.version = change.version

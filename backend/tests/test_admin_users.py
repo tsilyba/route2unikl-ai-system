@@ -127,10 +127,18 @@ def default_documents():
         },
         # M5-2 (F-2): the admin summary comes from the server-owned session; s_legacy has only a legacy record.
         "assessment_sessions": {
-            "s_spm": {"uid": "s_spm", "status": "submitted", "demonstration": True, "attempt": 2,
+            "s_spm": {"schemaVersion": 1, "uid": "s_spm", "sessionId": "session-id-0123456789ab",
+                      "provider": "synthetic_demo", "status": "submitted", "demonstration": True, "attempt": 2,
                       "createdAt": datetime(2026, 3, 6, 10, 30, tzinfo=timezone.utc),
                       "submittedAt": datetime(2026, 3, 6, 11, 0, tzinfo=timezone.utc),
                       "questions": [{"correct_index": 0, "stem": SECRET_ANSWER}], "answers": [0], "result": {}},
+            # M6-1 production shape: a pre-Batch-2 session under an auto ID with a `uid` field
+            "AutoIdLegacy0001": {"uid": "s_legacy", "status": "in_progress", "model": "legacy-model",
+                                 "questions": [{"answer_index": 1, "question": SECRET_ANSWER}]},
+        },
+        "legacy_archive": {
+            "s_legacy": {"schemaVersion": 1, "uid": "s_legacy", "records": [
+                {"kind": "assessment_session", "data": {"question": SECRET_ANSWER}}, {"kind": "results", "data": {}}]},
         },
         "ai_assessments": {
             "s_legacy": {"userId": "s_legacy", "answers": [{"selectedOption": SECRET_ANSWER}], "isDemoMode": False},
@@ -190,6 +198,20 @@ class FakeCollection:
 
     def document(self, doc_id):
         return FakeDocumentRef(self._store, self._name, doc_id)
+
+    def where(self, filter=None):                       # M6-2: equality queries (legacy sessions by `uid` field)
+        store, name = self._store, self._name
+
+        class Query:
+            def select(self, fields):
+                return self
+
+            def stream(self):
+                store.reads.append((name, "query:" + filter.field_path, ()))
+                for doc_id, data in store.data.get(name, {}).items():
+                    if data.get(filter.field_path) == filter.value:
+                        yield FakeSnapshot(doc_id, data, [])
+        return Query()
 
 
 class FakeFirestore:
@@ -490,7 +512,8 @@ class DetailTests(AdminUsersTestBase):
             "assessment": {
                 "exists": True, "status": "submitted", "submitted_at": "2026-03-06T11:00:00Z",
                 "started_at": "2026-03-06T10:30:00Z", "demonstration": True, "attempt": 2,
-                "legacy_record_unverified": False,
+                "legacy_record_unverified": False, "legacy_sessions": 0, "archived_legacy_records": 0,
+                "legacy_archive_unreadable": False,
             },
         })
 
@@ -499,6 +522,24 @@ class DetailTests(AdminUsersTestBase):
         assessment = self.detail("s_legacy").json()["records"]["assessment"]
         self.assertEqual((assessment["exists"], assessment["status"], assessment["legacy_record_unverified"]),
                          (False, None, True))
+        # M6-2: the auto-ID pre-Batch-2 session and the archived one are legacy, never current
+        self.assertEqual((assessment["legacy_sessions"], assessment["archived_legacy_records"]), (2, 2))
+        self.assertNotIn(SECRET_ANSWER, self.detail("s_legacy").text)
+
+    def test_an_unreadable_archive_never_hides_the_account_from_the_administrator(self):
+        """M6-2 completion: a legacy_archive document that cannot be understood is reported, not a 503 for the whole
+        detail (the administrator may need to act on the account); its content is never returned."""
+        documents = default_documents()
+        documents["legacy_archive"]["s_legacy"] = {"schemaVersion": 99, "uid": "s_legacy",
+                                                   "records": [{"kind": "unknown", "data": {"x": SECRET_ANSWER}}]}
+        self.firestore = FakeFirestore(documents)
+        self.get_db.return_value = self.firestore
+        response = self.detail("s_legacy")
+        self.assertEqual(response.status_code, 200)
+        assessment = response.json()["records"]["assessment"]
+        self.assertEqual((assessment["legacy_archive_unreadable"], assessment["archived_legacy_records"]), (True, 0))
+        self.assertEqual(assessment["legacy_sessions"], 1, "the auto-ID legacy session is still counted")
+        self.assertNotIn(SECRET_ANSWER, response.text)
 
     def test_detail_never_returns_grades_answers_scores_or_credentials(self):
         text = self.detail("s_spm").text
@@ -519,7 +560,8 @@ class DetailTests(AdminUsersTestBase):
             "results": {"exists": False, "record_type": None, "status": None, "verification_method": None,
                         "subject_count": None, "updated_at": None},
             "assessment": {"exists": False, "status": None, "submitted_at": None, "started_at": None,
-                           "demonstration": None, "attempt": None, "legacy_record_unverified": False},
+                           "demonstration": None, "attempt": None, "legacy_record_unverified": False,
+                           "legacy_sessions": 0, "archived_legacy_records": 0, "legacy_archive_unreadable": False},
         })
 
     def test_detail_handles_legacy_roles(self):
@@ -538,11 +580,13 @@ class DetailTests(AdminUsersTestBase):
 
     def test_detail_reads_use_field_masks(self):
         self.detail("s_spm")
-        reads = {collection: field_paths for collection, _, field_paths in self.firestore.reads}
+        reads = {collection: field_paths for collection, doc_id, field_paths in self.firestore.reads
+                 if not str(doc_id).startswith("query:") and collection != "legacy_archive"}
         self.assertEqual(reads["users"], tuple(user_admin_service.DETAIL_PROFILE_FIELDS))
         self.assertEqual(reads["results"], tuple(user_admin_service.RESULTS_SUMMARY_FIELDS))
         self.assertEqual(reads["assessment_sessions"], tuple(user_admin_service.SESSION_SUMMARY_FIELDS))
-        self.assertEqual(reads["ai_assessments"], (), "presence only: no field of the legacy record is read")
+        self.assertEqual(reads["ai_assessments"], ("source", "sessionId", "schemaVersion", "userId"),
+                         "provenance only: no content of the record is read")
         self.assertNotIn("questions", reads["assessment_sessions"])
         self.assertNotIn("answers", reads["assessment_sessions"])
 

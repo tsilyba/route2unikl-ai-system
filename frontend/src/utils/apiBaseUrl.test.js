@@ -45,7 +45,7 @@ test('unsafe or malformed addresses are refused, and messages never repeat the v
 test('the API address is validated before Firebase is initialised and the client uses it', () => {
   const firebase = readFileSync(new URL('../firebase.js', import.meta.url), 'utf8');
   assert.ok(firebase.indexOf('resolveApiBaseUrl(') < firebase.indexOf('initializeFirebaseClients('), 'validated first');
-  assert.match(firebase, /VITE_ROUTE2UNIKL_API_BASE_URL: import\.meta\.env\.VITE_ROUTE2UNIKL_API_BASE_URL/);
+  assert.match(firebase, /resolveApiBaseUrl\(browserEnv\)/, 'the address comes from the validated browser constant (M6-2)');
   const client = readFileSync(new URL('./apiClient.js', import.meta.url), 'utf8');
   assert.doesNotMatch(client, /localhost:8000/, 'no hard-coded backend address');
   assert.match(client, /apiBaseUrl/);
