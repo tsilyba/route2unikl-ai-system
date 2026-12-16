@@ -1,7 +1,7 @@
 # Route2UniKL — Staging and Production Readiness Runbook (M5-2)
 
-Status (16 Dec 2026): **accepted and committed (M5-2); prepared and verified locally only.** No staging project exists, nothing has been deployed,
-and production Firebase has never been contacted by this work. Every step below that touches a cloud project needs the
+Status (16 Dec 2026): **accepted and committed (M5-2); prepared and verified locally only.** No staging project exists and nothing has been deployed.
+Production Firebase was contacted once, strictly read-only, for the M6-1 inspection on 16 Dec 2026 (section 9). Every step below that touches a cloud project needs the
 owner's explicit approval at the time (CLAUDE.md, "Actions that require explicit owner approval").
 
 ## 1. Environments
@@ -167,3 +167,94 @@ accounts, test announcements (archived) and all other UAT records excluded from 
 No staging project; no approved assessment provider and live RAG unverified; provisional/incomplete catalogue rules,
 T101 and R03/R04 (MIMET-2) source verification; production policy decisions (which workflows production enables, and
 backend registration with rate limiting and bot protection); hosting, HTTPS and monitoring; real-device testing.
+
+## 9. Production inspection findings and migration plan (M6-1, 16 Dec 2026)
+
+Read-only inspection of `route2unikl` with a dedicated impersonated read-only service account
+(PROJECT_STATUS.md section 8 AW; sanitised evidence in `m61-cloud-inspection-20261216T125832Z`, outside the
+repository). Counts only; nothing was written.
+
+### 9.1 Production state that the release must handle
+
+| Item | Production state | Required treatment |
+|---|---|---|
+| `programs` (35) | Legacy pre-2027 catalogue, identical to the retired JSON; no `status` or 2027 fields; all 35 invalid for the current backend | The approved catalogue migration BEFORE any current backend serves production. It adds 7 fields to 34 programmes, renames M101 and archives Science and Arts; T101 stays out. Its result must equal the accepted catalogue (M4-3D5 content). |
+| Firebase Authentication (11; 1 administrator) | All enabled; no claim anomalies | Unchanged. Not exported into or out of any environment. |
+| `account_access` | None | Backfill (section 3): 11 records, all `active`, the administrator included; nothing inconsistent or orphaned |
+| `users` (7) | Compatible. 1 document has legacy `interests` / `latestAssessmentId`. 4 accounts (the administrator and 3 others) have no profile | Preserve unchanged. Verify in staging how the current app treats a signed-in account without a profile. |
+| `results` (6) | Legacy only (no `academicProfile`); 3 carry self-asserted `verified`/OCR values (S2); 1 without a profile | Preserve unchanged. Never back-filled or trusted. Students confirm their results through the academic-profile page. |
+| `ai_assessments` (11) | Legacy browser records (`isDemoMode`, client `isCorrect`); 3 orphaned (owners deleted, S4) | Preserve as `legacy_unverified` (never scored or used). Owner decision on the 3 orphans (delete after backup, per the deletion policy). |
+| `assessment_sessions` (5) | Pre-Batch-2 schema (auto IDs, no `schemaVersion`, Gemini-generated); the current dashboard would miscount them | Code change first: count only current-schema sessions (`schemaVersion` 1, ID = uid) and report legacy ones separately. Owner decision: keep, quarantine or delete after backup (privacy review: Gemini-generated content). |
+| `spm_results` (2) | Obsolete; no code reads it; browser access denied | Owner decision: keep (inaccessible) or delete after backup. Never migrated. |
+| Database protection | PITR off, delete protection off, no composite indexes | Owner decision before the first write: enable delete protection and PITR (7 days), and confirm the billing plan for managed exports. |
+| Auth safeguards | Email/Password; enumeration protection on; no reCAPTCHA, sign-up quota, blocking functions or MFA | Registration safeguards (rate limiting or bot protection) before production registration; MFA for the administrator recommended |
+
+**Excluded from every cloud migration:**
+- the fictional draft Z98;
+- synthetic student and administrator accounts, test announcements, synthetic assessments and test academic profiles;
+- disposable-emulator fixtures;
+- emulator catalogue edits made after the M4-3D5 snapshot;
+- any emulator export.
+
+The cloud migration touches only `programs` (approved tooling, reviewed artefact) and creates `account_access` records
+from production's own Authentication accounts. Production is never replaced with an emulator export.
+
+### 9.2 Blockers
+
+1. **A cloud-capable catalogue executor (staging/production modes).** Bound to the inspected cloud update times, with a
+   read-only post-check against the accepted content. The existing executor is emulator-only.
+2. **Admin dashboard handling of legacy `assessment_sessions`**, plus owner decisions on the legacy collections
+   (orphaned `ai_assessments`, `assessment_sessions`, `spm_results`).
+3. **Staging project, hosting, HTTPS and monitoring.**
+4. **Production registration safeguards**, and the reviewed policy change that moves production registration to the
+   backend in the same release as the rules (section 2).
+5. **Backup prerequisites:** billing plan for exports, an export bucket, and decisions on PITR and delete protection.
+6. **Catalogue verification:** T101, MIMET-2 and provisional rules stay as they are and are shown with their state.
+7. **Live assessment provider and RAG** unverified; device testing outstanding.
+
+### 9.3 Recommended sequence (each step separately approved)
+
+1. **M6-2 (code, emulator-tested):**
+   - the cloud-capable catalogue executor (dry run by default; exact project confirmation; update-time preconditions;
+     T101 excluded; post-check);
+   - legacy-session handling in the dashboard;
+   - optional, owner-approved clean-up tooling for the legacy collections (create-only reports, delete only listed IDs).
+2. **Staging (M3D-1):**
+   - a separate project in `asia-southeast1`; Email/Password only; separate service accounts (a read-only inspector and
+     a backend runtime account);
+   - fictional accounts and fictional records reproducing every production shape (legacy programmes, users with legacy
+     fields, legacy results, ai_assessments, pre-Batch-2 sessions, spm_results, accounts without profiles, one
+     administrator);
+   - seed the legacy catalogue with the approved importer, then rehearse the full production sequence below end to end,
+     including rollback.
+3. **Production (owner-executed or owner-approved, in this order):**
+   1. backups (9.4);
+   2. catalogue migration dry run, review, apply and post-check (compatible with the existing browser readers: they
+      ignore the new fields);
+   3. backfill dry run, review, apply and verify `ready_for_hardened_rules: true`;
+   4. backend with the production policy change (backend registration);
+   5. rules deploy (same release);
+   6. frontend production build and hosting;
+   7. smoke tests with the owner's accounts only;
+   8. FIRESTORE_BASELINE.md evidence;
+   9. read-only re-inspection (M6-1 scripts) to confirm the expected counts.
+   Capability activation in production stays blocked until steps 1–9 and the registration safeguards are verified.
+
+### 9.4 Backup and rollback
+
+- **Before the first production write (owner):**
+  - managed Firestore export of the whole database
+    (`gcloud firestore export gs://<restricted bucket in asia-southeast1>/<timestamp> --project route2unikl`). It
+    contains private student data: restricted access, no public access, never copied into the repository;
+  - record the deployed rules (Rules history in the console);
+  - record a read-only fingerprint of `programs` (IDs, update times, content);
+  - optionally enable PITR (7-day recovery) and delete protection.
+  - Firebase Authentication is not modified by any step, so no password-hash export is needed. If one is ever made,
+    it is sensitive and stored encrypted outside the repository.
+- **Rollback:**
+  - **Catalogue:** the executor's recorded before-state, or `gcloud firestore import --collection-ids=programs` from the
+    export. The legacy browser readers keep working either way.
+  - **Backfill:** additive; delete only the records listed as created, or leave them.
+  - **Rules:** redeploy the previous release.
+  - **Backend and frontend:** redeploy the previous versions. Order: frontend, rules, backend.
+  - **Clean-up of legacy collections:** only after a verified export; restore from that export if needed.

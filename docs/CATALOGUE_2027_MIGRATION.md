@@ -957,6 +957,15 @@ original import's update times and refuses a re-imported baseline as divergent.
 - `--export-on-exit` writes only on a clean shutdown (Ctrl+C), not when the process is killed or the machine stops.
 - Commands are in [PROJECT_STATUS.md](PROJECT_STATUS.md) section 8 AK.
 
+### 4.15 Production catalogue state (M6-1 read-only inspection, 16 Dec 2026)
+
+Production `programs` (`route2unikl`) holds the 35 pre-2027 records, identical to the retired JSON on all 18 legacy
+fields, with none of the 2027 fields (`status`, `programme_code`, `institute`, `source_document`, `source_as_at`,
+`application_intakes`, `eligibility`); no T101, no duplicates, every alternative resolves. Its differences from the
+accepted M4-3D5 snapshot are exactly the approved migration (section 1), so migrating production reproduces the accepted
+catalogue. The existing executor is emulator-only and bound to the emulator import; production needs a separately
+approved cloud-capable executor (RELEASE_READINESS_RUNBOOK.md section 9; PROJECT_STATUS.md section 8 AW).
+
 ### 4.8 Keeping the old and new views consistent
 
 The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),
