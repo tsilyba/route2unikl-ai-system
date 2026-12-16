@@ -38,7 +38,7 @@ from google.api_core import exceptions as google_exceptions  # noqa: E402
 from routes import assessment as assessment_routes  # noqa: E402
 from services import program_repository  # noqa: E402
 from services import recommendation_service as rs  # noqa: E402
-from tests.test_auth import STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
+from tests.test_auth import ACTIVE_ACCESS_LOOKUP, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 from tests.test_program_repository import SECRET, FakeCollection, FakeFirestore, json_fixture_records  # noqa: E402
 
 BASELINE = json.loads((BACKEND_DIR / "tests" / "fixtures" / "recommendation_baseline_m43.json")
@@ -658,7 +658,7 @@ class RetiredEndpointTests(unittest.TestCase):
         self.client = TestClient(app)
         for target, kwargs in (("core.auth.firebase_auth.verify_id_token", {"side_effect": fake_verify_id_token}),
                                ("core.auth._ensure_firebase_app", {}),
-                               ("core.student_access._emulator_mode", {"return_value": False}),
+                               ("core.student_access.read_record_or_refuse", {"return_value": ACTIVE_ACCESS_LOOKUP}),
                                ("services.program_repository._get_db",
                                 {"side_effect": AssertionError("no programme read")}),
                                ("services.recommendation_service.calculate_program_recommendations",

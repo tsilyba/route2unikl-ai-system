@@ -602,7 +602,10 @@ class AuthenticationEndpointTests(FirebaseTestBase):
                 response = self.get("/api/auth/me", "student-token", env)
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json(), {"uid": "student-uid", "is_admin": False})
-                with self.assertLogs("auth", level="WARNING"):  # "Admin access denied" for the two 403s
+                # M5-2: the current administrator status (Auth account + account_access) is checked separately
+                # (tests/test_admin_authorisation.py); here it is "a current, active administrator".
+                with self.assertLogs("auth", level="WARNING"), \
+                        mock.patch("core.auth.verify_current_admin", return_value=None):
                     for token, status_code in (("student-token", 403), ("string-admin-token", 403),
                                                ("admin-token", 200)):
                         self.assertEqual(self.get("/api/admin/verify", token, env).status_code, status_code)
@@ -939,10 +942,11 @@ class LifecycleGateTests(unittest.TestCase):
         with firebase_env(VALID_EMULATOR_ENV):
             self.assertTrue(admin_account_actions.account_actions_enabled())
 
-    def test_the_strict_student_data_check_is_not_enabled_in_staging(self):
+    def test_the_strict_student_data_check_has_no_mode_exemption(self):
+        """M5-2 (F-4): the account-access check is enforced in every mode, staging and production included."""
         from core import student_access
-        with mock.patch("core.student_access.core_firebase.initialized_config", return_value=STAGING_CONFIG):
-            self.assertFalse(student_access._emulator_mode())
+        self.assertFalse(hasattr(student_access, "_emulator_mode"))
+        self.assertIn("every mode", student_access.require_student_data_access.__doc__)
 
     def test_main_mounts_no_lifecycle_route_in_staging_or_production(self):
         def lifecycle_paths(env):

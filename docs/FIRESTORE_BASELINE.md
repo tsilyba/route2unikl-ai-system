@@ -8,7 +8,8 @@
 | Project alias | None (no `.firebaserc`). Always pass `--project route2unikl`. |
 | Rules introduced in | M1.5B, commit `2287868` |
 | Production deployment | 22 November 2026 (MYT), owner-reported |
-| Rules tests | [`firestore-tests/rules.test.mjs`](../firestore-tests/rules.test.mjs): 12 suites, 44 tests |
+| Rules tests | [`firestore-tests/rules.test.mjs`](../firestore-tests/rules.test.mjs) → `account-access.suite.mjs`: 20 suites, 107 tests (M5-2) |
+| **Repository rules vs deployed rules (M5-2)** | The repository `firestore.rules` now contain the account-access guard (F-1), no browser `users` delete (F-3) and no browser `ai_assessments` writes (F-2). **They are NOT deployed.** Production still runs the M1.5B rules described in sections 2-4 until the release in [RELEASE_READINESS_RUNBOOK.md](RELEASE_READINESS_RUNBOOK.md) (backfill first). |
 | Related documents | [CLAUDE.md](../CLAUDE.md) · [PROJECT_STATUS.md](PROJECT_STATUS.md) |
 
 Evidence labels (Repo-verified, Emulator tests, Browser smoke test, Console, Rules Playground,
@@ -58,6 +59,11 @@ bundled JSON and merge-wrote the 35 programmes from the browser.
 5. 44 emulator tests cover the new rules (section 4.2).
 
 ## 2. Current collection permissions
+
+> **M5-2 repository rules (not deployed):** every allowed operation on `users`, `results` and `ai_assessments` also
+> requires an active, well-formed `account_access/{uid}` record and a session newer than its `sessionsValidAfter`
+> (`isActiveOwner`); `users` has no `delete`; `ai_assessments` is `get` only; `account_access` is backend-only. The
+> table below describes the DEPLOYED (M1.5B) rules until the M5-2 rules are released.
 
 | Path | Not signed in | Owner (student) | Another student | Browser user with `admin: true` | Admin SDK (FastAPI, scripts) |
 |---|---|---|---|---|---|
@@ -224,8 +230,11 @@ These were simulations in the Firebase Console, not application tests.
 ## 5. Change procedure for future rules changes
 
 1. Change `firestore.rules` only within an approved milestone.
-2. Add or update emulator tests and run `npm test` in `firestore-tests/`. All tests must pass, and
-   each new protection needs a negative control (a test that fails without it).
+2. Add or update emulator tests and run them. All tests must pass, and each new protection needs a negative
+   control (a test that fails without it). Run the Firebase CLI from OUTSIDE the repository (CLAUDE.md):
+   `firebase emulators:exec --only firestore --project demo-route2unikl --config <repo>/firebase.json
+   "node --test --test-reporter=spec <repo>/firestore-tests/rules.test.mjs"` (use a configuration with another port
+   when the day-to-day emulator is running on 8080).
 3. Review the rules diff and the test output with the project owner.
 4. Back up the currently published production rules outside Git.
 5. Run the dry run: `firebase deploy --only firestore:rules --project route2unikl --dry-run`.
@@ -266,6 +275,13 @@ These were simulations in the Firebase Console, not application tests.
   a protected FastAPI account-deletion endpoint, then remove the client `allow delete`. M3C: the endpoint
   exists for the local emulators only, and the client delete is removed from the test-only experimental
   rules; this production rule is unchanged until a change is approved through section 5.
+
+**M5-2 (repository rules, not deployed):** W1 is closed (no browser delete of `users`), browser `ai_assessments`
+writes are removed (F-2), and the account-access guard is adopted (F-1). Negative controls (11 Dec 2026, emulator):
+re-adding the owner delete fails 5 tests, re-adding `ai_assessments` writes fails 5 tests, and removing the guard
+from one `users` read fails 35 tests; running the suite against the M1.5B rules is refused by its guard canary.
+Deployment prerequisites: the account-access backfill (RELEASE_READINESS_RUNBOOK.md) and the coupled switch of
+production registration to the backend.
 
 **Production:** the gaps listed in section 4.8. **Process:** no CI runs the rules tests automatically.
 

@@ -232,6 +232,7 @@ class AdminProgrammesTestCase(unittest.TestCase):
         self.patch("services.program_repository._get_db", return_value=self.db)
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")
+        self.patch("core.auth.verify_current_admin", return_value=None)  # M5-2: current admin status
         self.patch("routes.admin_programs.programme_writes_enabled", return_value=self.writes)
         self.patch("routes.admin_programs._emulator_ready", return_value=True)
         app = FastAPI()

@@ -45,7 +45,8 @@ from starlette.concurrency import run_in_threadpool
 
 from core import student_access
 from core.auth import AuthenticatedUser, get_current_user
-from routes.admin_account_actions import _emulator_ready, account_actions_enabled
+from core import environment_policy as policy
+from routes.admin_account_actions import _emulator_ready
 from services import account_action_service as actions
 
 logger = logging.getLogger("account_self_service")
@@ -99,15 +100,16 @@ def _error(code: str, extra: Dict[str, Any] = None) -> HTTPException:
 
 
 def self_service_enabled() -> bool:
-    """Only in Firebase emulator mode (decided from the environment). Also used by main.py."""
-    return account_actions_enabled()
+    """The self_deletion capability (core/environment_policy.py, M5-2): emulator mode, or staging when explicitly
+    listed; never production. Also used by main.py."""
+    return policy.capability_enabled(policy.SELF_DELETION)
 
 
 def require_local_emulator() -> None:
     """Runs before authentication: outside emulator mode this route does not exist."""
     if not self_service_enabled():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
-    if not _emulator_ready():
+    if not _emulator_ready(policy.SELF_DELETION):
         raise _error(SELF_DELETE_UNAVAILABLE)
 
 

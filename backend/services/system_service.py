@@ -102,19 +102,24 @@ def system_info(writes_enabled: bool, recommendations_enabled: bool = False) -> 
              "state": "available" if recommendations_enabled else "not_active",
              "note": "Recommendations and preparation plans use the eligibility rules edited here; the original "
                      "minimum-grade recommendations are retired. "
-                     + ("They are switched on for this local development setup." if recommendations_enabled else
-                        "They are switched off on this server (they run only on the local development setup when "
-                        "switched on).")},
-            {"name": "Publishing programme drafts", "state": "restricted",
-             "note": "Not available yet: a published programme would immediately appear in student recommendations, "
-                     "preparation plans and assessment questions, so publishing needs an approved process (record "
-                     "review and owner approval) first."},
+                     + ("They are switched on for this server." if recommendations_enabled else
+                        "They are switched off on this server: they run on the local development setup when switched "
+                        "on, or on an approved staging setup when listed; never in production yet.")},
+            {"name": "Publishing programme drafts", "state": "available" if writes_enabled else "read_only",
+             "note": "A draft with complete, valid and verified or provisional rules can be published after you "
+                     "confirm its programme ID and code. The programme then appears immediately in the student "
+                     "catalogue, recommendations, preparation plans and assessment questions. Only on the local "
+                     "development setup (or an approved staging setup)."},
             {"name": "Reading SPM results from an uploaded image", "state": "unavailable",
              "note": "Postponed pending a privacy and provider-terms review; students enter their results manually."},
             {"name": "Admin changes (programmes, drafts, announcements)",
              "state": "available" if writes_enabled else "read_only",
-             "note": "Changes can be saved only on the local development setup (Firebase emulators); the live "
-                     "system is read-only here."},
+             "note": "Changes can be saved only where the server allows them: the local development setup "
+                     "(Firebase emulators) or an approved staging setup. Production is read-only here."},
+            {"name": "Student announcements", "state": "available",
+             "note": "Published announcements are shown to signed-in students: the three latest on the student "
+                     "dashboard and all of them on the Announcements page. Drafts and archived announcements are "
+                     "never shown."},
         ],
     }
 
@@ -170,12 +175,24 @@ def announcement_counts() -> Dict[str, int]:
     return {status: sum(1 for i in items if i["status"] == status) for status in STATUSES}
 
 
+def published_announcements_page(offset: int = 0, limit: int = MAX_PUBLIC) -> Dict[str, Any]:
+    """Public: published announcements only (never drafts or archived ones), public fields only, newest first with a
+    deterministic order (publication time descending, then announcement ID), one page at a time (M5-2). The data model
+    has no audience or scheduling fields: every published announcement is for every student."""
+    if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= MAX_PUBLIC:
+        raise _error(admin.VALIDATION_FAILED, [f"offset must be 0 or more and limit from 1 to {MAX_PUBLIC}"])
+    items = sorted(list_announcements("published"), key=lambda i: i["announcement_id"])
+    items.sort(key=lambda i: (i["published_at"] or ""), reverse=True)     # stable: ties keep the ID order
+    page = items[offset:offset + limit]
+    next_offset = offset + limit if offset + limit < len(items) else None
+    return {"items": [{"announcement_id": i["announcement_id"], "title": i["title"], "body": i["body"],
+                       "published_at": i["published_at"]} for i in page],
+            "total": len(items), "next_offset": next_offset}
+
+
 def published_announcements() -> List[Dict[str, Any]]:
-    """Public: published announcements only, newest first, with public fields only."""
-    items = [i for i in list_announcements("published")]
-    items.sort(key=lambda i: (i["published_at"] or ""), reverse=True)
-    return [{"announcement_id": i["announcement_id"], "title": i["title"], "body": i["body"],
-             "published_at": i["published_at"]} for i in items[:MAX_PUBLIC]]
+    """Public: the first page of published announcements (see published_announcements_page)."""
+    return published_announcements_page(0, MAX_PUBLIC)["items"]
 
 
 def _snapshot(announcement_id: str) -> Any:

@@ -30,9 +30,22 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 - **Firebase Auth** proves identity. Admin exists only as the custom claim `admin: true` (strict boolean).
 - **Firestore (browser SDK)**: students access only their own `users`, `results` and `ai_assessments`
   documents, with exact payload shapes. `programs` is public read; no browser writes for anyone, Admin included.
+  Since M5-2 the repository `firestore.rules` also require an active `account_access/{uid}` record (guard adopted;
+  F-1), allow no browser `users` delete (F-3) and no browser `ai_assessments` write (F-2). **Not deployed**: the
+  release needs the account-access backfill first (`docs/RELEASE_READINESS_RUNBOOK.md`).
 - **FastAPI** verifies the Firebase ID token on every protected route (`backend/core/auth.py`:
   `get_current_user`, `require_admin`, `ensure_same_user`). The Admin SDK **bypasses Firestore rules**,
-  so every backend route must authorize the caller itself.
+  so every backend route must authorize the caller itself. Every student-data route also uses
+  `require_student_data_access` (`core/student_access.py`), which enforces the account-access record in EVERY mode
+  since M5-2 (F-4; a missing record denies; an unreadable one answers 503). `require_admin` also reads the CURRENT
+  status on every request (M5-2): the Auth account exists, is enabled and still holds `admin: true`, and its
+  account-access record is active. Administrators therefore need an access record (provision it with the backfill
+  or `provision_access_record`); removing the claim takes effect on the next request.
+- **Environment policy** (`backend/core/environment_policy.py`, M5-2): which gated workflows exist per mode
+  (recommendations/plans, admin catalogue writes incl. draft publication, account actions, registration,
+  self-deletion; emulator: all; staging: only those listed in `ROUTE2UNIKL_STAGING_CAPABILITIES`; production: none)
+  and the CORS allowlist (`ROUTE2UNIKL_CORS_ORIGINS`; required https origins in staging/production; never a
+  wildcard). Development tools (OCR simulation, synthetic assessment, OCR demo) stay emulator-only.
 - **AI providers** (OpenAI, Gemini, Ollama Cloud) are called only by FastAPI. Ollama Cloud uses
   `OLLAMA_API_KEY` from `backend/.env` as a Bearer token. The browser never calls a provider directly.
 - **Frontend guards** (`ProtectedAdminRoute`, `hasAdminClaim`) are UX only, never authorization.
@@ -53,12 +66,14 @@ An Admin module is being built one milestone at a time on `feature/admin-module`
 | Task | Directory | Command |
 |---|---|---|
 | Frontend dev server, day-to-day (local emulators; the backend's CORS allows only port 5173) | `frontend/` | Set `VITE_ROUTE2UNIKL_ENV=emulator` (and `VITE_USE_FIREBASE_EMULATORS=true`), then `node .\node_modules\vite\bin\vite.js --host=127.0.0.1 --port=5173 --strictPort` (see "Frontend Firebase environment" below) |
-| Frontend lint / build | `frontend/` | `npm run lint` · `npm run build` (a build needs `VITE_ROUTE2UNIKL_ENV` set in the terminal; without it the bundle shows only an error page) |
+| Frontend lint / build | `frontend/` | `npm run lint` · `npm run build` (M5-2: the build validates its configuration first and REFUSES to build without a valid `staging` or `production` configuration, including `VITE_ROUTE2UNIKL_API_BASE_URL`; emulator mode is dev-server only; examples in `docs/config-examples/`) |
 | Frontend unit tests (Node test runner; no browser, Firebase or network) | `frontend/` | `node --test "src/**/*.test.js"` |
 | Backend server, day-to-day (local emulators; frontend expects port 8000) | `backend/` (venv active) | Set `ROUTE2UNIKL_FIREBASE_MODE=emulator` and the emulator variables, then `python -m uvicorn main:app --host 127.0.0.1 --port 8000` (see "Backend Firebase mode" below) |
 | Backend OCR dependency (Pillow; without it OCR reports itself unavailable and the OCR tests fail) | `backend/` | `.venv\Scripts\python.exe -m pip install -r requirements-ocr.txt` |
 | Backend tests (mocked: no network, AI or ChromaDB) | `backend/` | `python -m unittest discover -s tests -t . -v` |
-| Firestore rules tests (local emulator, `demo-route2unikl`) | `firestore-tests/` | `npm test` |
+| Firestore rules tests (local emulator, `demo-route2unikl`) | OUTSIDE the repository | `firebase emulators:exec --only firestore --project demo-route2unikl --config <repo>irebase.json "node --test --test-reporter=spec <repo>irestore-tests
+ules.test.mjs"` (the `npm test` script does the same from `firestore-tests/`, which holds a log; use a config with another port while the day-to-day emulator runs on 8080) |
+| Account-access backfill (dry run; `--apply` needs owner approval outside disposable emulators) | `backend/` | `python -m scripts.account_access_backfill --expect-project <id> [--report <file outside the repo>]` |
 
 Rules tests need the Firebase CLI and Java. Keep `@firebase/rules-unit-testing` on 5.x while using Node 22.
 Calling the assessment endpoint on a running backend consumes live AI quota.
@@ -72,8 +87,8 @@ initialise Firebase, nothing connects, and every authenticated endpoint returns 
 | Mode | Use | Requirements |
 |---|---|---|
 | `emulator` | **Day-to-day development and testing** (local Firebase emulators) | `ROUTE2UNIKL_EMULATOR_PROJECT_ID=demo-route2unikl`; `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`; `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`; `GOOGLE_APPLICATION_CREDENTIALS` unset; `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` unset or `demo-route2unikl`. Bind to `127.0.0.1`, never `0.0.0.0` |
-| `staging` | A future, separate real Firebase project with fictional accounts. **Not available yet** (no staging project exists; M3D-1) | `ROUTE2UNIKL_STAGING_PROJECT_ID` (a valid project ID, never `route2unikl`, never `demo-…`) and `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` (absolute, outside this repository); no emulator settings; no `GOOGLE_APPLICATION_CREDENTIALS`. Enables no account-lifecycle feature |
-| `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | `backend/serviceAccountKey.json`, whose `project_id` must be `route2unikl` (checked before initialisation); no emulator or staging settings |
+| `staging` | A future, separate real Firebase project with fictional accounts. **Not available yet** (no staging project exists; M3D-1) | `ROUTE2UNIKL_STAGING_PROJECT_ID` (a valid project ID, never `route2unikl`, never `demo-…`) and `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` (absolute, outside this repository); no emulator settings; no `GOOGLE_APPLICATION_CREDENTIALS`; `ROUTE2UNIKL_CORS_ORIGINS` required. Enables only the workflows listed in `ROUTE2UNIKL_STAGING_CAPABILITIES` (none by default) |
+| `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | `backend/serviceAccountKey.json`, whose `project_id` must be `route2unikl` (checked before initialisation); no emulator or staging settings; `ROUTE2UNIKL_CORS_ORIGINS` required. Enables no gated workflow (M5-2 policy) |
 
 Day-to-day backend start (emulator mode):
 
@@ -99,8 +114,8 @@ SDK failure after validation shows the same page with a generic message.
 | Mode | Use | Requirements |
 |---|---|---|
 | `emulator` | **Day-to-day development** (local emulators, `demo-route2unikl`) | Vite dev server only, never a build. `VITE_USE_FIREBASE_EMULATORS` unset or exactly `true`; no staging variables. The production values in `frontend/.env` are ignored |
-| `staging` | A future, separate real Firebase project. **Not available yet** (no staging project exists; M3D-1) | `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` (never `route2unikl`, never `demo-…`) and all six `VITE_STAGING_FIREBASE_*` values of that project, never filled from `VITE_FIREBASE_*`; `VITE_USE_FIREBASE_EMULATORS` unset. Enables no account-lifecycle feature |
-| `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | The six `VITE_FIREBASE_*` values from `frontend/.env`, with the project exactly `route2unikl`; `VITE_USE_FIREBASE_EMULATORS` and every staging variable unset |
+| `staging` | A future, separate real Firebase project. **Not available yet** (no staging project exists; M3D-1) | `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` (never `route2unikl`, never `demo-…`) and all six `VITE_STAGING_FIREBASE_*` values of that project, never filled from `VITE_FIREBASE_*`; `VITE_USE_FIREBASE_EMULATORS` unset; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required. The UI offers the backend-managed account workflows; the backend's staging policy decides |
+| `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | The six `VITE_FIREBASE_*` values from `frontend/.env`, with the project exactly `route2unikl`; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required; `VITE_USE_FIREBASE_EMULATORS` and every staging variable unset |
 
 Day-to-day frontend start (emulator mode):
 
@@ -119,8 +134,9 @@ Then open `http://127.0.0.1:5173`; the Firebase SDK's "Running in emulator mode"
 - `--strictPort` stops Vite from silently moving to another port; the backend's CORS allows only port 5173.
 - Set the selector in the terminal. **Never set `VITE_ROUTE2UNIKL_ENV` in `frontend/.env`**: that file is loaded in
   every mode, so the value would become a silent default.
-- A build without the selector succeeds but produces a bundle that shows only the error page (finding L-B, open; it
-  must be addressed before any hosting or deployment).
+- Finding L-B is resolved (M5-2): `vite build` validates the configuration before bundling and fails with the reason
+  when the selector, the API address or any Firebase value is missing, invalid or emulator; the browser repeats the
+  same validation. `VITE_ROUTE2UNIKL_API_BASE_URL` defaults to `http://localhost:8000` in emulator mode only.
 
 The production frontend start command is in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) section 8 O and needs
 the owner's approval each time. Staging has no start command until a staging project exists.
@@ -146,7 +162,8 @@ the owner's approval each time. Staging has no start command until a staging pro
 
 - Any deployment: `firebase deploy` (always with `--project route2unikl`; there is no `.firebaserc`), hosting, backend.
 - Seeders and data scripts: `npm run seed`, `scripts/seedPrograms.js`, `scripts/uploadPrograms.js`,
-  `backend/seed_chroma.py`, `scripts/build_master_json.py`.
+  `backend/seed_chroma.py`, `scripts/build_master_json.py`, and `backend/scripts/account_access_backfill.py` against
+  any project other than a disposable emulator (its dry run against a cloud project counts as cloud access too).
 - Live AI provider calls (the backend assessment endpoint and any future OCR endpoint).
 - Starting the backend with `ROUTE2UNIKL_FIREBASE_MODE=production` or `staging` (it connects to real Firebase).
 - Starting the frontend with `VITE_ROUTE2UNIKL_ENV=production` or `staging` (the browser connects to real Firebase).

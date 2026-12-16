@@ -152,12 +152,14 @@ const AdminProgrammeDrafts = () => {
       <section className="space-y-2">
         <h2 className="text-lg font-bold text-slate-900">Programme drafts</h2>
         <p className="text-sm text-slate-600">
-          Prepare new programmes safely. Drafts are never shown to students or used for recommendations.
+          Prepare new programmes safely. Drafts are never shown to students or used for recommendations until they are
+          published.
         </p>
         <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          <strong>Publishing is not available yet.</strong> A published programme would immediately appear in student
-          recommendations, preparation plans and assessment questions, so publishing needs an approved process (record
-          review and owner approval) first. The protected T101 (MESTECH Diploma in Nursing) record cannot be created here.
+          <strong>Publishing is controlled.</strong> A draft can be published only when its record and its verified or
+          provisional eligibility rules pass every check, and you confirm its programme ID and code. A published programme
+          appears immediately in student recommendations, preparation plans and assessment questions. The protected T101
+          (MESTECH Diploma in Nursing) record cannot be created here.
         </p>
         {!writable && <p className="text-sm text-slate-700">Read-only: drafts can be changed only on the local development setup (Firebase emulators).</p>}
       </section>
@@ -168,7 +170,7 @@ const AdminProgrammeDrafts = () => {
           {writable ? <button type="button" className={primaryButton} onClick={startCreate}>New draft</button> : <span />}
           <label className="inline-flex items-center gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={showWithdrawn} onChange={(e) => setShowWithdrawn(e.target.checked)} />
-            Show withdrawn drafts
+            Show withdrawn and published drafts
           </label>
         </div>
       )}
@@ -190,9 +192,10 @@ const AdminProgrammeDrafts = () => {
                     <p className="font-semibold text-slate-900" title={`Programme ID: ${item.draft_id}`}>{item.title || '(untitled)'}</p>
                   </td>
                   <td className="px-4 py-3">{item.programme_code ?? '—'}{item.institute ? ` · ${item.institute}` : ''}</td>
-                  <td className="px-4 py-3">{item.draft_status === 'withdrawn' ? <Badge>Withdrawn</Badge> : <Badge tone="info">Draft</Badge>}</td>
+                  <td className="px-4 py-3">{item.draft_status === 'withdrawn' ? <Badge>Withdrawn</Badge>
+                    : item.draft_status === 'published' ? <Badge tone="success">Published</Badge> : <Badge tone="info">Draft</Badge>}</td>
                   <td className="px-4 py-3">
-                    {item.draft_status === 'withdrawn' ? <span className="text-xs text-slate-500">Not checked</span>
+                    {item.draft_status !== 'draft' ? <span className="text-xs text-slate-500">Not checked</span>
                       : item.valid ? <Badge tone="success">Complete</Badge> : <Badge tone="warning">Needs changes</Badge>}
                   </td>
                   <td className="px-4 py-3"><RuleStateBadge state={item.rule_state} missing={item.rules_present === false} /></td>

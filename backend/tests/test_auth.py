@@ -12,6 +12,7 @@ AI provider quota, and never open ChromaDB.
 import contextlib
 import importlib
 import io
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -99,6 +100,23 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
+EMULATOR_MODE_ENV = {"ROUTE2UNIKL_FIREBASE_MODE": "emulator", "ROUTE2UNIKL_EMULATOR_PROJECT_ID": "demo-route2unikl",
+                     "FIREBASE_AUTH_EMULATOR_HOST": "127.0.0.1:9099", "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8080"}
+
+
+# M5-2 (F-4): require_student_data_access reads account_access/{uid} in EVERY mode. Unit tests that are not about the
+# account status replace that read with an active, well-formed record (the decision logic itself still runs);
+# tests/test_account_lifecycle_hardening.py and tests/test_account_deletion.py exercise the real read and refusals.
+from services import account_access_service as _access  # noqa: E402
+
+ACTIVE_ACCESS_LOOKUP = _access.RecordLookup("valid", _access.AccessRecord("active", 1))
+ACTIVE_ACCESS_PATCH = ("core.student_access.read_record_or_refuse", {"return_value": ACTIVE_ACCESS_LOOKUP})
+# M5-2 (F-4): require_admin also reads the CURRENT administrator status (Firebase Authentication + account_access).
+# Unit tests that are not about that status replace it with "a current, active administrator"; the real check is
+# exercised in tests/test_admin_authorisation.py and integration_tests/test_admin_authorisation_emulator.py.
+CURRENT_ADMIN_PATCH = ("core.auth.verify_current_admin", {"return_value": None})
+
+
 class AuthTestBase(unittest.TestCase):
     """Test app with the real routers; all external services mocked."""
 
@@ -110,6 +128,7 @@ class AuthTestBase(unittest.TestCase):
 
         self.verify_mock = self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")  # never load the service account
+        self.patch(CURRENT_ADMIN_PATCH[0], **CURRENT_ADMIN_PATCH[1])  # M5-2: current admin status
         self.ai_mock = self.patch(
             "routes.assessment.start_assessment_session",
             new_callable=mock.AsyncMock,
@@ -118,6 +137,7 @@ class AuthTestBase(unittest.TestCase):
         # The academic-profile gate (Student Batch 1) is tested in tests/test_academic_profile.py.
         self.patch("services.academic_profile_service.assessment_gate", return_value={"allowed": True, "reason": None})
         self.firestore_init_mock = self.patch("core.firebase.initialize_firebase")
+        self.patch(ACTIVE_ACCESS_PATCH[0], **ACTIVE_ACCESS_PATCH[1])
 
     def patch(self, target, **kwargs):
         patcher = mock.patch(target, **kwargs)
@@ -326,6 +346,7 @@ class NoStaticFallbackTests(unittest.TestCase):
         self.provider = self.patch("services.assessment_providers.generate", new_callable=mock.AsyncMock,
                                    side_effect=assessment_providers.ProviderError("unavailable"))
         self.write = self.patch("services.assessment_service._write_session")
+        self.patch(ACTIVE_ACCESS_PATCH[0], **ACTIVE_ACCESS_PATCH[1])
 
     def patch(self, target, **kwargs):
         patcher = mock.patch(target, **kwargs)
@@ -355,12 +376,20 @@ class MainAppWiringTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        # Import main without initializing Firebase (no credentials are loaded).
+        # Import main without initializing Firebase (no credentials are loaded). M5-2: the CORS allowlist comes from
+        # the configured mode, so main is imported under the local emulator environment (default dev origins).
+        cls.client = TestClient(cls.import_main(EMULATOR_MODE_ENV).app)
+
+    @staticmethod
+    def import_main(env):
         sys.modules.pop("main", None)
-        with mock.patch("core.firebase.initialize_firebase", return_value=None), \
+        with mock.patch.dict(os.environ, env, clear=False), \
+                mock.patch("core.firebase.initialize_firebase", return_value=None), \
                 contextlib.redirect_stdout(io.StringIO()):
-            main = importlib.import_module("main")
-        cls.client = TestClient(main.app)
+            for name in ("ROUTE2UNIKL_FIREBASE_MODE", "ROUTE2UNIKL_CORS_ORIGINS"):
+                if name not in env:
+                    os.environ.pop(name, None)
+            return importlib.import_module("main")
 
     @classmethod
     def tearDownClass(cls):
@@ -387,6 +416,18 @@ class MainAppWiringTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers.get("access-control-allow-origin"), "http://localhost:5173")
         self.assertIn("authorization", response.headers.get("access-control-allow-headers", "").lower())
+
+    def test_cors_fails_closed_without_a_configured_mode_or_with_another_origin(self):
+        """M5-2: no mode -> no origin; an unlisted origin is never echoed (no wildcard)."""
+        preflight = {"Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "authorization"}
+        unconfigured = TestClient(self.import_main({}).app)
+        try:
+            response = unconfigured.options(RECOMMEND_URL, headers={"Origin": "http://localhost:5173", **preflight})
+            self.assertIsNone(response.headers.get("access-control-allow-origin"))
+        finally:
+            sys.modules.pop("main", None)
+        response = self.client.options(RECOMMEND_URL, headers={"Origin": "https://evil.example", **preflight})
+        self.assertIsNone(response.headers.get("access-control-allow-origin"))
 
 
 if __name__ == "__main__":

@@ -48,6 +48,7 @@ from firebase_admin import exceptions as firebase_exceptions  # noqa: E402
 from google.cloud.firestore import SERVER_TIMESTAMP  # noqa: E402
 
 from core import firebase as core_firebase  # noqa: E402
+from services import account_access_service  # noqa: E402
 from services import academic_profile_service as profiles  # noqa: E402
 from services import account_action_service as actions  # noqa: E402
 from services import assessment_providers  # noqa: E402
@@ -77,6 +78,7 @@ class AccountLifecycleEmulatorTests(unittest.TestCase):
         load_rules(EXPERIMENTAL_RULES)
         cls.admin = new_student()
         firebase_auth.set_custom_user_claims(cls.admin.uid, {"admin": True})
+        account_access_service.provision_access_record(cls.admin.uid)  # M5-2: administrators need an active account-access record
         response = sign_in(cls.admin)  # issued after the claim was set
         assert response.status_code == 200, response.text
         cls.admin_token = response.json()["idToken"]

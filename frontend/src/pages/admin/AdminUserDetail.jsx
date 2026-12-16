@@ -40,6 +40,7 @@ import {
   getConfirmation,
 } from '../../utils/adminAccountActions';
 import { AccountBadges, RequestErrorPanel } from './AdminUsers';
+import { assessmentKind } from '../../utils/adminStatistics';
 
 const NOT_FOUND = new AdminUsersRequestError(404, 'USER_NOT_FOUND');
 
@@ -326,7 +327,7 @@ const AdminUserDetail = () => {
   const user = result.data;
   const profile = user.profile;
   const results = user.records.results;
-  const assessment = user.records.ai_assessment;
+  const assessment = user.records.assessment;
   const title = profile?.name || user.email || 'Account';
   const initial = (profile?.name || user.email || 'A').charAt(0).toUpperCase();
 
@@ -435,17 +436,22 @@ const AdminUserDetail = () => {
               )}
             </div>
             <div>
-              <h3 className="mb-2 text-sm font-semibold text-slate-900">AI assessment</h3>
+              <h3 className="mb-2 text-sm font-semibold text-slate-900">AI assessment (server-scored)</h3>
               {assessment.exists ? (
                 <DetailList
                   rows={[
-                    ['Questions answered', assessment.question_count ?? '—'],
-                    ['Completed', formatDateTime(assessment.completed_at)],
-                    ['Demo mode', formatYesNo(assessment.is_demo_mode)],
+                    ['Submitted', formatDateTime(assessment.submitted_at)],
+                    ['Attempt', assessment.attempt ?? '—'],
+                    ['Type', assessmentKind(assessment)],
                   ]}
                 />
               ) : (
-                <p className="text-sm text-slate-600">No AI assessment saved.</p>
+                <p className="text-sm text-slate-600">
+                  {assessment.status === 'in_progress' ? 'An assessment is in progress (not submitted).' : 'No server-scored assessment.'}
+                </p>
+              )}
+              {assessment.legacy_record_unverified && (
+                <Note>A legacy assessment record written by the browser exists. It is unverified and is not counted as a completed assessment.</Note>
               )}
             </div>
           </div>

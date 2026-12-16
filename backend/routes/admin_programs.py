@@ -28,7 +28,7 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from core import firebase as core_firebase
+from core import environment_policy as policy
 from core.auth import AuthenticatedUser, require_admin
 from routes.programs import ProgramResponse
 from services import program_admin_service as service
@@ -48,6 +48,7 @@ STATUS_BY_CODE = {
     "PROGRAMME_CODE_IN_USE": status.HTTP_409_CONFLICT,
     "DRAFT_NOT_FOUND": status.HTTP_404_NOT_FOUND,
     "ANNOUNCEMENT_NOT_FOUND": status.HTTP_404_NOT_FOUND,
+    "PUBLICATION_CONFIRMATION_MISMATCH": 422,          # M5-2
 }
 
 MESSAGES = {
@@ -66,6 +67,8 @@ MESSAGES = {
     "PROGRAMME_CODE_IN_USE": "This programme code is already used by another draft. Nothing was saved.",
     "DRAFT_NOT_FOUND": "No draft exists with this ID.",
     "ANNOUNCEMENT_NOT_FOUND": "No announcement exists with this ID.",
+    "PUBLICATION_CONFIRMATION_MISMATCH": "The confirmation does not match this draft's programme ID and code. Nothing "
+                                         "was published.",
 }
 
 ProgramIdPath = Path(..., min_length=1, max_length=repository.MAX_PROGRAM_ID_LENGTH,
@@ -84,26 +87,20 @@ def _error(exc: service.ProgramAdminError) -> HTTPException:
 
 
 def programme_writes_enabled() -> bool:
-    """Only in Firebase emulator mode; decided from the environment without touching Firebase.
-    Also used by main.py to decide whether to mount the write router at all."""
-    try:
-        return core_firebase.firebase_mode() == core_firebase.EMULATOR_MODE
-    except core_firebase.FirebaseConfigError:
-        return False
+    """The admin_catalogue_writes capability (core/environment_policy.py, M5-2): emulator mode, or staging when
+    explicitly listed; never production. Decided from the environment without touching Firebase. Also used by
+    main.py to decide whether to mount the write router at all."""
+    return policy.capability_enabled(policy.ADMIN_CATALOGUE_WRITES)
 
 
 def _emulator_ready() -> bool:
-    try:
-        core_firebase.initialize_firebase()
-        core_firebase.check_runtime_configuration()
-    except Exception:
-        return False
-    config = core_firebase.initialized_config()
-    return config is not None and config.mode == core_firebase.EMULATOR_MODE
+    """Firebase initialised in the configured mode and the capability still enabled (name kept for callers)."""
+    return policy.firebase_ready_for(policy.ADMIN_CATALOGUE_WRITES)
 
 
 def require_local_emulator() -> None:
-    """Runs before require_admin: outside emulator mode the write routes do not exist."""
+    """Runs before require_admin: where the capability is off (production; staging unless listed) the write
+    routes do not exist. The name is kept from the emulator-only era (imported by the other admin routers)."""
     if not programme_writes_enabled():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     if not _emulator_ready():

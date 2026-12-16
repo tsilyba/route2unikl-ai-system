@@ -2,7 +2,8 @@
 import { deleteApp, initializeApp } from "firebase/app";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
-import { firebaseModuleExports, initializeFirebaseClients } from "./utils/firebaseEnvironment";
+import { CONFIGURATION_FAILURE, firebaseModuleExports, initializeFirebaseClients } from "./utils/firebaseEnvironment";
+import { resolveApiBaseUrl } from "./utils/apiBaseUrl";
 import { capabilitiesFor } from "./utils/environmentCapabilities";
 
 // The Firebase environment is explicit (M3D-0B.1): VITE_ROUTE2UNIKL_ENV must be 'emulator',
@@ -11,7 +12,23 @@ import { capabilitiesFor } from "./utils/environmentCapabilities";
 // afterwards counts as not initialised: auth and db are null, firebaseConfigError explains why
 // (in fixed words, never the SDK's), and main.jsx shows that message instead of the app.
 // Each variable is read by name so a build inlines only these, never the whole import.meta.env.
-const firebase = initializeFirebaseClients(
+// M5-2: the backend address (VITE_ROUTE2UNIKL_API_BASE_URL; utils/apiBaseUrl.js) is validated FIRST. An invalid or
+// missing value in staging/production is a configuration failure: Firebase is not initialised and the error page
+// is shown (no default, no fallback to another environment). Emulator mode defaults to http://localhost:8000.
+let apiBaseUrl = null;
+let apiConfigurationError = null;
+try {
+  apiBaseUrl = resolveApiBaseUrl({
+    VITE_ROUTE2UNIKL_ENV: import.meta.env.VITE_ROUTE2UNIKL_ENV,
+    VITE_ROUTE2UNIKL_API_BASE_URL: import.meta.env.VITE_ROUTE2UNIKL_API_BASE_URL,
+  });
+} catch (error) {
+  apiConfigurationError = error;
+}
+
+const firebase = apiConfigurationError
+  ? Object.freeze({ ok: false, reason: CONFIGURATION_FAILURE, error: apiConfigurationError })
+  : initializeFirebaseClients(
   {
     DEV: import.meta.env.DEV,
     VITE_ROUTE2UNIKL_ENV: import.meta.env.VITE_ROUTE2UNIKL_ENV,
@@ -45,3 +62,6 @@ if (firebaseConfigError) {
 
 //export
 export { auth, db, capabilities, firebaseEnvironment, firebaseConfigError, firebaseErrorKind };
+// The validated backend origin, or null when the configuration was refused (the app is then not rendered).
+const exportedApiBaseUrl = firebaseConfigError ? null : apiBaseUrl;
+export { exportedApiBaseUrl as apiBaseUrl };

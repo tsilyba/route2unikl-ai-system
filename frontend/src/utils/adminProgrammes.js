@@ -64,6 +64,8 @@ const OPERATION_LABELS = {
   create_draft: 'Programme draft created',
   update_draft: 'Programme draft edited',
   withdraw_draft: 'Programme draft withdrawn',
+  publish_draft: 'Programme draft published',
+  publish: 'Programme published from a draft',
 };
 export const getOperationLabel = (operation) => OPERATION_LABELS[operation] ?? 'Other change';
 

@@ -4,10 +4,9 @@
 // 44 regression tests (Milestone 1.5B, sections 1-12).
 //
 // This is NOT a test file: its name does not match the node --test default
-// patterns. It is imported by
-//   rules.test.mjs                          production rules: ../firestore.rules
-//   account-access.experimental.suite.mjs   test-only experimental rules
-// Each importer must name its rules file explicitly; there is no default.
+// patterns. It is imported by account-access.suite.mjs (loaded by rules.test.mjs), which names the production
+// rules file ../firestore.rules explicitly; there is no default. (M5-2: the test-only experimental rules and their
+// suite were retired after the account-access guard was adopted in ../firestore.rules.)
 //
 // Runs ONLY against the local Firestore emulator under the `demo-route2unikl`
 // project ID (a "demo-" project can never reach production). All identities
@@ -210,11 +209,12 @@ export const setupRulesEnvironment = ({ rulesFile, seed } = {}) => {
   return rules;
 };
 
-// The original 44 regression tests (sections 1-12), unchanged from Milestone 1.5B for the production rules.
-// ownerCanDeleteProfile: the production rules let a student delete their own users document (Profile.jsx
-// before M3C; accepted limitation W1). The experimental rules (M3C) deny it, and pass false: the two tests
-// that depend on it then assert the denial instead, so both rule files still run all 44 tests.
-export const defineRegressionTests = ({ ownerCanDeleteProfile = true } = {}) => {
+// The original 44 regression tests (sections 1-12) from Milestone 1.5B. Since M5-2 the production rules deny the
+// owner's profile delete (F-3, M3C design) and browser ai_assessments writes (F-2), so the defaults are false and
+// the tests that depend on them assert the denial. The true branches document the pre-M5-2 behaviour.
+export const defineRegressionTests = ({ ownerCanDeleteProfile = false, browserAssessmentWrites = false } = {}) => {
+  // M5-2 (F-2): the production rules no longer accept browser writes to ai_assessments (backend only).
+  const expectAssessmentWrite = browserAssessmentWrites ? assertSucceeds : assertFails;
   // =============================================================================
   describe('1. Unauthenticated access to private student documents is denied', () => {
     it('cannot read users, results or ai_assessments documents', async () => {
@@ -464,7 +464,7 @@ export const defineRegressionTests = ({ ownerCanDeleteProfile = true } = {}) => 
       await assertSucceeds(updateDoc(userRef, { hasUploadedResults: true }));
       // DummyAI.jsx
       await assertSucceeds(getDoc(doc(db, 'results', NEW_STUDENT.uid)));
-      await assertSucceeds(setDoc(doc(db, 'ai_assessments', NEW_STUDENT.uid), assessmentPayload(NEW_STUDENT)));
+      await expectAssessmentWrite(setDoc(doc(db, 'ai_assessments', NEW_STUDENT.uid), assessmentPayload(NEW_STUDENT)));
       await assertSucceeds(updateDoc(userRef, { currentStep: 3 }));
       // Recommendation.jsx
       await assertSucceeds(getDoc(doc(db, 'ai_assessments', NEW_STUDENT.uid)));
@@ -483,7 +483,7 @@ export const defineRegressionTests = ({ ownerCanDeleteProfile = true } = {}) => 
 
     it('retaking the assessment overwrites own documents; results are re-saved only through the backend', async () => {
       const db = dbAs(STUDENT_B);
-      await assertSucceeds(setDoc(doc(db, 'ai_assessments', STUDENT_B.uid), assessmentPayload(STUDENT_B, { isDemoMode: false })));
+      await expectAssessmentWrite(setDoc(doc(db, 'ai_assessments', STUDENT_B.uid), assessmentPayload(STUDENT_B, { isDemoMode: false })));
       await assertFails(setDoc(doc(db, 'results', STUDENT_B.uid), manualResultsPayload(STUDENT_B)));
     });
 

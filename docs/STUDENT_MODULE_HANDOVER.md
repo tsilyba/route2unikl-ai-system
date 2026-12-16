@@ -217,6 +217,22 @@ students; repository rules lack the account-access guard; `ai_assessments` is st
 Owner browser UAT passed (archived programme hidden, admin texts corrected). Still open: draft publication, findings F-1
 to F-4, staging and production configuration, live AI question generation, five legacy lint problems.
 
+**M5-2 release readiness (accepted and committed 16 Dec 2026; PROJECT_STATUS.md section 8 AV / AV.3, docs/RELEASE_READINESS_RUNBOOK.md):**
+- Every student-data route now enforces the account-access record in EVERY mode (F-4): unit tests that are not about
+  account status patch `core.student_access.read_record_or_refuse` with `tests.test_auth.ACTIVE_ACCESS_LOOKUP`.
+- Repository `firestore.rules` adopt the account-access guard, forbid browser `users` deletes and browser
+  `ai_assessments` writes (F-1, F-3, F-2; not deployed). The student pages already used only allowed writes.
+- The frontend API address comes from `VITE_ROUTE2UNIKL_API_BASE_URL` (emulator default `http://localhost:8000`).
+- The Dashboard shows published announcements (`components/student/StudentAnnouncements.jsx`, public API).
+- Admin assessment summaries use the server-owned `assessment_sessions`; legacy `ai_assessments` records are
+  "unverified".
+- `require_admin` checks the current Auth account, the live admin claim and an active account-access record on every
+  request; admin unit tests that are not about that status patch `core.auth.verify_current_admin`
+  (`tests.test_auth.CURRENT_ADMIN_PATCH`), and emulator fixtures provision administrators' access records.
+- Announcements: the Dashboard shows the three latest published announcements; `/announcements`
+  (`pages/user/Announcements.jsx`, in both navigations) lists all of them with "Load more"
+  (`GET /api/announcements?offset=&limit=`; `utils/announcementsApi.js`).
+
 ## 6a. Admin module status for the student developer (3 Dec 2026)
 
 - Complete and owner-tested (local emulators): Manage Users and account actions, Manage Programmes (details, intakes,

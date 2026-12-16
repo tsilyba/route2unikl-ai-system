@@ -9,8 +9,9 @@ deleted, and a token refreshed from an earlier session keeps that session's sign
 makes the backend's student-data endpoints apply the SAME decision as the experimental Firestore guard
 (firestore-tests/account-access.experimental.rules, hasActiveAccount):
 
-  require_student_data_access  -> get_current_user, then, in Firebase EMULATOR mode only, reads
-                                  account_access/{uid} and allows the request only if
+  require_student_data_access  -> get_current_user, then, in EVERY Firebase mode (M5-2, finding F-4;
+                                  emulator mode only before), reads account_access/{uid} and allows the
+                                  request only if
     * the record exists and is well-formed (missing or malformed: 403 ACCOUNT_ACCESS_DENIED);
     * its state is 'active' ('disabled': 403 ACCOUNT_ACCESS_DENIED; 'deleting'/'deleted': 403
       ACCOUNT_DELETED);
@@ -22,10 +23,12 @@ makes the backend's student-data endpoints apply the SAME decision as the experi
   Any failure to read the record answers 503 ACCOUNT_STATUS_UNAVAILABLE: fail closed, never served.
 
 Scope and limits:
-  * Emulator mode only, decided from the configuration Firebase was initialised with. In production mode
-    the authenticated user is returned unchanged and no record is read: production has no account-access
-    records yet (backfill pending, FL5), so production behaviour is unchanged until the production
-    migration is approved.
+  * Every mode (M5-2, F-4): the account status is enforced by the backend itself, not only by token revocation,
+    so a disabled or deleted account is refused on its next request even with an unexpired ID token. A
+    missing record denies (ACCOUNT_ACCESS_DENIED), so staging and production need the account-access backfill
+    (backend/scripts/account_access_backfill.py) to be applied and verified BEFORE a backend with this check
+    serves existing students there (release sequence: docs/RELEASE_READINESS_RUNBOOK.md). If Firebase is not
+    initialised or the record cannot be read, the request is refused with 503 (fail closed).
   * Administrators are not exempt: like the guard, a missing record denies (administrators do not use the
     student-data endpoints).
   * Only the student-data endpoints use this dependency (routes/assessment.py). /api/auth/me and the
@@ -64,11 +67,6 @@ STATUS_BY_CODE = {
     SESSION_TOO_OLD: status.HTTP_401_UNAUTHORIZED,
     ACCOUNT_STATUS_UNAVAILABLE: status.HTTP_503_SERVICE_UNAVAILABLE,
 }
-
-
-def _emulator_mode() -> bool:
-    config = core_firebase.initialized_config()
-    return config is not None and config.mode == core_firebase.EMULATOR_MODE
 
 
 def signed_in_after(auth_time: Optional[int], threshold: datetime) -> bool:
@@ -117,9 +115,7 @@ def read_record_or_refuse(uid: str) -> "access.RecordLookup":
 
 
 def require_student_data_access(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
-    """get_current_user, plus (emulator mode) the account-access guard's decision for this session."""
-    if not _emulator_mode():
-        return user
+    """get_current_user, plus the account-access guard's decision for this session (every mode since M5-2)."""
     code = record_access_refusal(read_record_or_refuse(user.uid), user.auth_time)
     if code is not None:
         logger.warning("Student data access refused (uid=%s, code=%s)", user.uid, code)

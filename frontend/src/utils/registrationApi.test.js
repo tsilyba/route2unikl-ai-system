@@ -304,8 +304,10 @@ describe('registerWithPlan: unavailable and unknown plans', () => {
     }
   });
 
-  test('staging (and an unavailable Firebase) cannot reach backend registration, account creation or the profile write', async () => {
-    for (const environment of ['staging', null, undefined, 'Production']) {
+  test('an unavailable Firebase cannot reach backend registration, account creation or the profile write', async () => {
+    // M5-2: staging uses the backend registration plan (the backend's staging policy decides whether it exists).
+    assert.equal(registrationPlan(capabilitiesFor('staging')), REGISTRATION_PLANS.backend);
+    for (const environment of [null, undefined, 'Production', 'Staging']) {
       const plan = registrationPlan(capabilitiesFor(environment));
       assert.equal(plan, REGISTRATION_PLANS.unavailable);
       const { calls, deps } = recordingDeps();

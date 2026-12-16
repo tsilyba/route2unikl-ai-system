@@ -21,6 +21,7 @@ import json
 import sys
 import threading
 import unittest
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
@@ -568,7 +569,7 @@ class StrictStudentDataAccessTests(ActionTestBase):
         self.client = TestClient(app)
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=verify_with_auth_time)
         self.patch("core.auth._ensure_firebase_app")
-        self.emulator = self.patch("core.student_access._emulator_mode", return_value=True)
+        self.patch("core.auth.verify_current_admin", return_value=None)  # M5-2: current admin status
         self.ai = self.patch("routes.assessment.start_assessment_session",
                              new=mock.AsyncMock(return_value={"questions": [], "source": "stub", "model_used": "none"}))
         self.patch("services.academic_profile_service.assessment_gate", return_value={"allowed": True, "reason": None})
@@ -630,12 +631,15 @@ class StrictStudentDataAccessTests(ActionTestBase):
         response = self.client.post("/api/assessment/start", headers=bearer(token(OTHER_ADMIN, admin=True)), json={})
         self.assert_refused(response, 403, "ACCOUNT_ACCESS_DENIED")
 
-    def test_production_mode_is_unchanged_and_reads_no_record(self):
-        self.emulator.return_value = False
-        reads = self.patch("services.account_access_service.read_access_record")
+    def test_every_mode_enforces_the_same_decision(self):
+        """M5-2 (F-4): the record is read and enforced in staging and production too (emulator mode only before)."""
         self.store.put("account_access", TARGET, {"state": "disabled", "version": 2})
-        self.assertEqual(self.call(None).status_code, 200)
-        reads.assert_not_called()
+        for mode in ("emulator", "staging", "production"):
+            with self.subTest(mode=mode), mock.patch("core.firebase.initialized_config",
+                                                     return_value=SimpleNamespace(mode=mode)):
+                response = self.call(S)
+                self.assertEqual((response.status_code, response.json()["detail"]["code"]),
+                                 (403, "ACCOUNT_ACCESS_DENIED"))
 
     def test_no_personal_data_in_responses_or_logs(self):
         self.store.put("account_access", TARGET, {"state": "disabled", "version": 2})
@@ -772,10 +776,10 @@ class SelfDeletionRouteTests(ActionTestBase):
         self.client = TestClient(app)
         self.verify = self.patch("core.auth.firebase_auth.verify_id_token", side_effect=verify_with_auth_time)
         self.patch("core.auth._ensure_firebase_app")
+        self.patch("core.auth.verify_current_admin", return_value=None)  # M5-2: current admin status
         self.ready = self.patch("routes.account_self_service._emulator_ready", return_value=True)
         self.patch("routes.admin_account_actions._emulator_ready", return_value=True)
         self.patch("routes.account_self_service._now_seconds", return_value=NOW)
-        self.patch("core.student_access._emulator_mode", return_value=True)
         self.student(record=ACTIVE)
         for name in DATA:
             self.store.put(name, TARGET, {"marker": "content"})

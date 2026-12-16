@@ -2,11 +2,23 @@ rules_version = '2';
 
 // =============================================================================
 // Route2UniKL - Cloud Firestore Security Rules (Milestone 1.5B)
+// + account-access guard (designed M3B-1B-P0 / M3C; ADOPTED in M5-2, findings
+//   F-1 and F-3) + no browser writes to ai_assessments (M5-2, finding F-2).
+//
+// DEPLOYMENT PREREQUISITE (docs/RELEASE_READINESS_RUNBOOK.md): every Firebase
+// Auth account that must keep browser access (students AND administrators) needs
+// a well-formed account_access record BEFORE these rules are deployed. A missing
+// record denies all access to users / results / ai_assessments. Run and verify
+// backend/scripts/account_access_backfill.py first. Deploying is a separate,
+// owner-authorised step (docs/FIRESTORE_BASELINE.md, section 5).
 //
 // Principles
 // - Deny by default: anything not explicitly allowed below is rejected.
 // - Students may only access their OWN documents in users / results /
 //   ai_assessments, and only with the exact payload shapes the app writes.
+// - Every allowed operation on those three collections also requires an
+//   active, well-formed account_access record (isActiveOwner). Disabled,
+//   deleting, deleted, missing or malformed records deny all access.
 // - Admin (custom claim `admin: true`) has NO browser access to private
 //   student collections. Admin features use FastAPI + Firebase Admin SDK
 //   (protected by `require_admin`), which bypasses these rules server-side.
@@ -53,10 +65,65 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys();
     }
 
+    // ------------------------------------- account-access guard (M3B-1B-P0)
+    // account_access/{uid} is written only by the backend (Admin SDK) and can
+    // never be read or written by a browser (see its match block below).
+    //   state               'active' | 'disabled' | 'deleting' | 'deleted'
+    //   version             int >= 0, incremented by the backend
+    //   sessionsValidAfter  optional timestamp, set when an account is re-enabled
+    // A missing record, a missing or wrongly typed field, or any other field
+    // (e.g. a misspelt sessionsValidAfter) is malformed and denies access.
+    // Operation locks, audit history and bookkeeping timestamps (e.g. updatedAt)
+    // therefore belong in separate backend-only collections, not in this record.
+
+    function isWellFormedAccessRecord(data) {
+      return data.keys().hasAll(['state', 'version'])
+          && data.keys().hasOnly(['state', 'version', 'sessionsValidAfter'])
+          && data.state is string
+          && data.state in ['active', 'disabled', 'deleting', 'deleted']
+          && data.version is int
+          && data.version >= 0
+          && (!('sessionsValidAfter' in data) || data.sessionsValidAfter is timestamp);
+    }
+
+    // auth_time is the sign-in time in whole seconds since the epoch; the
+    // threshold is a timestamp with microsecond precision. A session is
+    // accepted only if
+    //   (auth_time - 1 s) >= threshold,  i.e. auth_time >= ceil(threshold) + 1.
+    // This rejects every sign-in before the threshold, including in the same
+    // second, provided auth_time is within one second of the real sign-in time
+    // (whether it was truncated, rounded or rounded up). Sign-ins less than two
+    // seconds after the threshold are also rejected: fail closed, sign in again.
+    // A missing or non-integer auth_time is rejected.
+    // The comparison is timestamp to timestamp at full precision. Do not use
+    // Timestamp.seconds() here: it returns the second within the minute (0-59),
+    // not seconds since the epoch.
+    function signedInAfter(threshold) {
+      let authTime = request.auth.token.get('auth_time', null);
+      return authTime is int
+          && timestamp.value((authTime - 1) * 1000) >= threshold;
+    }
+
+    function hasActiveAccount() {
+      let record = get(/databases/$(database)/documents/account_access/$(request.auth.uid));
+      return record != null
+          && isWellFormedAccessRecord(record.data)
+          && record.data.state == 'active'
+          && (!('sessionsValidAfter' in record.data)
+              || signedInAfter(record.data.sessionsValidAfter));
+    }
+
+    // The single gate for EVERY allow on users / results / ai_assessments.
+    // isOwner is evaluated first, so the guard document is only read for the
+    // owner's own requests.
+    function isActiveOwner(uid) {
+      return isOwner(uid) && hasActiveAccount();
+    }
+
     // ------------------------------------------------------- users/{uid}
     // Written by: Register.jsx (create), ProfileIngestion / ManualGradeEntry /
     // UploadResults / DummyAI / Recommendation / PreparationPlan / Profile
-    // (update), Profile (delete). Read by the owner only.
+    // (update). Read by the owner only. Deleted only by the backend (M3C).
 
     function isValidNewUser() {
       let data = request.resource.data;
@@ -98,18 +165,16 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow get: if isOwner(uid);
-      allow create: if isOwner(uid) && isValidNewUser();
-      allow update: if isOwner(uid) && isValidUserUpdate();
-      // Existing "delete account" behaviour (Profile.jsx). Known limitations,
-      // accepted for Milestone 1.5B (to be replaced by a protected backend
-      // account-deletion process that also removes associated records):
-      // - the owner's results / ai_assessments documents are not cleaned up;
-      // - deleting and re-creating this document lets a student change their
-      //   own student type (role) and reset createdAt. It can NOT grant Admin:
-      //   create still only accepts 'spm_leaver' / 'form_4_5' and no extra
-      //   fields, and Admin access relies solely on the custom claim.
-      allow delete: if isOwner(uid);
+      allow get: if isActiveOwner(uid);
+      allow create: if isActiveOwner(uid) && isValidNewUser();
+      allow update: if isActiveOwner(uid) && isValidUserUpdate();
+      // delete: not allowed from any browser (M3C). Account deletion, for an
+      // administrator or the student themselves, is the protected backend
+      // workflow (Admin SDK), which removes users / results / ai_assessments
+      // in one atomic batch fenced by the account_access record. This closes
+      // S4 (partial browser deletion) and S5/W1 (deleting and re-creating
+      // the profile to change the student type or reset createdAt) under
+      // this guard. M5-2 (F-3): adopted in firestore.rules.
       // list: not allowed for anyone (no browser enumeration of students).
     }
 
@@ -121,36 +186,30 @@ service cloud.firestore {
     // Read by the owner only.
 
     match /results/{uid} {
-      allow get: if isOwner(uid);
+      allow get: if isActiveOwner(uid);
       // create / update / delete / list: not allowed (FastAPI writes with the Admin SDK).
     }
 
     // ---------------------------------------------- ai_assessments/{uid}
-    // Written (full overwrite) by DummyAI.jsx. Read by Recommendation.jsx.
-
-    function isValidAssessment(uid) {
-      let data = request.resource.data;
-      let fields = ['userId', 'userRole', 'academicSnapshot', 'answers',
-                    'scoresByPathway', 'completedAt', 'isDemoMode'];
-      return data.keys().hasAll(fields)
-          && data.keys().hasOnly(fields)
-          && data.userId == uid
-          && isNonEmptyString(data.userRole, 50)
-          && data.academicSnapshot is list
-          && data.academicSnapshot.size() <= 20
-          && data.answers is list
-          && data.answers.size() >= 1
-          && data.answers.size() <= 20
-          && data.scoresByPathway is map
-          && data.scoresByPathway.size() <= 20
-          && data.completedAt is timestamp
-          && data.isDemoMode is bool;
-    }
+    // A legacy summary mirror. Since Student Batch 2 it is written ONLY by the
+    // backend (Admin SDK) when a server-scored session is submitted; no page
+    // writes it. M5-2 (F-2): browser create / update are no longer allowed, so a
+    // student cannot fabricate an assessment record. The owner may still read it.
+    // Admin summaries use the server-owned assessment_sessions instead.
 
     match /ai_assessments/{uid} {
-      allow get: if isOwner(uid);
-      allow create, update: if isOwner(uid) && isValidAssessment(uid);
-      // delete / list: not allowed.
+      allow get: if isActiveOwner(uid);
+      // create / update / delete / list: not allowed (backend only).
+    }
+
+    // ---------------------------------------------- account_access/{uid}
+    // Backend-only (Admin SDK). No browser client - student, Admin custom
+    // claim or signed out - may read, list or write any record, its own
+    // included. The catch-all below already denies this; the explicit rule
+    // documents the intent.
+
+    match /account_access/{uid} {
+      allow read, write: if false;
     }
 
     // -------------------------------------------------- programs/{programId}

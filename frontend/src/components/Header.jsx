@@ -55,6 +55,7 @@ const Header = () => {
           {/* 1. If USER is logged in, show these */}
           {user ? (
             <>
+              <Link to="/announcements" className={link}>Announcements</Link>
               <Link to="/profile" className={link}>Profile</Link>
               <button
                 type="button"
@@ -91,6 +92,7 @@ const Header = () => {
           <Link to="/all-programs" className={mobileLink} onClick={() => setMenuOpen(false)}>Programs</Link>
           {user ? (
             <>
+              <Link to="/announcements" className={mobileLink} onClick={() => setMenuOpen(false)}>Announcements</Link>
               <Link to="/profile" className={mobileLink} onClick={() => setMenuOpen(false)}>Profile</Link>
               <button type="button" onClick={handleLogout} className={`${mobileLink} text-red-600`}>Logout</button>
             </>

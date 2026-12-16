@@ -1,20 +1,19 @@
-// firestore-tests/account-access.experimental.suite.mjs
+// firestore-tests/account-access.suite.mjs
 //
-// EXPERIMENTAL account-access guard (M3B-1B-P0): local emulator tests only.
+// Route2UniKL - Firestore Security Rules tests for the PRODUCTION rules file ../firestore.rules (the file
+// firebase.json deploys). M5-2 adopted the account-access guard (designed and tested in M3B-1B-P0 / M3C as the
+// test-only account-access.experimental.rules, now retired) and removed browser writes to ai_assessments (F-2).
 //
-// Loads the TEST-ONLY rules file account-access.experimental.rules, which
-// firebase.json does not reference (so `firebase deploy` never uses it), and runs
-//   - the original 44 regression tests (sections 1-12, shared with
-//     rules.test.mjs), with an active account_access record for every identity;
-//     since M3C the two tests about the owner's profile delete assert that it is
-//     DENIED (these rules no longer allow a browser to delete users/{uid});
-//   - 56 account-access guard tests (sections 0 and 13-16);
-//   - M3C tests (section 17): no browser deletion of student documents.
+// Runs, against ../firestore.rules:
+//   - the original regression tests (sections 1-12, shared-rules-suite.mjs), with an active account_access record
+//     for every identity; the owner's profile delete (F-3) and browser ai_assessments writes (F-2) are DENIED;
+//   - the account-access guard tests (sections 0 and 13-16: active, disabled, deleting, deleted, missing and
+//     malformed records; re-enabled accounts and session thresholds; backend-only account_access; ownership,
+//     Admin claim and queries);
+//   - no browser deletion of student documents (section 17, M3C / F-3);
+//   - no browser assessment writes (section 18, M5-2 / F-2).
 //
-// The file name deliberately does not match the node --test default patterns,
-// so `npm test` and a bare `node --test` run only the production baseline.
-// Run this suite explicitly, from this folder (requires the Firebase CLI and Java):
-//   firebase emulators:exec --only firestore --project demo-route2unikl --config ../firebase.json "node --test --test-reporter=spec account-access.experimental.suite.mjs"
+// Loaded by rules.test.mjs (npm test). Runs ONLY against the local Firestore emulator under a demo- project.
 
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
@@ -68,7 +67,7 @@ const FIXTURE_UIDS = [
 const S = 1_800_000_000;
 
 const RULES_SOURCE = setupRulesEnvironment({
-  rulesFile: new URL('./account-access.experimental.rules', import.meta.url),
+  rulesFile: new URL('../firestore.rules', import.meta.url),
   seed: (db) => Promise.all(FIXTURE_UIDS.map((uid) => setDoc(doc(db, 'account_access', uid), ACTIVE_RECORD))),
 });
 if (!RULES_SOURCE.includes('function isActiveOwner(uid)')) {
@@ -119,8 +118,7 @@ const existingDocumentOps = (db, owner) => [
   ['get results', () => getDoc(doc(db, 'results', owner.uid))],
   ['get ai_assessments', () => getDoc(doc(db, 'ai_assessments', owner.uid))],
   ['update users', () => updateDoc(doc(db, 'users', owner.uid), { currentStep: 3, updatedAt: new Date() })],
-  // Student Batch 1: no browser write to results (the backend is the only writer).
-  ['update ai_assessments', () => setDoc(doc(db, 'ai_assessments', owner.uid), assessmentPayload(owner))],
+  // Student Batch 1: no browser write to results; M5-2 (F-2): none to ai_assessments (the backend is the only writer).
 ];
 
 // Browser deletes of an owner's private documents: denied in every state (M3C).
@@ -130,7 +128,6 @@ const ownerDeleteOps = (db, owner) => ['users', 'results', 'ai_assessments'].map
 // Every create the rules permit (NEW_STUDENT owns no documents yet).
 const createOps = (db, owner) => [
   ['create users', () => setDoc(doc(db, 'users', owner.uid), registrationPayload(owner))],
-  ['create ai_assessments', () => setDoc(doc(db, 'ai_assessments', owner.uid), assessmentPayload(owner))],
 ];
 
 // =============================================================================
@@ -146,7 +143,7 @@ describe('0. Rules inventory: every allow on a private collection is guarded (M3
     ['/results/{uid}', 'get', 'isActiveOwner(uid)'],
     // Student Batch 1: no browser create/update of results (FastAPI writes with the Admin SDK).
     ['/ai_assessments/{uid}', 'get', 'isActiveOwner(uid)'],
-    ['/ai_assessments/{uid}', 'create,update', 'isActiveOwner(uid) && isValidAssessment(uid)'],
+    // M5-2 (F-2): no '/ai_assessments/{uid}' create or update. Written by the backend only.
     ['/account_access/{uid}', 'read,write', 'false'],
     ['/programs/{programId}', 'read', 'true'],
     ['/programs/{programId}', 'write', 'false'],
@@ -167,7 +164,7 @@ describe('0. Rules inventory: every allow on a private collection is guarded (M3
     assert.equal((code.match(/\ballow\b/g) ?? []).length, allows.length, 'every allow statement is on one line and was parsed');
     assert.deepEqual(allows, EXPECTED_ALLOWS);
     const privateAllows = allows.filter(([path]) => PRIVATE_PATHS.includes(path));
-    assert.equal(privateAllows.length, 6);
+    assert.equal(privateAllows.length, 5);   // M5-2 (F-2): ai_assessments has get only (5 = users get/create/update, results get, ai_assessments get)
     for (const [path, methods, condition] of privateAllows) {
       assert.match(condition, /^isActiveOwner\(uid\)( && |$)/, `${path} ${methods}`);
       assert.doesNotMatch(methods, /delete|write/, `${path}: no browser delete of student documents (M3C)`);
@@ -175,9 +172,9 @@ describe('0. Rules inventory: every allow on a private collection is guarded (M3
   });
 });
 
-// Sections 1-12: the original 44 regression tests, run against the experimental rules (M3C: the owner's
-// profile delete is denied, so its two tests assert the denial).
-defineRegressionTests({ ownerCanDeleteProfile: false });
+// Sections 1-12: the original 44 regression tests, run against ../firestore.rules (the owner's profile delete and
+// browser ai_assessments writes are denied, so the tests that depend on them assert the denial).
+defineRegressionTests({ ownerCanDeleteProfile: false, browserAssessmentWrites: false });
 
 // =============================================================================
 describe('13. Account-access guard: only an active, well-formed record grants access (M3B-1B-P0)', () => {
@@ -263,8 +260,9 @@ describe('14. Re-enabled accounts: the session must start after sessionsValidAft
   const session = (authTime) => ({ auth_time: authTime });
   const readAndWrite = (db) => [
     ['get users', () => getDoc(doc(db, 'users', STUDENT_B.uid))],
-    // Student Batch 1: results are backend-written, so an ai_assessments write is the browser write under test.
-    ['update ai_assessments', () => setDoc(doc(db, 'ai_assessments', STUDENT_B.uid), assessmentPayload(STUDENT_B))],
+    // results and ai_assessments are backend-written (Student Batch 1, M5-2), so a profile update is the browser
+    // write under test.
+    ['update users', () => updateDoc(doc(db, 'users', STUDENT_B.uid), { currentStep: 3, updatedAt: new Date() })],
   ];
 
   // [threshold label, threshold, auth_time, allowed, reason]
@@ -465,5 +463,37 @@ describe('17. No browser deletion of student documents (M3C)', () => {
     const view = await backendView(STUDENT_B.uid);
     assert.deepEqual([view.users, view.results, view.ai_assessments], [null, null, null]);
     assert.deepEqual(view.account_access, { state: 'deleted', version: 4 });
+  });
+});
+
+// =============================================================================
+describe('18. No browser assessment writes (M5-2, finding F-2)', () => {
+  // Negative controls for F-2: each operation below was allowed by the pre-M5-2 rules for an active owner with a
+  // valid payload (isValidAssessment). The backend (Admin SDK) is now the only writer of ai_assessments.
+  const writes = (db, owner) => [
+    ['create own ai_assessments', () => setDoc(doc(db, 'ai_assessments', owner.uid), assessmentPayload(owner))],
+    ['update own ai_assessments', () => updateDoc(doc(db, 'ai_assessments', owner.uid), { isDemoMode: false })],
+    ['overwrite own ai_assessments', () => setDoc(doc(db, 'ai_assessments', owner.uid),
+      assessmentPayload(owner, { isDemoMode: false }))],
+  ];
+
+  it('an active owner with a valid payload cannot create, update or overwrite their assessment record', async () => {
+    await expectEach(assertFails, writes(dbAs(NEW_STUDENT), NEW_STUDENT), 'active NEW_STUDENT (no record yet)');
+    await expectEach(assertFails, writes(dbAs(STUDENT_B), STUDENT_B), 'active STUDENT_B (backend record exists)');
+    const view = await backendView(NEW_STUDENT.uid);
+    assert.equal(view.ai_assessments, null, 'nothing was created');
+  });
+
+  it('another student, an Admin-claim client and a signed-out client cannot write it either', async () => {
+    for (const [label, makeDb] of [['STUDENT_A', () => dbAs(STUDENT_A)], ['admin claim', adminDb],
+      ['string admin claim', stringClaimAdminDb], ['signed out', anonDb]]) {
+      await expectEach(assertFails, writes(makeDb(), STUDENT_B), label);
+    }
+  });
+
+  it('the owner can still read the backend-written record while the account is active', async () => {
+    await assertSucceeds(getDoc(doc(dbAs(STUDENT_B), 'ai_assessments', STUDENT_B.uid)));
+    await setAccessRecord(STUDENT_B.uid, { state: 'disabled', version: 2 });
+    await assertFails(getDoc(doc(dbAs(STUDENT_B), 'ai_assessments', STUDENT_B.uid)));
   });
 });

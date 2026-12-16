@@ -30,12 +30,13 @@ const EXPECTED = Object.freeze({
     adminAccountActions: true,
     ocrSimulation: true,
   },
+  // M5-2: staging offers the backend-managed workflows in the UI; the backend policy decides (404 when off).
   staging: {
-    backendRegistration: false,
+    backendRegistration: true,
     browserRegistration: false,
-    loginAccessProbe: false,
-    studentSelfDeletion: false,
-    adminAccountActions: false,
+    loginAccessProbe: true,
+    studentSelfDeletion: true,
+    adminAccountActions: true,
     ocrSimulation: false,
   },
   production: {
@@ -71,14 +72,13 @@ describe('capabilitiesFor: the capability matrix', () => {
     }
   });
 
-  test('staging and production enable no account-lifecycle capability', () => {
-    for (const environment of ['staging', 'production']) {
-      const capabilities = capabilitiesFor(environment);
-      for (const name of ['backendRegistration', 'loginAccessProbe', 'studentSelfDeletion', 'adminAccountActions', 'ocrSimulation']) {
-        assert.equal(capabilities[name], false, `${environment}.${name}`);
-      }
+  test('production enables no account-lifecycle capability; staging never the browser registration or OCR simulation', () => {
+    const production = capabilitiesFor('production');
+    for (const name of ['backendRegistration', 'loginAccessProbe', 'studentSelfDeletion', 'adminAccountActions', 'ocrSimulation']) {
+      assert.equal(production[name], false, `production.${name}`);
     }
     assert.equal(capabilitiesFor('staging').browserRegistration, false, 'staging creates no account in the browser');
+    assert.equal(capabilitiesFor('staging').ocrSimulation, false, 'development tools never in staging');
   });
 
   test('no environment has both registration paths', () => {
@@ -92,7 +92,7 @@ describe('capabilitiesFor: the capability matrix', () => {
     for (const environment of INVALID_ENVIRONMENTS) {
       const capabilities = capabilitiesFor(environment);
       assert.equal(capabilities, NO_CAPABILITIES, String(environment));
-      assert.deepEqual({ ...capabilities }, EXPECTED.staging);
+      assert.ok(Object.values(capabilities).every((value) => value === false));
     }
     assert.equal(capabilitiesFor(), NO_CAPABILITIES);
   });
@@ -109,7 +109,7 @@ describe('capabilitiesFor: immutability', () => {
   });
 
   test('a result cannot be changed, and no attempted change affects later results', () => {
-    for (const environment of ['staging', 'production', 'unknown']) {
+    for (const environment of ['production', 'unknown']) {
       const capabilities = capabilitiesFor(environment);
       assert.throws(() => { capabilities.studentSelfDeletion = true; }, TypeError);
       assert.throws(() => { capabilities.extra = true; }, TypeError);
@@ -122,10 +122,10 @@ describe('capabilitiesFor: immutability', () => {
 
 // ---------------------------------------------------------------------------------------------
 describe('registrationPlan', () => {
-  test('one plan per environment: backend (emulator), browser (production), unavailable (staging)', () => {
+  test('one plan per environment: backend (emulator, staging), browser (production)', () => {
     assert.equal(registrationPlan(capabilitiesFor('emulator')), REGISTRATION_PLANS.backend);
     assert.equal(registrationPlan(capabilitiesFor('production')), REGISTRATION_PLANS.browser);
-    assert.equal(registrationPlan(capabilitiesFor('staging')), REGISTRATION_PLANS.unavailable);
+    assert.equal(registrationPlan(capabilitiesFor('staging')), REGISTRATION_PLANS.backend);
     assert.equal(registrationPlan(NO_CAPABILITIES), REGISTRATION_PLANS.unavailable);
   });
 
@@ -154,13 +154,15 @@ describe('registrationPlan', () => {
 });
 
 describe('shouldProbeAccountAccess', () => {
-  test('only emulator students are probed, never administrators', () => {
-    assert.equal(shouldProbeAccountAccess(capabilitiesFor('emulator'), false), true);
-    assert.equal(shouldProbeAccountAccess(capabilitiesFor('emulator'), true), false);
+  test('emulator and staging students are probed, never administrators', () => {
+    for (const environment of ['emulator', 'staging']) {
+      assert.equal(shouldProbeAccountAccess(capabilitiesFor(environment), false), true);
+      assert.equal(shouldProbeAccountAccess(capabilitiesFor(environment), true), false);
+    }
   });
 
-  test('staging, production and invalid environments never probe', () => {
-    for (const environment of ['staging', 'production', 'unknown', null]) {
+  test('production and invalid environments never probe', () => {
+    for (const environment of ['production', 'unknown', null]) {
       for (const isAdmin of [false, true, undefined]) {
         assert.equal(shouldProbeAccountAccess(capabilitiesFor(environment), isAdmin), false, `${environment}/${isAdmin}`);
       }
@@ -175,9 +177,10 @@ describe('shouldProbeAccountAccess', () => {
 });
 
 describe('canRequestSelfDeletion', () => {
-  test('only the emulator environment allows student self-deletion', () => {
+  test('the emulator and staging environments offer student self-deletion (the backend decides)', () => {
     assert.equal(canRequestSelfDeletion(capabilitiesFor('emulator')), true);
-    for (const environment of ['staging', 'production', 'unknown', null, undefined]) {
+    assert.equal(canRequestSelfDeletion(capabilitiesFor('staging')), true);
+    for (const environment of ['production', 'unknown', null, undefined]) {
       assert.equal(canRequestSelfDeletion(capabilitiesFor(environment)), false, String(environment));
     }
   });

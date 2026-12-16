@@ -26,7 +26,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from core import firebase as core_firebase
+from core import environment_policy as policy
 from core.auth import AuthenticatedUser, require_admin
 from services import account_action_service as actions
 from services.user_admin_service import UID_PATTERN
@@ -73,27 +73,18 @@ MESSAGES = {
 
 
 def account_actions_enabled() -> bool:
-    """Only in Firebase emulator mode; decided from the environment without touching Firebase.
-    Also used by main.py to decide whether to mount these routers at all."""
-    try:
-        return core_firebase.firebase_mode() == core_firebase.EMULATOR_MODE
-    except core_firebase.FirebaseConfigError:
-        return False
+    """The account_actions capability (core/environment_policy.py, M5-2): emulator mode, or staging when
+    explicitly listed; never production. Also used by main.py to decide whether to mount these routers at all."""
+    return policy.capability_enabled(policy.ACCOUNT_ACTIONS)
 
 
-def _emulator_ready() -> bool:
-    """Firebase is initialised, still matches its recorded configuration, and that record is emulator mode."""
-    try:
-        core_firebase.initialize_firebase()
-        core_firebase.check_runtime_configuration()
-    except Exception:
-        return False
-    config = core_firebase.initialized_config()
-    return config is not None and config.mode == core_firebase.EMULATOR_MODE
+def _emulator_ready(capability: str = policy.ACCOUNT_ACTIONS) -> bool:
+    """Firebase initialised in the configured mode and the capability still enabled (name kept for callers)."""
+    return policy.firebase_ready_for(capability)
 
 
 def require_local_emulator() -> None:
-    """Runs before require_admin: outside emulator mode these routes do not exist."""
+    """Runs before require_admin: where the capability is off these routes do not exist."""
     if not account_actions_enabled():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
     if not _emulator_ready():

@@ -130,24 +130,27 @@ class AdminStatusTextTests(unittest.TestCase):
             text = json.dumps(info["features"])
             self.assertNotIn("Students receive recommendations from the original", text)
             self.assertNotIn("not yet used for student recommendations", text)
-        self.assertEqual(self.feature(system.system_info(True), "Publishing programme drafts")["state"], "restricted")
+        self.assertEqual(self.feature(system.system_info(True), "Publishing programme drafts")["state"], "available")
+        self.assertEqual(self.feature(system.system_info(False), "Publishing programme drafts")["state"], "read_only")
 
     def test_the_route_reports_the_server_switch(self):
         app = FastAPI()
         app.include_router(admin_system.router, prefix="/api/admin/system")
         client = TestClient(app)
         with mock.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token), \
-                mock.patch("core.auth._ensure_firebase_app"):
+                mock.patch("core.auth._ensure_firebase_app"), \
+                mock.patch("core.auth.verify_current_admin", return_value=None):
             for enabled, state in ((True, "available"), (False, "not_active")):
                 with mock.patch.object(admin_system, "structured_recommendations_enabled", return_value=enabled):
                     body = client.get("/api/admin/system/info", headers=bearer("admin-token")).json()
                 self.assertEqual(self.feature(body, "Student recommendations and preparation plans")["state"], state)
             self.assertEqual(client.get("/api/admin/system/info", headers=bearer("student-token")).status_code, 403)
 
-    def test_the_publication_gate_names_its_remaining_dependency(self):
-        self.assertIn("Publication is disabled", drafts.PUBLICATION_GATE)
-        self.assertIn("approved process", drafts.PUBLICATION_GATE)
-        self.assertNotIn("once recommendations use the structured", drafts.PUBLICATION_GATE)
+    def test_publication_is_controlled_not_gated(self):
+        """M5-2: the blanket gate is replaced by a controlled publication with explicit blockers."""
+        self.assertFalse(hasattr(drafts, "PUBLICATION_GATE"))
+        self.assertIn("appears in the student catalogue", drafts.PUBLICATION_NOTICE)
+        self.assertEqual(drafts.PUBLISHABLE_RULE_STATES, ("RULES_VERIFIED", "RULES_PROVISIONAL"))
 
 
 if __name__ == "__main__":

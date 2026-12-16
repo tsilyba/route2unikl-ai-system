@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { db, auth } from '../../firebase'; // 1. Added auth import
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore'; // 2. Added doc and getDoc imports
 import { activeProgrammes } from '../../utils/programmeCatalogue';
+import StudentAnnouncements from '../../components/student/StudentAnnouncements';
 import { useNavigate } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth'; // 3. Added auth listener
 
@@ -93,6 +94,9 @@ const Dashboard = () => {
            Start Assessment
           </button>
         </div>
+
+        {/* M5-2: published announcements (public API; drafts and archived never shown) */}
+        <StudentAnnouncements />
 
         {/* Programs Offered Section */}
         <div className="p-8 border-t border-gray-50">

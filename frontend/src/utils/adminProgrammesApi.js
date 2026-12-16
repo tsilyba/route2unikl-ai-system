@@ -64,7 +64,8 @@ export const reactivateProgramme = (programId, version, reason) =>
 const DRAFTS_PATH = '/api/admin/programme-drafts';
 const draftPath = (draftId, suffix = '') => `${DRAFTS_PATH}/${encodeURIComponent(draftId)}${suffix}`;
 
-// Drafts: reads in every mode; writes only with the local emulators. There is no publish call (publication is gated).
+// Drafts: reads in every mode; writes (including the M5-2 controlled publication) only where the backend enables
+// admin catalogue writes (local emulators; an approved staging setup).
 export const fetchProgrammeDrafts = (includeWithdrawn = false) =>
   requestJson(`${DRAFTS_PATH}${includeWithdrawn ? '?include_withdrawn=true' : ''}`);
 export const fetchDraftTemplate = () => requestJson(`${DRAFTS_PATH}/template`);
@@ -75,6 +76,11 @@ export const updateProgrammeDraft = (draftId, version, reason, record, eligibili
   send('PUT', draftPath(draftId), { expected_version: version, reason, record, ...(eligibility ? { eligibility } : {}) });
 export const withdrawProgrammeDraft = (draftId, version, reason) =>
   send('POST', draftPath(draftId, '/withdraw'), { expected_version: version, reason });
+// M5-2: controlled publication; the server re-checks everything and needs the typed programme ID and code.
+export const publishProgrammeDraft = (draftId, version, reason, confirmProgramId, confirmProgrammeCode) =>
+  send('POST', draftPath(draftId, '/publish'), {
+    expected_version: version, reason, confirm_program_id: confirmProgramId, confirm_programme_code: confirmProgrammeCode,
+  });
 
 // Read-only overviews (dashboard, M5 criteria, M6 resources, combined audit).
 export const fetchAdminDashboard = () => requestJson('/api/admin/dashboard');

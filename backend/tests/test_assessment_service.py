@@ -40,7 +40,7 @@ from services import interest_mapping as im  # noqa: E402
 from services import program_repository as repo  # noqa: E402
 from services import structured_recommendation as sr  # noqa: E402
 from tests.test_academic_profile import FakeFirestore, FakeRef  # noqa: E402
-from tests.test_auth import OTHER_STUDENT_UID, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
+from tests.test_auth import ACTIVE_ACCESS_LOOKUP, OTHER_STUDENT_UID, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 
 COMPUTING, HEALTH = "Computing & Digital Technology", "Health & Medical Sciences"
 NOW = datetime.datetime(2026, 12, 10, 9, 0, tzinfo=datetime.timezone.utc)
@@ -115,7 +115,7 @@ class AssessmentTestCase(unittest.TestCase):
                                ("services.assessment_service.provider_configuration", {"side_effect": lambda: self.config}),
                                ("core.auth.firebase_auth.verify_id_token", {"side_effect": verify}),
                                ("core.auth._ensure_firebase_app", {}),
-                               ("core.student_access._emulator_mode", {"return_value": False})):
+                               ("core.student_access.read_record_or_refuse", {"return_value": ACTIVE_ACCESS_LOOKUP})):
             patcher = mock.patch(target, **kwargs)
             patcher.start()
             self.addCleanup(patcher.stop)

@@ -3,10 +3,11 @@
 // Authenticated requests to the Route2UniKL FastAPI backend.
 // Every request carries the signed-in user's Firebase ID token as
 // `Authorization: Bearer <token>`; the backend verifies it on each call.
-import { auth } from '../firebase';
+import { apiBaseUrl, auth } from '../firebase';
 import { AUTH_SERVICE_UNAVAILABLE, authErrorFields } from './apiErrors.js';
 
-export const API_BASE_URL = 'http://localhost:8000';
+// M5-2: from VITE_ROUTE2UNIKL_API_BASE_URL, validated per environment in firebase.js (utils/apiBaseUrl.js).
+export const API_BASE_URL = apiBaseUrl;
 
 // Machine-readable code sent by the backend (core/auth.py) with HTTP 503 when
 // token verification cannot be completed. Also used when the browser cannot

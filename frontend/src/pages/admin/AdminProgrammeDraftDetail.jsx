@@ -1,8 +1,9 @@
 // frontend/src/pages/admin/AdminProgrammeDraftDetail.jsx
 //
-// Draft Details (Admin Batch 2): view, edit (record and structured rules), check rules without saving, and withdraw a
-// programme draft. Every change carries the version that was read and a reason, and is audited. There is no publish
-// action: publication readiness is shown, and the publication gate is always listed.
+// Draft Details (Admin Batch 2): view, edit (record and structured rules), check rules without saving, withdraw and
+// (M5-2) publish a programme draft. Every change carries the version that was read and a reason, and is audited.
+// Publication needs every readiness check to pass, the typed programme ID and code, and a confirmation dialog; the
+// server repeats every check.
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import ConfirmDialog from '../../components/admin/ConfirmDialog';
@@ -15,6 +16,7 @@ import {
   fetchProgrammeDraft,
   loadDraftReference,
   updateProgrammeDraft,
+  publishProgrammeDraft,
   withdrawProgrammeDraft,
 } from '../../utils/adminProgrammesApi';
 import {
@@ -111,6 +113,10 @@ const AdminProgrammeDraftDetail = () => {
   const [feedback, setFeedback] = useState(null);
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawReason, setWithdrawReason] = useState('');
+  const [publishing, setPublishing] = useState(false);
+  const [publishReason, setPublishReason] = useState('');
+  const [confirmId, setConfirmId] = useState('');
+  const [confirmCode, setConfirmCode] = useState('');
   const [pending, setPending] = useState(false);
   const key = `${draftId}#${reload}`;
 
@@ -160,6 +166,21 @@ const AdminProgrammeDraftDetail = () => {
     }
   };
 
+  const publish = async () => {
+    setPending(true);
+    try {
+      const result = await publishProgrammeDraft(draft.draft_id, draft.version, publishReason, confirmId, confirmCode);
+      saved(result.draft, 'Programme published');
+    } catch (error) {
+      setFeedback({ tone: 'error', ...describeWriteError(error) });
+    } finally {
+      setPending(false);
+      setPublishing(false);
+    }
+  };
+  const readiness = draft.publish_readiness;
+  const confirmed = confirmId === draft.draft_id && confirmCode === record.programme_code && !checkReason(publishReason);
+
   return (
     <div className="space-y-6">
       <Link to={ADMIN_DRAFTS_PATH} className="text-sm font-semibold text-blue-700 hover:underline">← Back to drafts</Link>
@@ -170,7 +191,9 @@ const AdminProgrammeDraftDetail = () => {
             <p className="mt-1 text-sm text-slate-600">{[record.level, record.programme_code, record.institute && `UniKL ${record.institute}`].filter(Boolean).join(' · ')}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {draft.draft_status === 'withdrawn' ? <Badge>Withdrawn</Badge> : <Badge tone="info">Draft</Badge>}
+            {draft.draft_status === 'withdrawn' && <Badge>Withdrawn</Badge>}
+            {draft.draft_status === 'published' && <Badge tone="success">Published</Badge>}
+            {draft.draft_status === 'draft' && <Badge tone="info">Draft</Badge>}
             <RuleStateBadge state={draft.rules.state} missing={!draft.eligibility} />
           </div>
         </div>
@@ -179,10 +202,24 @@ const AdminProgrammeDraftDetail = () => {
           <p>Programme ID (if published): <span className="font-mono">{draft.draft_id}</span></p>
           <p>Draft revision: {draft.revision}</p>
         </TechnicalDetails>
-        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-          <p className="font-semibold">Publishing: not available yet</p>
-          <ul className="mt-1 list-disc pl-5">{draft.publish_readiness.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
-        </div>
+        {draft.draft_status === 'published' ? (
+          <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+            <p className="font-semibold">Published as an active programme.</p>
+            {draft.published_program_id && (
+              <Link to={`/admin/programmes/${draft.published_program_id}`} className="font-semibold text-emerald-800 underline">Open the programme</Link>
+            )}
+          </div>
+        ) : readiness.allowed ? (
+          <div className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">
+            <p className="font-semibold">Ready to publish</p>
+            <p>Every check passes. Publishing is confirmed below and recorded in the change history.</p>
+          </div>
+        ) : (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            <p className="font-semibold">Publishing is blocked</p>
+            <ul className="mt-1 list-disc pl-5">{readiness.blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+          </div>
+        )}
         {draft.validation_errors.length > 0 && (
           <div className="mt-3"><p className="text-sm font-semibold text-red-800">The draft needs changes:</p><ErrorList errors={draft.validation_errors} /></div>
         )}
@@ -225,6 +262,28 @@ const AdminProgrammeDraftDetail = () => {
             {draft.eligibility && draft.rules.errors.length === 0 && <EligibilityView eligibility={draft.eligibility} subjects={reference?.subjects ?? []} />}
             {draft.rules.errors.length > 0 && <ErrorList errors={draft.rules.errors} />}
           </Section>
+          {changeable && readiness.allowed && (
+            <Section id="draft-publish-title" title="Publish programme"
+              description="Publishing creates the programme now: it appears immediately in the student catalogue, recommendations, preparation plans and assessment questions. To take it away later, archive the programme.">
+              <ReasonField id="draft-publish-reason" value={publishReason} onChange={setPublishReason} disabled={pending} />
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                <label className="block text-sm font-medium text-slate-700" htmlFor="draft-publish-id">
+                  Type the programme ID to confirm
+                  <input id="draft-publish-id" value={confirmId} onChange={(e) => setConfirmId(e.target.value)} disabled={pending}
+                    autoComplete="off" spellCheck={false} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+                </label>
+                <label className="block text-sm font-medium text-slate-700" htmlFor="draft-publish-code">
+                  Type the programme code to confirm
+                  <input id="draft-publish-code" value={confirmCode} onChange={(e) => setConfirmCode(e.target.value)} disabled={pending}
+                    autoComplete="off" spellCheck={false} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm" />
+                </label>
+              </div>
+              <button type="button" disabled={pending || !confirmed} onClick={() => setPublishing(true)}
+                className="mt-3 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer">
+                Publish programme
+              </button>
+            </Section>
+          )}
           {changeable && (
             <Section id="draft-withdraw-title" title="Withdraw draft" description="A withdrawn draft is kept for the record and can no longer be edited; nothing is deleted.">
               <ReasonField id="draft-withdraw-reason" value={withdrawReason} onChange={setWithdrawReason} disabled={pending} />
@@ -235,6 +294,12 @@ const AdminProgrammeDraftDetail = () => {
             </Section>
           )}
         </>
+      )}
+      {publishing && (
+        <ConfirmDialog title="Publish this programme?"
+          message={`${record.title || draft.draft_id} (${record.programme_code}) will become an active programme immediately and be shown to students.`}
+          confirmLabel="Publish" pendingLabel="Publishing…" pending={pending}
+          onConfirm={publish} onCancel={() => setPublishing(false)} />
       )}
       {withdrawing && (
         <ConfirmDialog title="Withdraw this draft?" message={`${record.title || draft.draft_id} will be marked as withdrawn. It is not deleted.`}

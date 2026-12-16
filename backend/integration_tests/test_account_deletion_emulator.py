@@ -66,6 +66,7 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
         load_rules(EXPERIMENTAL_RULES)
         cls.admin = new_student()
         firebase_auth.set_custom_user_claims(cls.admin.uid, {"admin": True})
+        access.provision_access_record(cls.admin.uid)  # M5-2: administrators need an active account-access record
         response = sign_in(cls.admin)  # issued after the claim was set
         assert response.status_code == 200, response.text
         cls.admin_token = response.json()["idToken"]
@@ -185,7 +186,7 @@ class AccountDeletionEmulatorTests(unittest.TestCase):
         self.assertEqual(error_message(sign_in(student)), "EMAIL_NOT_FOUND")
 
     # -------------------------------------------------------------------- tests
-    def test_00_the_experimental_rules_are_the_rules_in_force(self):
+    def test_00_the_rules_with_the_account_access_guard_are_in_force(self):
         # Canary: production rules would let a student read their own profile whatever the access record says.
         student = self.registered_student(with_records=False)
         token, _ = self.session(student)

@@ -6,12 +6,13 @@ Read (every Firebase mode):
   GET  /api/admin/programme-drafts[?include_withdrawn=true]   drafts (never in any public API or recommender)
   GET  /api/admin/programme-drafts/template                   an empty record with every field, for the form
   GET  /api/admin/programme-drafts/{draft_id}                 one draft with validation and publish readiness
-Write (Firebase emulator mode only, like every admin write):
+Write (the admin_catalogue_writes capability: emulator mode, or staging when listed; never production):
   POST /api/admin/programme-drafts                             create {program_id, record, eligibility?, reason}
   PUT  /api/admin/programme-drafts/{draft_id}                  update {expected_version, reason, record, eligibility?}
   POST /api/admin/programme-drafts/{draft_id}/withdraw         withdraw (never deleted)
+  POST /api/admin/programme-drafts/{draft_id}/publish          M5-2: controlled publication {expected_version, reason,
+                                                               confirm_program_id, confirm_programme_code}
   POST /api/admin/programme-drafts/eligibility-check           dry run of draft rules {draft_id?, eligibility}
-There is no publish route: publication is gated (services/program_draft_service.py).
 """
 from typing import Any, Dict, List, Literal, Optional
 
@@ -34,7 +35,7 @@ DraftIdPath = Path(..., min_length=1, max_length=repository.MAX_PROGRAM_ID_LENGT
 
 class DraftListItem(BaseModel):
     draft_id: str
-    draft_status: Literal["draft", "withdrawn"]
+    draft_status: Literal["draft", "withdrawn", "published"]
     title: Optional[str]
     level: Optional[str]
     programme_code: Optional[str]
@@ -57,13 +58,14 @@ class PublishReadiness(BaseModel):
 
 class DraftResponse(BaseModel):
     draft_id: str
-    draft_status: Literal["draft", "withdrawn"]
+    draft_status: Literal["draft", "withdrawn", "published"]
     revision: Optional[int]
     record: Dict[str, Any]
     eligibility: Optional[Dict[str, Any]]
     rules: RulesSummary
     validation_errors: List[str]
     publish_readiness: PublishReadiness
+    published_program_id: Optional[str] = None
     version: Optional[str]
     created_at: Optional[str]
     updated_at: Optional[str]
@@ -76,6 +78,12 @@ class DraftCreateRequest(BaseModel):
     record: Dict[str, Any]
     eligibility: Optional[Dict[str, Any]] = None
     reason: str = Field(..., max_length=admin.MAX_REASON_LENGTH + 100)
+
+
+class PublishRequest(WriteRequest):
+    """Explicit confirmation: the exact programme ID and programme code of the draft."""
+    confirm_program_id: str = Field(..., min_length=1, max_length=repository.MAX_PROGRAM_ID_LENGTH)
+    confirm_programme_code: str = Field(..., min_length=1, max_length=20)
 
 
 class DraftUpdateRequest(WriteRequest):
@@ -163,6 +171,14 @@ def update_draft(body: DraftUpdateRequest, draft_id: str = DraftIdPath,
                  admin_user: AuthenticatedUser = Depends(require_admin)):
     return _perform(draft_id, lambda: drafts.update_draft(draft_id, body.expected_version, admin_user.uid,
                                                           body.reason, body.record, body.eligibility))
+
+
+@write_router.post("/{draft_id}/publish", response_model=DraftWriteResponse)
+def publish_draft(body: PublishRequest, draft_id: str = DraftIdPath,
+                  admin_user: AuthenticatedUser = Depends(require_admin)):
+    """Controlled publication (M5-2): creates the active programme and marks the draft published, atomically."""
+    return _perform(draft_id, lambda: drafts.publish_draft(draft_id, body.expected_version, admin_user.uid, body.reason,
+                                                           body.confirm_program_id, body.confirm_programme_code))
 
 
 @write_router.post("/{draft_id}/withdraw", response_model=DraftWriteResponse)

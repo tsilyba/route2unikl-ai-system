@@ -1,6 +1,7 @@
 # backend/main.py
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from core.environment_policy import cors_origins, startup_report
 from core.firebase import initialize_firebase
 from routes.assessment import router as assessment_router
 from routes.auth_check import router as auth_check_router
@@ -27,12 +28,15 @@ app = FastAPI(
     description="Backend for the Major Selection Support System"
 )
 
+# CORS (M5-2): exact origins from core/environment_policy.py. Emulator mode defaults to the local Vite dev server
+# (http://localhost:5173, http://127.0.0.1:5173); staging and production REQUIRE ROUTE2UNIKL_CORS_ORIGINS (https,
+# public hosts, no wildcard). Missing or invalid configuration allows no browser origin (fail closed).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"], # React port
+    allow_origins=list(cors_origins()),
     allow_credentials=True,
-    allow_methods=["*"], # Allows all methods like GET, POST, PUT, DELETE
-    allow_headers=["*"], # Allows all headers
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # AI assessment (server-owned sessions) and the legacy recommendation endpoint
@@ -71,32 +75,34 @@ if ocr_simulation_enabled():
                        tags=["Student academic profile (local emulator only)"])
 if programme_writes_enabled():
     app.include_router(admin_programs_write_router, prefix="/api/admin/programs",
-                       tags=["Admin Programmes (local emulator only)"])
+                       tags=["Admin Programmes (emulator; staging when enabled)"])
     app.include_router(admin_drafts_write_router, prefix="/api/admin/programme-drafts",
-                       tags=["Admin Programme Drafts (local emulator only)"])
+                       tags=["Admin Programme Drafts (emulator; staging when enabled)"])
     app.include_router(admin_system_write_router, prefix="/api/admin/system",
-                       tags=["Admin System (local emulator only)"])
+                       tags=["Admin System (emulator; staging when enabled)"])
 
 # Trusted student registration (M3B-1B-P1-B2A): mounted ONLY when the backend starts in Firebase
 # emulator mode, for local development and tests. In production mode the route does not exist
 # (and the router itself would answer 404 outside emulator mode).
 if registration_enabled():
-    app.include_router(registration_router, prefix="/api/account", tags=["Account (local emulator only)"])
+    app.include_router(registration_router, prefix="/api/account", tags=["Account (emulator; staging when enabled)"])
 
 # Admin Disable / Enable / Delete account actions (M3B-2, M3B-3): mounted ONLY in Firebase emulator mode, like
 # registration. In production mode these routes do not exist (and the routers themselves would answer 404
 # outside emulator mode).
 if account_actions_enabled():
     app.include_router(account_actions_router, prefix="/api/admin/users",
-                       tags=["Admin account actions (local emulator only)"])
+                       tags=["Admin account actions (emulator; staging when enabled)"])
     app.include_router(account_operations_router, prefix="/api/admin/account-operations",
-                       tags=["Admin account actions (local emulator only)"])
+                       tags=["Admin account actions (emulator; staging when enabled)"])
 
 # Student self-service account deletion (M3C): mounted ONLY in Firebase emulator mode, like the account
 # actions it reuses. In production mode the route does not exist (and the router would answer 404).
 if self_service_enabled():
-    app.include_router(self_service_router, prefix="/api/account", tags=["Account (local emulator only)"])
+    app.include_router(self_service_router, prefix="/api/account", tags=["Account (emulator; staging when enabled)"])
 
+for line in startup_report():          # mode, capabilities, origin count and problems; never a value or secret
+    print(line)
 try:
     db = initialize_firebase()
     print("Firebase successfully connected!")

@@ -36,7 +36,7 @@ from google.cloud.firestore import DELETE_FIELD, SERVER_TIMESTAMP  # noqa: E402
 from routes import student_academic_profile as routes  # noqa: E402
 from services import academic_profile_service as profiles  # noqa: E402
 from services import recommendation_service as legacy  # noqa: E402
-from tests.test_auth import STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
+from tests.test_auth import ACTIVE_ACCESS_LOOKUP, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 
 STUDENT = bearer("student-token")
 URL = "/api/me/academic-profile"
@@ -172,7 +172,7 @@ class ProfileTestCase(unittest.TestCase):
                                ("services.academic_profile_service._now", {"return_value": TODAY}),
                                ("core.auth.firebase_auth.verify_id_token", {"side_effect": fake_verify_id_token}),
                                ("core.auth._ensure_firebase_app", {}),
-                               ("core.student_access._emulator_mode", {"return_value": False}),
+                               ("core.student_access.read_record_or_refuse", {"return_value": ACTIVE_ACCESS_LOOKUP}),
                                ("routes.student_academic_profile.ocr_simulation_enabled",
                                 {"return_value": self.simulation})):
             patcher = mock.patch(target, **kwargs)
@@ -219,9 +219,8 @@ class IdentityTests(ProfileTestCase):
         stored = self.db.doc()
         self.assertEqual((stored["userId"], stored["email"]), (STUDENT_UID, "student@example.test"))
 
-    def test_account_access_guard_applies_in_emulator_mode(self):
-        with mock.patch("core.student_access._emulator_mode", return_value=True), \
-                mock.patch("core.student_access.read_record_or_refuse", return_value=None), \
+    def test_account_access_guard_applies_in_every_mode(self):
+        with mock.patch("core.student_access.read_record_or_refuse", return_value=None), \
                 mock.patch("core.student_access.record_access_refusal", return_value="ACCOUNT_ACCESS_DENIED"):
             self.assertEqual(self.save().status_code, 403)
             self.assertEqual(self.client.get(URL, headers=STUDENT).status_code, 403)

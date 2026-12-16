@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'; // Added useEffect
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { auth } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';

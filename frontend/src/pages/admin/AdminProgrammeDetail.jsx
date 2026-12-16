@@ -163,7 +163,7 @@ const DetailsSection = ({ detail, writable, onSave }) => {
 
   return (
     <Section id="details-title" title="Programme details"
-      description="Saved to the programme record. Student pages and the AI assessment still use their own copy of the catalogue, so these changes are not yet visible to students."
+      description="Saved to the programme record. Students see the change on their next visit to the catalogue, recommendations, preparation plans and assessment questions."
       actions={!form && <EditButton onClick={start} enabled={writable} />}>
       {!form ? (
         <dl className="grid gap-4 md:grid-cols-2">

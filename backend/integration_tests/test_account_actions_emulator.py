@@ -55,6 +55,7 @@ class AccountActionEmulatorTests(unittest.TestCase):
         load_rules(EXPERIMENTAL_RULES)
         cls.admin = new_student()
         firebase_auth.set_custom_user_claims(cls.admin.uid, {"admin": True})
+        access.provision_access_record(cls.admin.uid)  # M5-2: administrators need an active account-access record
         cls.admin_token = tokens(cls.admin)[0]  # issued after the claim was set
 
     @classmethod

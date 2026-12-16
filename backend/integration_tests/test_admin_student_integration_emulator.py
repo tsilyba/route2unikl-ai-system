@@ -52,13 +52,14 @@ from integration_tests.test_auth_emulator import (  # noqa: E402
 from integration_tests.test_auth_emulator import setUpModule as auth_set_up  # noqa: E402
 from integration_tests.test_auth_emulator import tearDownModule as auth_tear_down  # noqa: E402
 from integration_tests.test_local_account_flow import (  # noqa: E402
-    DOCUMENTS, EXPERIMENTAL_RULES, PRODUCTION_RULES, REGISTER_URL, import_main, load_rules, registration_body)
+    DOCUMENTS, PRODUCTION_RULES, REGISTER_URL, import_main, load_rules, registration_body)
 
 import requests  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from firebase_admin import auth as firebase_auth  # noqa: E402
 
 from core import firebase as core_firebase  # noqa: E402
+from services import account_access_service  # noqa: E402
 from services import assessment_service  # noqa: E402
 from tests.test_admin_batch2 import new_record  # noqa: E402
 from tests.test_admin_programs import metadata, reviewed_eligibility  # noqa: E402
@@ -158,6 +159,7 @@ class AdminStudentIntegrationTests(unittest.TestCase):
         cls.client = TestClient(import_main().app)    # emulator mode: every admin write and account route mounted
         admin = new_student()
         firebase_auth.set_custom_user_claims(admin.uid, {"admin": True})
+        account_access_service.provision_access_record(admin.uid)  # M5-2: administrators need an active account-access record
         cls.admin = SimpleAccount(admin, sign_in(admin).json()["idToken"])
         cls.alice = cls.register("Alice Synthetic", [COMPUTING])
         cls.ben = cls.register("Ben Synthetic", [ENGINEERING])
@@ -216,8 +218,10 @@ class AdminStudentIntegrationTests(unittest.TestCase):
                                            json={"expected_version": "x", "reason": REASON, "campuses": "X"}
                                            ).status_code, 403, "a student cannot write programmes")
         self.assertEqual(self.admin_get("/api/admin/programs").status_code, 200)
-        # The admin claim gives no student-data access (no account-access record): role separation both ways.
-        self.assertEqual(self.code(self.client.get(RECS, headers=bearer(self.admin.token))), (403, "ACCOUNT_ACCESS_DENIED"))
+        # The admin claim gives no student-data access: since M5-2 the administrator has an active account-access
+        # record, so the student routes reach only the administrator's OWN (empty) student data, never a student's.
+        self.assertEqual(self.code(self.client.get(RECS, headers=bearer(self.admin.token))),
+                         (409, "ACADEMIC_PROFILE_NOT_READY"))
         # Identity comes from the token: a client-supplied user ID of another student is refused.
         forged = self.client.post("/api/assessment/start", json={"userId": self.ben.uid}, headers=bearer(self.alice.token))
         self.assertEqual(forged.status_code, 403)
@@ -388,7 +392,7 @@ class AdminStudentIntegrationTests(unittest.TestCase):
                          ("demonstration_excluded", False), "synthetic evidence outside the demonstration workflow")
 
     # ============================================================================ admin safeguards
-    def test_11_drafts_never_reach_students_and_publication_stays_blocked(self):
+    def test_11_drafts_reach_students_only_through_controlled_publication(self):
         record = new_record(title="Diploma in M5 Draft Computing", pathway_category=COMPUTING, programme_code="Z97",
                             alternative_pathway_ids=[])
         self.admin_write("post", "/api/admin/programme-drafts", {"program_id": DRAFT_ID, "record": record,
@@ -402,12 +406,29 @@ class AdminStudentIntegrationTests(unittest.TestCase):
         retrieval = assessment_service.generation_context(self.alice.uid)["retrieval"]
         self.assertNotIn(DRAFT_ID, {p["program_id"] for items in retrieval["fields"].values() for p in items})
         self.assertEqual(browser(self.alice.token, "GET", f"programme_drafts/{DRAFT_ID}"), 403)
+        # M5-2: controlled publication (explicit confirmation, atomic, audited) makes it visible immediately.
         draft = self.admin_get(f"/api/admin/programme-drafts/{DRAFT_ID}").json()
-        self.assertFalse(draft["publish_readiness"]["allowed"])
-        self.assertIn("approved process", draft["publish_readiness"]["blockers"][0])
-        publish = self.client.post(f"/api/admin/programme-drafts/{DRAFT_ID}/publish", json={},
-                                   headers=bearer(self.admin.token))
-        self.assertIn(publish.status_code, (404, 405), "no publication route exists (safeguard, not bypassed)")
+        self.assertEqual(draft["publish_readiness"], {"allowed": True, "blockers": []})
+        body = {"expected_version": draft["version"], "reason": REASON, "confirm_program_id": DRAFT_ID,
+                "confirm_programme_code": "Z98"}
+        wrong = self.client.post(f"/api/admin/programme-drafts/{DRAFT_ID}/publish", json=body,
+                                 headers=bearer(self.admin.token))
+        self.assertEqual(self.code(wrong), (422, "PUBLICATION_CONFIRMATION_MISMATCH"))
+        self.assertEqual(self.code(self.client.post(f"/api/admin/programme-drafts/{DRAFT_ID}/publish",
+                                                    json={**body, "confirm_programme_code": "Z97"},
+                                                    headers=bearer(self.alice.token))), (403, None))
+        self.assertFalse(STATE["db"].collection("programs").document(DRAFT_ID).get().exists)
+        self.admin_write("post", f"/api/admin/programme-drafts/{DRAFT_ID}/publish",
+                         {**body, "confirm_programme_code": "Z97"})
+        self.assertTrue(STATE["db"].collection("programs").document(DRAFT_ID).get().exists)
+        self.assertIn(DRAFT_ID, [p["program_id"] for p in self.client.get("/api/programs").json()["programs"]])
+        self.assertIn(DRAFT_ID, item_ids(self.recs(self.alice), "recommendations"))
+        self.assertEqual(self.plan(self.alice, DRAFT_ID)["standing"]["status"], "recommended")
+        retrieval = assessment_service.generation_context(self.alice.uid)["retrieval"]
+        self.assertIn(DRAFT_ID, {p["program_id"] for p in retrieval["fields"][COMPUTING]})
+        audits = [s.to_dict() for s in STATE["db"].collection("programme_audit").stream()
+                  if (s.to_dict() or {}).get("programId") == DRAFT_ID]
+        self.assertEqual(sorted(a["operation"] for a in audits), ["create_draft", "publish", "publish_draft"])
 
     def test_12_announcements_reach_the_public_api_only_while_published(self):
         created = self.admin_write("post", "/api/admin/system/announcements",
@@ -428,6 +449,31 @@ class AdminStudentIntegrationTests(unittest.TestCase):
         self.admin_write("post", f"/api/admin/system/announcements/{announcement_id}/archive",
                          {"expected_version": version()})
         self.assertEqual(public(), [])
+
+    def test_12b_announcement_pages_and_dashboard_assessment_statistics(self):
+        """M5-2 UAT corrections: real Firestore pagination (newest first, published only) and the admin dashboard's
+        server-scored / demonstration / legacy assessment counts."""
+        ids = []
+        for n in range(4):
+            created = self.admin_write("post", "/api/admin/system/announcements",
+                                       {"title": f"Paged notice {n}", "body": "Synthetic."}).json()
+            items = self.admin_get("/api/admin/system/announcements").json()["items"]
+            current = next(a for a in items if a["announcement_id"] == created["announcement_id"])
+            self.admin_write("post", f"/api/admin/system/announcements/{created['announcement_id']}/publish",
+                             {"expected_version": current["version"]})
+            ids.append(created["announcement_id"])
+        dashboard = self.client.get("/api/announcements?limit=3").json()
+        self.assertEqual((len(dashboard["items"]), dashboard["total"], dashboard["next_offset"]), (3, 4, 3))
+        rest = self.client.get("/api/announcements?offset=3&limit=3").json()
+        self.assertEqual((len(rest["items"]), rest["next_offset"]), (1, None))
+        listed = [a["announcement_id"] for a in dashboard["items"] + rest["items"]]
+        self.assertEqual(sorted(listed), sorted(ids), "each published announcement once; the archived one never")
+        times = [a["published_at"] for a in dashboard["items"] + rest["items"]]
+        self.assertEqual(times, sorted(times, reverse=True))
+        stats = self.admin_get("/api/admin/dashboard").json()["students"]["assessments"]
+        # test_08: one submitted session from the emulator-only synthetic bank (a demonstration), no legacy-only record
+        self.assertEqual((stats["completed"], stats["completed_demonstration"], stats["completed_genuine"],
+                          stats["legacy_unverified"]), (1, 1, 0, 0))
 
     # ============================================================================ account lifecycle
     def student_routes(self, token):
@@ -452,17 +498,11 @@ class AdminStudentIntegrationTests(unittest.TestCase):
         self.admin_write("post", f"/api/admin/users/{self.alice.uid}/disable", None)
         for name, response in self.student_routes(self.alice.token).items():
             self.assertIn(response.status_code, (401, 403), f"{name}: {response.status_code}")
-        # Browser reads under firestore.rules: the repository rules have NO account-access guard, so a disabled
-        # student's still-unexpired ID token can read their own users/results documents directly (known limitation;
-        # the guard exists only in the test-only experimental rules and needs the production account-access backfill
-        # before adoption). The experimental rules refuse the same request.
-        self.assertEqual(browser(self.alice.token, "GET", f"users/{self.alice.uid}"), 200, "documented gap")
-        load_rules(EXPERIMENTAL_RULES)
-        try:
-            self.assertEqual(browser(self.alice.token, "GET", f"users/{self.alice.uid}"), 403)
-            self.assertEqual(browser(self.ben.token, "GET", f"users/{self.ben.uid}"), 200)
-        finally:
-            load_rules(PRODUCTION_RULES)
+        # Browser reads under firestore.rules: M5-2 (F-1) adopted the account-access guard, so a disabled student's
+        # still-unexpired ID token can no longer read their own documents directly (M5-1 documented gap closed).
+        for collection in ("users", "results", "ai_assessments"):
+            self.assertEqual(browser(self.alice.token, "GET", f"{collection}/{self.alice.uid}"), 403, collection)
+        self.assertEqual(browser(self.ben.token, "GET", f"users/{self.ben.uid}"), 200, "another student unaffected")
         self.assertEqual(self.recs(self.ben)["evidence"]["interests"], [ENGINEERING], "another student unaffected")
         old_token = self.alice.token
         self.admin_write("post", f"/api/admin/users/{self.alice.uid}/enable", None)
@@ -487,7 +527,7 @@ class AdminStudentIntegrationTests(unittest.TestCase):
             self.assertIn(response.status_code, (401, 403), f"{name}: {response.status_code}")
         self.assertTrue(db.collection("results").document(self.ben.uid).get().exists, "other students untouched")
         self.assertEqual(self.recs(self.ben)["evidence"]["interests"], [ENGINEERING])
-        self.assertEqual(len(list(db.collection("programs").stream())), 3, "the catalogue is unaffected")
+        self.assertEqual(len(list(db.collection("programs").stream())), 4, "the catalogue is unaffected (3 + 1 published)")
         self.assertEqual(sorted({h for h in HTTP_HOSTS if not core_firebase.is_loopback_host_port(h)}), [])
         self.assertEqual(PROJECT_ID, DISPOSABLE_PROJECT)
 

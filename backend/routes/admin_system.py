@@ -58,6 +58,8 @@ class PublicAnnouncement(BaseModel):
 
 class PublicAnnouncementList(BaseModel):
     items: List[PublicAnnouncement]
+    total: int                              # M5-2: number of published announcements
+    next_offset: Optional[int] = None       # M5-2: offset of the next page, or null on the last page
 
 
 class AnnouncementCreate(BaseModel):
@@ -127,8 +129,10 @@ def change_status(body: StatusRequest, action: Literal["publish", "unpublish", "
 
 
 @public_router.get("", response_model=PublicAnnouncementList)
-def public_announcements():
+def public_announcements(offset: int = Query(default=0, ge=0, le=10_000),
+                         limit: int = Query(default=system.MAX_PUBLIC, ge=1, le=system.MAX_PUBLIC)):
+    """Published announcements only, newest first (deterministic), one page at a time (M5-2)."""
     try:
-        return {"items": system.published_announcements()}
+        return system.published_announcements_page(offset, limit)
     except admin.ProgramAdminError as exc:
         raise _error(exc) from None

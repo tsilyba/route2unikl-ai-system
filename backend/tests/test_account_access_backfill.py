@@ -1,0 +1,184 @@
+# backend/tests/test_account_access_backfill.py
+"""
+M5-2: the account-access backfill (scripts/account_access_backfill.py). The classification is pure and tested with
+synthetic accounts and records; the apply path and the refusals are tested with the Firebase calls mocked.
+The real rehearsal against a disposable emulator is integration_tests/test_account_access_backfill_emulator.py.
+
+Run from the backend directory:
+    python -m unittest tests.test_account_access_backfill -v
+
+Safety: no Firebase app, emulator, network or credential.
+"""
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from tests import isolation  # noqa: E402
+
+isolation.require_guards(isolation.UNIT)
+
+from scripts import account_access_backfill as backfill  # noqa: E402
+from services import account_access_service as access  # noqa: E402
+
+PROJECT = "demo-route2unikl-disposable"
+THRESHOLD = datetime(2026, 12, 1, tzinfo=timezone.utc)
+
+
+def valid(state, version=1, sessions_valid_after=None):
+    return access.RecordLookup("valid", access.AccessRecord(state, version, sessions_valid_after))
+
+
+ACCOUNTS = [
+    backfill.Account("student-ok", False, False),
+    backfill.Account("student-new", False, False),
+    backfill.Account("student-disabled-new", True, False),
+    backfill.Account("admin-new", False, True),
+    backfill.Account("student-active-but-auth-disabled", True, False),
+    backfill.Account("student-disabled-but-auth-enabled", False, False),
+    backfill.Account("student-malformed", False, False),
+    backfill.Account("student-deleting", True, False),
+    backfill.Account("student-reenabled", False, False),
+]
+RECORDS = {
+    "student-ok": valid("active"),
+    "student-active-but-auth-disabled": valid("active", 3),
+    "student-disabled-but-auth-enabled": valid("disabled", 2),
+    "student-malformed": access.RecordLookup("malformed", None, (access.UNKNOWN_FIELD,)),
+    "student-deleting": valid("deleting", 5),
+    "student-reenabled": valid("active", 4, THRESHOLD),
+    "gone-tombstone": valid("deleted", 6),
+    "gone-orphan": valid("active", 1),
+}
+PROFILES = ["student-ok", "student-new", "profile-without-account"]
+
+
+class PlanTests(unittest.TestCase):
+    def plan(self):
+        return backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)
+
+    def test_every_account_and_record_is_classified_and_only_missing_records_are_planned(self):
+        plan = self.plan()
+        counts = plan.summary()["counts"]
+        self.assertEqual(counts, {backfill.CREATE: 3, backfill.OK: 2, backfill.INCONSISTENT: 2, backfill.MALFORMED: 1,
+                                  backfill.DELETION: 1, backfill.TOMBSTONE: 1, backfill.ORPHANED_RECORD: 1,
+                                  backfill.ORPHANED_PROFILE: 1})
+        self.assertEqual(sorted(plan.to_create), ["admin-new", "student-disabled-new", "student-new"])
+        self.assertEqual(plan.to_create_states, {"active": 2, "disabled": 1}, "a disabled account stays disabled")
+        self.assertEqual(plan.administrators, 1)
+        self.assertFalse(plan.ready)
+        self.assertEqual(plan.summary()["issues"], {access.AUTH_DISABLED_RECORD_ACTIVE: 1,
+                                                    access.AUTH_ENABLED_RECORD_DISABLED: 1,
+                                                    access.RECORD_MALFORMED: 1, access.DELETION_IN_PROGRESS: 1})
+
+    def test_reports_name_no_uid_email_or_name(self):
+        text = json.dumps(self.plan().summary())
+        for uid in [a.uid for a in ACCOUNTS] + list(RECORDS) + PROFILES:
+            self.assertNotIn(uid, text)
+        self.assertIn(backfill.reference("student-new"), text)
+        self.assertEqual(len(backfill.reference("x")), 12)
+
+    def test_ready_only_when_every_account_has_a_consistent_record(self):
+        accounts = [backfill.Account("a", False, False), backfill.Account("b", True, True)]
+        ready = backfill.build_plan(PROJECT, "emulator", accounts, {"a": valid("active"), "b": valid("disabled")}, [])
+        self.assertTrue(ready.ready)
+        self.assertTrue(ready.summary()["ready_for_hardened_rules"])
+        missing = backfill.build_plan(PROJECT, "emulator", accounts, {"a": valid("active")}, [])
+        self.assertFalse(missing.ready)
+
+
+class ApplyTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(backfill, "inspect")
+        self.inspect = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.provision = mock.patch.object(access, "provision_access_record").start()
+        self.addCleanup(mock.patch.stopall)
+        before = backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)
+        after = backfill.build_plan(PROJECT, "emulator", ACCOUNTS[:4],
+                                    {**RECORDS, "student-new": valid("active"), "student-disabled-new": valid("disabled"),
+                                     "admin-new": valid("active")}, PROFILES)
+        self.inspect.side_effect = [before, after]
+
+    def test_apply_creates_only_the_missing_records_through_the_create_only_service(self):
+        self.provision.side_effect = lambda uid: access.ProvisionResult(uid, True, valid("active"), ())
+        result = backfill.apply(PROJECT, PROJECT)
+        self.assertEqual(sorted(c.args[0] for c in self.provision.call_args_list),
+                         ["admin-new", "student-disabled-new", "student-new"])
+        self.assertEqual((result["created"], result["already_present"], result["failed"]), (3, 0, 0))
+        self.assertTrue(result["after"]["ready_for_hardened_rules"])
+
+    def test_a_concurrently_created_or_failed_record_is_reported_never_overwritten(self):
+        outcomes = {"admin-new": access.ProvisionResult("admin-new", False, valid("active"), ()),
+                    "student-new": access.AccountAccessError(access.STORE_UNAVAILABLE)}
+
+        def provision(uid):
+            outcome = outcomes.get(uid, access.ProvisionResult(uid, True, valid("disabled"), ()))
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+        self.provision.side_effect = provision
+        result = backfill.apply(PROJECT, PROJECT)
+        self.assertEqual((result["created"], result["already_present"], result["failed"]), (1, 1, 1))
+
+    def test_apply_needs_the_project_confirmed(self):
+        for confirm in (None, "", "demo-route2unikl", PROJECT.upper()):
+            with self.assertRaises(backfill.BackfillRefused):
+                backfill.apply(PROJECT, confirm)
+        self.provision.assert_not_called()
+        self.inspect.assert_not_called()
+
+
+class CommandLineTests(unittest.TestCase):
+    def run_main(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = backfill.main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_dry_run_writes_nothing_and_reports_readiness(self):
+        plan = backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)
+        with mock.patch.object(backfill, "inspect", return_value=plan), \
+                mock.patch.object(access, "provision_access_record") as provision:
+            code, out, _ = self.run_main("--expect-project", PROJECT)
+        provision.assert_not_called()
+        self.assertEqual(code, backfill.EXIT_NOT_READY)
+        self.assertEqual(json.loads(out)["action"], "dry_run")
+
+    def test_identity_mismatch_and_configuration_errors_are_refused(self):
+        from core import firebase as core_firebase
+        with mock.patch.object(core_firebase, "initialize_firebase", return_value=mock.Mock(project="other-project")), \
+                mock.patch.object(core_firebase, "initialized_config",
+                                  return_value=mock.Mock(project_id="other-project", mode="staging")):
+            code, out, err = self.run_main("--expect-project", PROJECT)
+        self.assertEqual((code, out), (backfill.EXIT_REFUSED, ""))
+        self.assertIn("not the --expect-project project", err)
+        with mock.patch.object(core_firebase, "initialize_firebase",
+                               side_effect=core_firebase.FirebaseConfigError("ROUTE2UNIKL_FIREBASE_MODE must be set")):
+            code, _, err = self.run_main("--expect-project", PROJECT)
+        self.assertEqual(code, backfill.EXIT_REFUSED)
+        self.assertIn("Nothing was written", err)
+
+    def test_reports_go_outside_the_repository_and_never_overwrite(self):
+        code, _, err = self.run_main("--expect-project", PROJECT, "--report", str(BACKEND_DIR / "report.json"))
+        self.assertEqual(code, backfill.EXIT_REFUSED)
+        self.assertIn("outside the Route2UniKL repository", err)
+        with tempfile.TemporaryDirectory() as folder:
+            existing = Path(folder) / "existing.json"
+            existing.write_text("{}", encoding="utf-8")
+            code, _, _ = self.run_main("--expect-project", PROJECT, "--report", str(existing))
+            self.assertEqual(code, backfill.EXIT_REFUSED)
+            self.assertEqual(existing.read_text(encoding="utf-8"), "{}")
+
+
+if __name__ == "__main__":
+    unittest.main()

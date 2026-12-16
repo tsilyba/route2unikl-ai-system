@@ -862,6 +862,7 @@ class RouteTests(ActionTestBase):
         self.client = TestClient(app)
         self.verify = self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")
+        self.patch("core.auth.verify_current_admin", return_value=None)  # M5-2: current admin status
         self.ready = self.patch("routes.admin_account_actions._emulator_ready", return_value=True)
 
     def call(self, method, path, token="admin-token", env=VALID_EMULATOR_ENV):

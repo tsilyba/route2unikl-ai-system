@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, SecretStr, ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from core import firebase as core_firebase
+from core import environment_policy as policy
 from services import registration_service as registration
 
 router = APIRouter()
@@ -65,23 +65,14 @@ def _invalid_fields(exc: ValidationError) -> List[str]:
 
 
 def registration_enabled() -> bool:
-    """Only in Firebase emulator mode; decided from the environment without touching Firebase.
-    Also used by main.py to decide whether to mount this router at all."""
-    try:
-        return core_firebase.firebase_mode() == core_firebase.EMULATOR_MODE
-    except core_firebase.FirebaseConfigError:
-        return False
+    """The registration capability (core/environment_policy.py, M5-2): emulator mode, or staging when explicitly
+    listed; never production. Also used by main.py to decide whether to mount this router at all."""
+    return policy.capability_enabled(policy.REGISTRATION)
 
 
 def _emulator_ready() -> bool:
-    """Firebase is initialised, still matches its recorded configuration, and that record is emulator mode."""
-    try:
-        core_firebase.initialize_firebase()
-        core_firebase.check_runtime_configuration()
-    except Exception:
-        return False
-    config = core_firebase.initialized_config()
-    return config is not None and config.mode == core_firebase.EMULATOR_MODE
+    """Firebase initialised in the configured mode and the capability still enabled (name kept for callers)."""
+    return policy.firebase_ready_for(policy.REGISTRATION)
 
 
 @router.post("/register", status_code=201)

@@ -2,8 +2,8 @@
 //
 // M7 — System Information (Admin Batch 2): the backend's Firebase mode and write capability, reference-data versions
 // and feature states (GET /api/admin/system/info), and announcements: create, edit, publish, unpublish, archive and
-// restore (local emulators only; nothing is deleted). Published announcements are served publicly by
-// GET /api/announcements; showing them on student pages belongs to the Student Module.
+// restore (where the server allows admin changes; nothing is deleted). Published announcements are served by
+// GET /api/announcements and shown to signed-in students on the dashboard (latest three) and the Announcements page.
 import { useEffect, useState } from 'react';
 import { Badge } from '../../components/admin/ProgrammeBadges';
 import {
@@ -87,7 +87,7 @@ const Announcements = () => {
         ? <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">{message.lines[0]}.</p>
         : <ErrorList errors={message.lines.filter(Boolean)} />)}
       {writable && !creating && <button type="button" className={button} onClick={() => setCreating(true)}>New announcement</button>}
-      {!writable && <p className="text-sm text-slate-600">Read-only: announcements can be changed only with the local Firebase emulators.</p>}
+      {!writable && <p className="text-sm text-slate-600">Read-only: this server does not allow announcement changes. They can be made on the local development setup or an approved staging setup.</p>}
       {creating && (
         <div className="rounded-xl border border-blue-200 p-4">
           <AnnouncementForm pending={pending} submitLabel="Save as draft" onCancel={() => setCreating(false)}
@@ -176,7 +176,7 @@ const AdminSystem = () => {
         </ul>
       </Section>
       <Section id="system-announcements-title" title="Announcements"
-        description="Draft, publish and archive announcements. Published ones are available from the public announcements API; showing them to students is part of the Student Module.">
+        description="Draft, publish and archive announcements. Published announcements are shown to signed-in students: the three latest on the student dashboard and all of them on the Announcements page. Drafts and archived announcements are never shown.">
         <Announcements />
       </Section>
     </div>

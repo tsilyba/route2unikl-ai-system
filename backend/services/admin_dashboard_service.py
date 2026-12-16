@@ -4,8 +4,11 @@ Admin dashboard statistics (Admin Batch 2). Read-only; every number is counted f
 
   * Programmes: catalogue counts and rule states (program_admin_service.list_programs), resources, live drafts.
   * Students: AGGREGATE counts only, from `users` (student type, journey step, progress flags), `results` (record
-    status) and `ai_assessments` (count). Only the counted fields are requested (field masks), and no name, email, uid,
-    grade or answer is read into a response. Firebase Authentication accounts are not counted here (Manage Users
+    status) and assessments. M5-2 (F-2): completed assessments are counted ONLY from the server-owned
+    `assessment_sessions` (status `submitted`, scored by the server); an `ai_assessments` record without a submitted
+    server session is a legacy, browser-written record and is counted separately as unverified, never as completed.
+    Only the counted fields are requested (field masks), and no name, email, uid, grade or answer is read into a
+    response. Firebase Authentication accounts are not counted here (Manage Users
     lists them, with its own limits).
   * Announcements by status (M7) and the five most recent programme changes (no administrator uid).
 Nothing is estimated: a section that cannot be read is reported as unavailable, never filled with defaults.
@@ -55,9 +58,28 @@ def _student_summary() -> Dict[str, Any]:
     for snapshot in _select_stream("results", ("status",)):
         status = (snapshot.to_dict() or {}).get("status")
         results[status if status in RESULT_STATUSES else "other"] += 1
-    assessments = sum(1 for _ in _select_stream("ai_assessments", ()))
     return {"profiles": total, "by_student_type": by_type, "by_journey_step": steps, "progress": flags,
-            "results_records": results, "assessment_records": assessments}
+            "results_records": results, "assessments": _assessment_counts()}
+
+
+def _assessment_counts() -> Dict[str, int]:
+    """Server-scored assessments from assessment_sessions; legacy ai_assessments records without a submitted server
+    session are unverified (they may have been written by a browser before M5-2) and are never counted as completed."""
+    completed: Dict[str, bool] = {}
+    in_progress = demonstration = other = 0
+    for snapshot in _select_stream("assessment_sessions", ("status", "demonstration")):
+        data = snapshot.to_dict() or {}
+        if data.get("status") == "submitted":
+            completed[snapshot.id] = True
+            demonstration += data.get("demonstration") is True
+        elif data.get("status") == "in_progress":
+            in_progress += 1
+        else:
+            other += 1
+    legacy = sum(1 for snapshot in _select_stream("ai_assessments", ()) if snapshot.id not in completed)
+    return {"completed": len(completed), "completed_genuine": len(completed) - demonstration,
+            "completed_demonstration": demonstration, "in_progress": in_progress, "other": other,
+            "legacy_unverified": legacy}
 
 
 def _section(label: str, build) -> Optional[Dict[str, Any]]:

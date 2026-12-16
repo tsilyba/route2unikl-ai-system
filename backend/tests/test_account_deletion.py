@@ -46,7 +46,6 @@ from tests.test_firebase_config import VALID_EMULATOR_ENV, firebase_env  # noqa:
 DATA = actions.STUDENT_DATA_COLLECTIONS
 ALL_PRESENT = {name: True for name in DATA}
 ALL_ABSENT = {name: False for name in DATA}
-EMULATOR_MODE_CHECK = student_access._emulator_mode
 
 
 class DeletionTestBase(ActionTestBase):
@@ -567,6 +566,7 @@ class DeletionRouteTests(DeletionTestBase):
         self.client = TestClient(app)
         self.verify = self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")
+        self.patch("core.auth.verify_current_admin", return_value=None)  # M5-2: current admin status
         self.ready = self.patch("routes.admin_account_actions._emulator_ready", return_value=True)
 
     def post_delete(self, uid=TARGET, body=None, token="admin-token", env=VALID_EMULATOR_ENV):
@@ -651,7 +651,7 @@ class StudentDataAccessTests(DeletionTestBase):
         self.client = TestClient(app)
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")
-        self.emulator = self.patch("core.student_access._emulator_mode", return_value=True)
+        self.patch("core.auth.verify_current_admin", return_value=None)  # M5-2: current admin status
         self.ai = self.patch("routes.assessment.start_assessment_session",
                              new=mock.AsyncMock(return_value={"questions": [], "source": "test", "model_used": "none"}))
         self.patch("services.academic_profile_service.assessment_gate", return_value={"allowed": True, "reason": None})
@@ -696,20 +696,20 @@ class StudentDataAccessTests(DeletionTestBase):
         self.assertEqual((response.status_code, response.json()["detail"]["code"]), (503, "ACCOUNT_STATUS_UNAVAILABLE"))
         self.ai.assert_not_called()
 
-    def test_production_mode_is_unchanged_and_reads_no_record(self):
-        self.emulator.return_value = False
+    def test_a_deleted_account_is_refused_in_every_mode_with_an_existing_token(self):
+        """M5-2 (F-4): a previously issued, still valid ID token of a deleted account is refused in every mode (the
+        record is read in production too; emulator mode only before)."""
         self.store.put("account_access", STUDENT_UID, {"state": "deleted", "version": 3})
-        self.assertEqual(self.call("start", {}).status_code, 200)
-        self.assertEqual(self.reads, [], "no Firestore read in production mode")
+        for mode in ("emulator", "staging", "production"):
+            with self.subTest(mode=mode), mock.patch("core.firebase.initialized_config",
+                                                     return_value=SimpleNamespace(mode=mode)):
+                response = self.call("start", {})
+                self.assertEqual((response.status_code, response.json()["detail"]["code"]), (403, "ACCOUNT_DELETED"))
+        self.assertTrue(self.reads, "the record is read")
+        self.ai.assert_not_called()
 
-    def test_emulator_mode_is_taken_from_the_initialised_configuration(self):
-        # the unpatched function (setUp replaces student_access._emulator_mode for the route tests)
-        with mock.patch("core.student_access.core_firebase.initialized_config", return_value=None):
-            self.assertFalse(EMULATOR_MODE_CHECK())
-        for mode, expected in (("emulator", True), ("production", False)):
-            with mock.patch("core.student_access.core_firebase.initialized_config",
-                            return_value=SimpleNamespace(mode=mode)):
-                self.assertEqual(EMULATOR_MODE_CHECK(), expected)
+    def test_the_student_data_check_has_no_mode_exemption(self):
+        self.assertFalse(hasattr(student_access, "_emulator_mode"), "M5-2: no emulator-only switch remains")
 
 
 if __name__ == "__main__":

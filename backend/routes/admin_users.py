@@ -79,15 +79,20 @@ class ResultsSummary(BaseModel):
 
 
 class AssessmentSummary(BaseModel):
+    """M5-2 (F-2): the SERVER-scored assessment (assessment_sessions). `exists` is true only for a submitted,
+    server-scored session; a legacy browser-written ai_assessments record is only flagged as unverified."""
     exists: bool
-    question_count: Optional[int] = None
-    completed_at: Optional[str] = None
-    is_demo_mode: Optional[bool] = None
+    status: Optional[Literal["submitted", "in_progress", "other"]] = None
+    submitted_at: Optional[str] = None
+    started_at: Optional[str] = None
+    demonstration: Optional[bool] = None
+    attempt: Optional[int] = None
+    legacy_record_unverified: bool = False
 
 
 class RecordsSummary(BaseModel):
     results: ResultsSummary
-    ai_assessment: AssessmentSummary
+    assessment: AssessmentSummary
 
 
 class UserDetailResponse(BaseModel):

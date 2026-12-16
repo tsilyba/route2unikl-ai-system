@@ -18,8 +18,9 @@ nothing is ever initialized by default.
   ROUTE2UNIKL_SERVICE_ACCOUNT_PATH, an absolute path to the staging key that
   resolves OUTSIDE this Git repository. It refuses every emulator setting,
   GOOGLE_APPLICATION_CREDENTIALS and a conflicting GOOGLE_CLOUD_PROJECT /
-  GCLOUD_PROJECT. Staging enables no account-lifecycle feature: those remain
-  emulator-only (their gates compare the mode with EMULATOR_MODE).
+  GCLOUD_PROJECT. Staging enables no gated workflow by default: since M5-2 each one is
+  enabled only when listed in ROUTE2UNIKL_STAGING_CAPABILITIES (core/environment_policy.py), a
+  staging-only setting that emulator and production modes refuse.
 
 - emulator (local development and tests only): never loads a service-account
   key or application-default credentials. Requires a demo- project ID
@@ -61,7 +62,8 @@ MODE_ENV = "ROUTE2UNIKL_FIREBASE_MODE"
 EMULATOR_PROJECT_ENV = "ROUTE2UNIKL_EMULATOR_PROJECT_ID"
 STAGING_PROJECT_ENV = "ROUTE2UNIKL_STAGING_PROJECT_ID"
 SERVICE_ACCOUNT_PATH_ENV = "ROUTE2UNIKL_SERVICE_ACCOUNT_PATH"
-STAGING_ONLY_ENVS = (STAGING_PROJECT_ENV, SERVICE_ACCOUNT_PATH_ENV)
+STAGING_CAPABILITIES_ENV = "ROUTE2UNIKL_STAGING_CAPABILITIES"   # M5-2: core/environment_policy.py
+STAGING_ONLY_ENVS = (STAGING_PROJECT_ENV, SERVICE_ACCOUNT_PATH_ENV, STAGING_CAPABILITIES_ENV)
 AUTH_EMULATOR_ENV = "FIREBASE_AUTH_EMULATOR_HOST"
 FIRESTORE_EMULATOR_ENV = "FIRESTORE_EMULATOR_HOST"
 EMULATOR_HOST_ENVS = (AUTH_EMULATOR_ENV, FIRESTORE_EMULATOR_ENV)

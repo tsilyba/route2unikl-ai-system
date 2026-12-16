@@ -1,0 +1,210 @@
+# backend/tests/test_environment_policy.py
+"""
+M5-2: environment capability policy, CORS allowlist and startup validation (core/environment_policy.py), and the
+gates that use them (admin writes, account actions, registration, self-deletion, structured recommendations, OCR
+simulation), including the routes main.py mounts in each mode.
+
+Run from the backend directory:
+    python -m unittest tests.test_environment_policy -v
+
+Safety: environment variables are patched; Firebase is never initialised (main.py is imported with
+initialize_firebase patched); no network.
+"""
+import contextlib
+import importlib
+import io
+import os
+import sys
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from unittest import mock
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from tests import isolation  # noqa: E402
+
+isolation.require_guards(isolation.UNIT)
+
+from core import environment_policy as policy  # noqa: E402
+from core import firebase as core_firebase  # noqa: E402
+from routes import (account_self_service, admin_account_actions, admin_programs, registration,  # noqa: E402
+                    student_academic_profile, student_recommendations)
+from tests.test_firebase_config import (PRODUCTION_ENV, VALID_EMULATOR_ENV, VALID_STAGING_ENV,  # noqa: E402
+                                        firebase_env)
+
+POLICY_ENV_NAMES = (policy.CORS_ORIGINS_ENV, policy.STRUCTURED_FLAG_ENV)
+GATES = {
+    policy.ADMIN_CATALOGUE_WRITES: admin_programs.programme_writes_enabled,
+    policy.ACCOUNT_ACTIONS: admin_account_actions.account_actions_enabled,
+    policy.REGISTRATION: registration.registration_enabled,
+    policy.SELF_DELETION: account_self_service.self_service_enabled,
+    policy.STRUCTURED_RECOMMENDATIONS: student_recommendations.structured_recommendations_enabled,
+    policy.OCR_SIMULATION: student_academic_profile.ocr_simulation_enabled,
+}
+
+
+@contextmanager
+def environment(base, **extra):
+    """The Firebase environment `base` plus policy settings (None removes one); everything restored afterwards."""
+    with firebase_env(base), mock.patch.dict(os.environ):
+        for name in POLICY_ENV_NAMES:
+            os.environ.pop(name, None)
+        for name, value in extra.items():
+            if value is not None:
+                os.environ[name] = value
+        yield
+
+
+def staging(capabilities=None, **extra):
+    env = dict(VALID_STAGING_ENV)
+    if capabilities is not None:
+        env[policy.STAGING_CAPABILITIES_ENV] = capabilities
+    return environment(env, **extra)
+
+
+class CapabilityPolicyTests(unittest.TestCase):
+    def enabled(self):
+        return {name: gate() for name, gate in GATES.items()}
+
+    def test_emulator_mode_keeps_the_local_workflow(self):
+        with environment(VALID_EMULATOR_ENV):
+            self.assertEqual(self.enabled(), {**{name: True for name in GATES}, policy.STRUCTURED_RECOMMENDATIONS: False})
+        with environment(VALID_EMULATOR_ENV, **{policy.STRUCTURED_FLAG_ENV: "enabled"}):
+            self.assertTrue(all(self.enabled().values()))
+        for value in ("Enabled", " enabled", "true", "1"):
+            with environment(VALID_EMULATOR_ENV, **{policy.STRUCTURED_FLAG_ENV: value}):
+                self.assertFalse(student_recommendations.structured_recommendations_enabled(), value)
+
+    def test_staging_enables_nothing_unless_explicitly_listed(self):
+        with staging(), mock.patch.dict(os.environ, {policy.STRUCTURED_FLAG_ENV: "enabled"}):
+            self.assertFalse(any(self.enabled().values()))
+        with staging("admin_catalogue_writes,registration"):
+            self.assertEqual({n for n, on in self.enabled().items() if on}, {"admin_catalogue_writes", "registration"})
+        listed = ",".join(policy.STAGING_ALLOWED)
+        with staging(listed):
+            self.assertFalse(student_recommendations.structured_recommendations_enabled(), "the flag is also needed")
+        with staging(listed, **{policy.STRUCTURED_FLAG_ENV: "enabled"}):
+            self.assertEqual({n for n, on in self.enabled().items() if on}, set(policy.STAGING_ALLOWED))
+            self.assertFalse(student_academic_profile.ocr_simulation_enabled(), "development tools never in staging")
+
+    def test_an_invalid_staging_list_enables_nothing(self):
+        for value in ("ocr_simulation", "admin_catalogue_writes,ocr_simulation", "everything", "*",
+                      "registration,,account_actions", "registration,registration", "Registration", ","):
+            with self.subTest(value=value), staging(value, **{policy.STRUCTURED_FLAG_ENV: "enabled"}):
+                self.assertFalse(any(self.enabled().values()), value)
+                with self.assertRaises(policy.PolicyError) as caught:
+                    policy.staging_capabilities()
+                self.assertNotIn(value.strip(",") or "x", str(caught.exception).replace(policy.STAGING_CAPABILITIES_ENV, ""))
+
+    def test_production_and_unconfigured_modes_enable_nothing(self):
+        for base in (PRODUCTION_ENV, {}, {"ROUTE2UNIKL_FIREBASE_MODE": "Production"}):
+            with self.subTest(base=base), environment(base, **{policy.STRUCTURED_FLAG_ENV: "enabled"}):
+                self.assertFalse(any(self.enabled().values()))
+                self.assertEqual(policy.enabled_capabilities(), ())
+
+    def test_the_staging_list_is_refused_outside_staging_by_the_firebase_configuration(self):
+        for base in (VALID_EMULATOR_ENV, PRODUCTION_ENV):
+            env = {**base, policy.STAGING_CAPABILITIES_ENV: "registration"}
+            with self.subTest(mode=base["ROUTE2UNIKL_FIREBASE_MODE"]), firebase_env(env):
+                with self.assertRaises(core_firebase.FirebaseConfigError) as caught:
+                    core_firebase._environment_config()
+                self.assertIn(policy.STAGING_CAPABILITIES_ENV, str(caught.exception))
+                self.assertNotIn("registration", str(caught.exception).replace(policy.STAGING_CAPABILITIES_ENV, ""))
+                if base is PRODUCTION_ENV:
+                    self.assertFalse(registration.registration_enabled())
+
+    def test_staging_still_refuses_the_production_project_and_emulator_settings(self):
+        bad = ({**VALID_STAGING_ENV, "ROUTE2UNIKL_STAGING_PROJECT_ID": "route2unikl"},
+               {**VALID_STAGING_ENV, "FIRESTORE_EMULATOR_HOST": "127.0.0.1:8080"},
+               {**VALID_STAGING_ENV, "ROUTE2UNIKL_STAGING_PROJECT_ID": "demo-route2unikl"})
+        for env in bad:
+            with self.subTest(env=sorted(env)), firebase_env(env):
+                with self.assertRaises(core_firebase.FirebaseConfigError):
+                    core_firebase._environment_config()
+
+    def test_readiness_requires_firebase_initialised_in_the_same_mode(self):
+        with staging("admin_catalogue_writes"), mock.patch("core.firebase.initialize_firebase"), \
+                mock.patch("core.firebase.check_runtime_configuration"):
+            for recorded, expected in (("staging", True), ("emulator", False), ("production", False)):
+                with mock.patch("core.firebase.initialized_config", return_value=mock.Mock(mode=recorded)):
+                    self.assertEqual(policy.firebase_ready_for(policy.ADMIN_CATALOGUE_WRITES), expected, recorded)
+            with mock.patch("core.firebase.initialized_config", return_value=mock.Mock(mode="staging")):
+                self.assertFalse(policy.firebase_ready_for(policy.ACCOUNT_ACTIONS), "not listed")
+
+
+class CorsTests(unittest.TestCase):
+    def test_emulator_defaults_to_the_local_dev_server(self):
+        with environment(VALID_EMULATOR_ENV):
+            self.assertEqual(policy.cors_configuration(), (policy.DEFAULT_EMULATOR_ORIGINS, []))
+        with environment(VALID_EMULATOR_ENV, **{policy.CORS_ORIGINS_ENV: "http://127.0.0.1:5174"}):
+            self.assertEqual(policy.cors_origins(), ("http://127.0.0.1:5174",))
+
+    def test_cloud_modes_require_explicit_https_origins(self):
+        for make in (lambda **e: staging(**e), lambda **e: environment(PRODUCTION_ENV, **e)):
+            with make():
+                origins, problems = policy.cors_configuration()
+                self.assertEqual(origins, ())
+                self.assertIn("is required", problems[0])
+            with make(**{policy.CORS_ORIGINS_ENV: "https://app.example.edu.my, https://admin.example.edu.my:8443"}):
+                self.assertEqual(policy.cors_origins(), ("https://app.example.edu.my", "https://admin.example.edu.my:8443"))
+
+    def test_unsafe_or_malformed_origins_allow_nothing(self):
+        cloud_bad = ("*", "https://*.example.edu.my", "http://app.example.edu.my", "https://localhost:5173",
+                     "https://127.0.0.1", "https://app.example.edu.my/", "https://app.example.edu.my/path",
+                     "https://user:pw@app.example.edu.my", "https://app.example.edu.my?x=1", "app.example.edu.my",
+                     "https://app.example.edu.my,", "ftp://app.example.edu.my", "https://app.example.edu.my:99999",
+                     "https://app.example.edu.my, *")
+        for value in cloud_bad:
+            with self.subTest(value=value), staging(**{policy.CORS_ORIGINS_ENV: value}):
+                origins, problems = policy.cors_configuration()
+                self.assertEqual(origins, ())
+                self.assertTrue(problems)
+                self.assertNotIn("example.edu.my", " ".join(problems), "values are never echoed")
+        for value in ("https://app.example.edu.my", "http://localhost", "http://192.168.1.5:5173"):
+            with self.subTest(value=value), environment(VALID_EMULATOR_ENV, **{policy.CORS_ORIGINS_ENV: value}):
+                self.assertEqual(policy.cors_origins(), (), "emulator origins must be loopback with a port")
+
+    def test_startup_report_names_problems_without_values(self):
+        with staging("registration,ocr_simulation", **{policy.CORS_ORIGINS_ENV: "https://app.example.edu.my/x"}):
+            report = "\n".join(policy.startup_report())
+        self.assertIn("mode: staging", report)
+        self.assertIn("CONFIGURATION PROBLEM", report)
+        self.assertIn("Enabled capabilities: none", report)
+        for secret in ("example.edu.my", VALID_STAGING_ENV["ROUTE2UNIKL_STAGING_PROJECT_ID"],
+                       VALID_STAGING_ENV["ROUTE2UNIKL_SERVICE_ACCOUNT_PATH"]):
+            self.assertNotIn(secret, report)
+        with environment({}):
+            self.assertIn("NOT CONFIGURED", "\n".join(policy.startup_report()))
+
+
+class MountedRoutesTests(unittest.TestCase):
+    """main.py mounts each gated router only where the policy enables it."""
+
+    GATED = ("/api/admin/programs/{program_id}/details", "/api/admin/programme-drafts/{draft_id}/withdraw",
+             "/api/admin/system/announcements/{announcement_id}", "/api/admin/users/{uid}/disable", "/api/account/register",
+             "/api/account/delete", "/api/me/academic-profile/ocr-draft/simulate")
+
+    def mounted(self, env_context):
+        sys.modules.pop("main", None)
+        try:
+            with env_context, mock.patch("core.firebase.initialize_firebase", return_value=None), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                paths = importlib.import_module("main").app.openapi()["paths"]
+            return {path for path in self.GATED if path in paths}
+        finally:
+            sys.modules.pop("main", None)
+
+    def test_mounts_per_mode(self):
+        self.assertEqual(self.mounted(environment(VALID_EMULATOR_ENV)), set(self.GATED))
+        self.assertEqual(self.mounted(environment(PRODUCTION_ENV)), set())
+        self.assertEqual(self.mounted(staging()), set())
+        self.assertEqual(self.mounted(staging(",".join(policy.STAGING_ALLOWED))),
+                         set(self.GATED) - {"/api/me/academic-profile/ocr-draft/simulate"})
+        self.assertEqual(self.mounted(staging("registration")), {"/api/account/register"})
+
+
+if __name__ == "__main__":
+    unittest.main()

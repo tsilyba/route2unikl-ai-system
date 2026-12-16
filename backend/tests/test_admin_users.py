@@ -125,7 +125,15 @@ def default_documents():
                 "status": "manual_entry", "recordType": "PREDICTED_GRADES", "verificationMethod": "MANUAL_ENTRY",
             },
         },
+        # M5-2 (F-2): the admin summary comes from the server-owned session; s_legacy has only a legacy record.
+        "assessment_sessions": {
+            "s_spm": {"uid": "s_spm", "status": "submitted", "demonstration": True, "attempt": 2,
+                      "createdAt": datetime(2026, 3, 6, 10, 30, tzinfo=timezone.utc),
+                      "submittedAt": datetime(2026, 3, 6, 11, 0, tzinfo=timezone.utc),
+                      "questions": [{"correct_index": 0, "stem": SECRET_ANSWER}], "answers": [0], "result": {}},
+        },
         "ai_assessments": {
+            "s_legacy": {"userId": "s_legacy", "answers": [{"selectedOption": SECRET_ANSWER}], "isDemoMode": False},
             "s_spm": {
                 "userId": "s_spm", "userRole": "spm_leaver",
                 "academicSnapshot": [{"subject": SECRET_SNAPSHOT, "grade": "A"}],
@@ -170,7 +178,7 @@ class FakeDocumentRef:
         self.id = doc_id
 
     def get(self, field_paths=None):
-        self._store.reads.append((self._collection, self.id, tuple(field_paths) if field_paths else None))
+        self._store.reads.append((self._collection, self.id, tuple(field_paths) if field_paths is not None else None))
         data = self._store.data.get(self._collection, {}).get(self.id)
         return FakeSnapshot(self.id, data, field_paths)
 
@@ -212,6 +220,7 @@ class AdminUsersTestBase(unittest.TestCase):
 
         self.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token)
         self.patch("core.auth._ensure_firebase_app")  # never load the service account
+        self.patch("core.auth.verify_current_admin", return_value=None)  # M5-2: current admin status
 
         self.accounts = default_accounts()
         self.auth_pages = None  # set to a list of pages to simulate multi-page listings
@@ -478,10 +487,18 @@ class DetailTests(AdminUsersTestBase):
                 "exists": True, "record_type": "PREDICTED_GRADES", "status": "manual_entry",
                 "verification_method": "MANUAL_ENTRY", "subject_count": 2, "updated_at": "2026-03-05T10:00:00Z",
             },
-            "ai_assessment": {
-                "exists": True, "question_count": 10, "completed_at": "2026-03-06T11:00:00Z", "is_demo_mode": True,
+            "assessment": {
+                "exists": True, "status": "submitted", "submitted_at": "2026-03-06T11:00:00Z",
+                "started_at": "2026-03-06T10:30:00Z", "demonstration": True, "attempt": 2,
+                "legacy_record_unverified": False,
             },
         })
+
+    def test_a_legacy_browser_record_alone_is_unverified_never_a_completed_assessment(self):
+        """M5-2 (F-2): ai_assessments may have been written by a browser before the rules change."""
+        assessment = self.detail("s_legacy").json()["records"]["assessment"]
+        self.assertEqual((assessment["exists"], assessment["status"], assessment["legacy_record_unverified"]),
+                         (False, None, True))
 
     def test_detail_never_returns_grades_answers_scores_or_credentials(self):
         text = self.detail("s_spm").text
@@ -501,7 +518,8 @@ class DetailTests(AdminUsersTestBase):
         self.assertEqual(body["records"], {
             "results": {"exists": False, "record_type": None, "status": None, "verification_method": None,
                         "subject_count": None, "updated_at": None},
-            "ai_assessment": {"exists": False, "question_count": None, "completed_at": None, "is_demo_mode": None},
+            "assessment": {"exists": False, "status": None, "submitted_at": None, "started_at": None,
+                           "demonstration": None, "attempt": None, "legacy_record_unverified": False},
         })
 
     def test_detail_handles_legacy_roles(self):
@@ -523,9 +541,10 @@ class DetailTests(AdminUsersTestBase):
         reads = {collection: field_paths for collection, _, field_paths in self.firestore.reads}
         self.assertEqual(reads["users"], tuple(user_admin_service.DETAIL_PROFILE_FIELDS))
         self.assertEqual(reads["results"], tuple(user_admin_service.RESULTS_SUMMARY_FIELDS))
-        self.assertEqual(reads["ai_assessments"], tuple(user_admin_service.ASSESSMENT_SUMMARY_FIELDS))
-        self.assertNotIn("academicSnapshot", reads["ai_assessments"])
-        self.assertNotIn("scoresByPathway", reads["ai_assessments"])
+        self.assertEqual(reads["assessment_sessions"], tuple(user_admin_service.SESSION_SUMMARY_FIELDS))
+        self.assertEqual(reads["ai_assessments"], (), "presence only: no field of the legacy record is read")
+        self.assertNotIn("questions", reads["assessment_sessions"])
+        self.assertNotIn("answers", reads["assessment_sessions"])
 
     def test_firebase_auth_failure_returns_safe_503(self):
         self.get_user.side_effect = firebase_exceptions.UnavailableError("SECRET lookup failure")

@@ -57,7 +57,9 @@ DETAIL_PROFILE_FIELDS = [
 ]
 # `results` / `answers` are fetched only to count entries; their contents are never returned.
 RESULTS_SUMMARY_FIELDS = ["recordType", "status", "verificationMethod", "updatedAt", "results"]
-ASSESSMENT_SUMMARY_FIELDS = ["completedAt", "isDemoMode", "answers"]
+# M5-2 (F-2): the summary comes from the server-owned session; the browser-writable ai_assessments record is only
+# reported as present (no field values are read from it).
+SESSION_SUMMARY_FIELDS = ["status", "submittedAt", "createdAt", "demonstration", "attempt"]
 
 PROGRESS_FLAGS = {
     "has_completed_profile": "hasCompletedProfile",
@@ -245,16 +247,25 @@ def _results_summary(snapshot: Any) -> Dict[str, Any]:
     }
 
 
-def _assessment_summary(snapshot: Any) -> Dict[str, Any]:
-    if not snapshot.exists:
-        return {"exists": False}
-    data = snapshot.to_dict() or {}
+def _assessment_summary(session_snapshot: Any, legacy_snapshot: Any) -> Dict[str, Any]:
+    """The server-scored assessment (assessment_sessions/{uid}); a legacy ai_assessments record without a submitted
+    session is flagged as unverified and never shown as a completed assessment (M5-2, F-2)."""
+    session = (session_snapshot.to_dict() or {}) if session_snapshot.exists else None
+    status = session.get("status") if session else None
+    submitted = status == "submitted"
     return {
-        "exists": True,
-        "question_count": _clean_count(data.get("answers")),
-        "completed_at": _iso_from_datetime(data.get("completedAt")),
-        "is_demo_mode": _clean_bool(data.get("isDemoMode")),
+        "exists": submitted,
+        "status": status if status in ("submitted", "in_progress") else ("other" if session else None),
+        "submitted_at": _iso_from_datetime(session.get("submittedAt")) if submitted else None,
+        "started_at": _iso_from_datetime(session.get("createdAt")) if session else None,
+        "demonstration": _clean_bool(session.get("demonstration")) if session else None,
+        "attempt": _clean_count_value(session.get("attempt")) if session else None,
+        "legacy_record_unverified": bool(legacy_snapshot.exists) and not submitted,
     }
+
+
+def _clean_count_value(value: Any) -> Optional[int]:
+    return value if type(value) is int and 0 <= value <= 10_000 else None
 
 
 # ----------------------------------------------------------------- public API
@@ -320,9 +331,8 @@ def get_user_detail(uid: str) -> Dict[str, Any]:
     try:
         profile_snapshot = db.collection("users").document(uid).get(field_paths=DETAIL_PROFILE_FIELDS)
         results_snapshot = db.collection("results").document(uid).get(field_paths=RESULTS_SUMMARY_FIELDS)
-        assessment_snapshot = db.collection("ai_assessments").document(uid).get(
-            field_paths=ASSESSMENT_SUMMARY_FIELDS
-        )
+        session_snapshot = db.collection("assessment_sessions").document(uid).get(field_paths=SESSION_SUMMARY_FIELDS)
+        legacy_snapshot = db.collection("ai_assessments").document(uid).get(field_paths=[])
     except Exception as exc:
         logger.error("Admin user records unavailable: %s", type(exc).__name__)
         raise UserServiceUnavailable() from None
@@ -342,6 +352,6 @@ def get_user_detail(uid: str) -> Dict[str, Any]:
     }
     detail["records"] = {
         "results": _results_summary(results_snapshot),
-        "ai_assessment": _assessment_summary(assessment_snapshot),
+        "assessment": _assessment_summary(session_snapshot, legacy_snapshot),
     }
     return detail

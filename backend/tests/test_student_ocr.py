@@ -47,7 +47,7 @@ from routes import student_ocr as ocr_routes  # noqa: E402
 from services import ocr_providers as providers  # noqa: E402
 from services import ocr_service as ocr  # noqa: E402
 from tests.test_academic_profile import TODAY, FakeFirestore, payload  # noqa: E402
-from tests.test_auth import OTHER_STUDENT_UID, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
+from tests.test_auth import ACTIVE_ACCESS_LOOKUP, OTHER_STUDENT_UID, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 
 STATUS_URL, CONSENT_URL, UPLOAD_URL = "/api/me/ocr/status", "/api/me/ocr/consent", "/api/me/ocr/result-slip"
 PROFILE_URL = "/api/me/academic-profile"
@@ -179,7 +179,7 @@ class OcrTestCase(unittest.TestCase):
                                ("services.ocr_providers.POLICIES", {"new": policies}),
                                ("core.auth.firebase_auth.verify_id_token", {"side_effect": verify}),
                                ("core.auth._ensure_firebase_app", {}),
-                               ("core.student_access._emulator_mode", {"return_value": False})):
+                               ("core.student_access.read_record_or_refuse", {"return_value": ACTIVE_ACCESS_LOOKUP})):
             patcher = mock.patch(target, **kwargs)
             patcher.start()
             self.addCleanup(patcher.stop)

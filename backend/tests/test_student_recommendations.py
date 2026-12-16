@@ -33,7 +33,7 @@ from routes import student_recommendations as routes  # noqa: E402
 from services import program_repository as repo  # noqa: E402
 from services import structured_recommendation as sr  # noqa: E402
 from tests.test_academic_profile import FakeFirestore  # noqa: E402
-from tests.test_auth import OTHER_STUDENT_UID, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
+from tests.test_auth import ACTIVE_ACCESS_LOOKUP, OTHER_STUDENT_UID, STUDENT_UID, bearer, fake_verify_id_token  # noqa: E402
 from tests.test_structured_recommendation import (ANIMATION, ARTS, COMPUTING, CREATIVE, IT, JUL, MULTIMEDIA,  # noqa: E402
                                                   a01_like,
                                                   programme, subject_rules)
@@ -76,7 +76,7 @@ class RecommendationRouteTestCase(unittest.TestCase):
                                 {"return_value": self.mode}),
                                ("core.auth.firebase_auth.verify_id_token", {"side_effect": verify}),
                                ("core.auth._ensure_firebase_app", {}),
-                               ("core.student_access._emulator_mode", {"return_value": False})):
+                               ("core.student_access.read_record_or_refuse", {"return_value": ACTIVE_ACCESS_LOOKUP})):
             patcher = mock.patch(target, **kwargs)
             patcher.start()
             self.addCleanup(patcher.stop)

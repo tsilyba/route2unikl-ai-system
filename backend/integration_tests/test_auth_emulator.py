@@ -61,6 +61,7 @@ from firebase_admin import auth as firebase_auth  # noqa: E402
 
 from routes import admin_users as admin_users_routes  # noqa: E402
 from routes import auth_check as auth_check_routes  # noqa: E402
+from services import account_access_service  # noqa: E402  (M5-2: administrator access records)
 
 PRODUCTION_PROJECT_ID = "route2unikl"
 API_KEY = "emulator-only-placeholder"  # the Auth emulator accepts any API key
@@ -241,6 +242,7 @@ class AuthenticationTests(EmulatorTestCase):
         # A token issued before the claim was set does not carry it.
         self.assert_status(self.client.get("/api/admin/verify", headers=bearer(old_token)), 403)
 
+        account_access_service.provision_access_record(admin.uid)  # M5-2: administrators need an active account-access record
         token, _ = tokens(admin)
         self.assert_status(self.client.get("/api/admin/verify", headers=bearer(token)), 200)
         self.assertEqual(self.me(token).json(), {"uid": admin.uid, "is_admin": True})
@@ -304,10 +306,13 @@ class EmulatorLimitationTests(EmulatorTestCase):
     def test_unsigned_forged_tokens_are_accepted_in_emulator_mode(self):
         # The Admin SDK skips signature (and expiry) checks whenever FIREBASE_AUTH_EMULATOR_HOST
         # is set. This is why production mode refuses to start with any emulator setting
-        # (tests/test_firebase_config.py).
+        # (tests/test_firebase_config.py). The forged IDENTITY is still accepted in emulator mode, but since M5-2 a
+        # forged admin claim no longer grants administrator access: require_admin reads the account's CURRENT claims
+        # and account-access record (core/auth.verify_current_admin).
         student = new_student()
         forged = unsigned_token(sub=student.uid, admin=True)
-        self.assert_status(self.client.get("/api/admin/verify", headers=bearer(forged)), 200)
+        self.assertEqual(self.me(forged).status_code, 200, "the emulator limitation: an unsigned identity is accepted")
+        self.assert_status(self.client.get("/api/admin/verify", headers=bearer(forged)), 403)
 
     def test_refresh_token_still_works_after_revocation_in_the_emulator(self):
         # Firebase documents that revoking ends refresh tokens; the emulator still exchanges them.
@@ -386,6 +391,7 @@ class RuntimeConfigurationTests(EmulatorTestCase):
         self.student_token, _ = tokens(new_student())
         admin = new_student()
         firebase_auth.set_custom_user_claims(admin.uid, {"admin": True})
+        account_access_service.provision_access_record(admin.uid)  # M5-2: administrators need an active account-access record
         self.admin_token, _ = tokens(admin)
         self.endpoints = (("/api/auth/me", self.student_token), ("/api/admin/verify", self.admin_token),
                           ("/api/admin/users", self.admin_token))

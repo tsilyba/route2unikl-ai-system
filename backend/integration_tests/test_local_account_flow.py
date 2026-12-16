@@ -13,9 +13,8 @@ switched on for this process only, the service-account loader fails if
 called, every HTTP request is recorded (all must stay on loopback) and both
 emulators are wiped before and after.
 
-The experimental account-access rules (firestore-tests/account-access.experimental.rules)
-are loaded into the running Firestore emulator for this module only, and the
-production rules (firestore.rules) are restored afterwards. Students act
+The repository rules (firestore.rules, which since M5-2 contain the account-access
+guard) are loaded into the running Firestore emulator for this module. Students act
 through the Firestore REST API with their own ID tokens, as the browser does.
 Account state changes (disable, delete) are simulated with the Admin SDK on
 emulator accounts, record first, as the planned M3B account actions would do.
@@ -50,8 +49,10 @@ from core import firebase as core_firebase  # noqa: E402
 from services import account_access_service  # noqa: E402
 
 REPO_DIR = BACKEND_DIR.parent
-EXPERIMENTAL_RULES = REPO_DIR / "firestore-tests" / "account-access.experimental.rules"
 PRODUCTION_RULES = REPO_DIR / "firestore.rules"
+# M5-2: the account-access guard is adopted in firestore.rules (findings F-1, F-3) and the test-only experimental rules
+# are retired; the name is kept for the modules that load "the rules with the guard".
+EXPERIMENTAL_RULES = PRODUCTION_RULES
 REGISTER_URL = "/api/account/register"
 DOCUMENTS = f"http://{FIRESTORE_HOST}/v1/projects/{PROJECT_ID}/databases/(default)/documents"
 

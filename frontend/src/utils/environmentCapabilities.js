@@ -24,7 +24,7 @@ export const CAPABILITY_NAMES = Object.freeze([
   'ocrSimulation',
 ]);
 
-// Missing, unknown or invalid environments, and staging (until a staging milestone enables something).
+// Missing, unknown or invalid environments.
 export const NO_CAPABILITIES = Object.freeze({
   backendRegistration: false,
   browserRegistration: false,
@@ -46,8 +46,18 @@ const CAPABILITIES_BY_ENVIRONMENT = Object.freeze({
     // Student Batch 1: a fixed synthetic result-slip reading to exercise the OCR review flow (no provider, no image).
     ocrSimulation: true,
   }),
-  // Staging: nothing yet. In particular, no browser registration, so no account is created there.
-  [STAGING_ENVIRONMENT]: NO_CAPABILITIES,
+  // Staging (M5-2): the backend-managed account workflows, offered by the UI ONLY; the backend's staging capability
+  // policy (backend/core/environment_policy.py, ROUTE2UNIKL_STAGING_CAPABILITIES) decides whether each route exists,
+  // and answers 404 otherwise. Never browser registration (accounts are created by the backend with their
+  // account-access record), never the OCR simulation (a development tool).
+  [STAGING_ENVIRONMENT]: Object.freeze({
+    backendRegistration: true,
+    browserRegistration: false,
+    loginAccessProbe: true,
+    studentSelfDeletion: true,
+    adminAccountActions: true,
+    ocrSimulation: false,
+  }),
   // Production: only the existing browser registration, unchanged.
   [PRODUCTION_ENVIRONMENT]: Object.freeze({
     backendRegistration: false,

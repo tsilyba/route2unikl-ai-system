@@ -41,7 +41,8 @@ from tests.test_admin_programs import (ADMIN, ALPHA, BRAVO, CHARLIE, REASON, SEC
 from tests.test_auth import ADMIN_UID, bearer  # noqa: E402
 from tests.test_auth import fake_verify_id_token  # noqa: E402
 
-EXTRA = ("programme_drafts", "programme_code_claims", "announcements", "announcement_audit", "users", "results", "ai_assessments")
+EXTRA = ("programme_drafts", "programme_code_claims", "announcements", "announcement_audit", "users", "results", "ai_assessments",
+         "assessment_sessions")
 NEW_ID = "unikl_test_diploma_new"
 
 
@@ -117,6 +118,7 @@ class Batch2TestCase(unittest.TestCase):
         for patch in (mock.patch("services.program_repository._get_db", return_value=self.db),
                       mock.patch("core.auth.firebase_auth.verify_id_token", side_effect=fake_verify_id_token),
                       mock.patch("core.auth._ensure_firebase_app"),
+                      mock.patch("core.auth.verify_current_admin", return_value=None),   # M5-2
                       mock.patch("routes.admin_programs.programme_writes_enabled", return_value=self.writes),
                       mock.patch("routes.admin_programme_drafts.programme_writes_enabled", return_value=self.writes),
                       mock.patch("routes.admin_system.programme_writes_enabled", return_value=self.writes),
@@ -160,6 +162,7 @@ class AuthorisationTests(Batch2TestCase):
               ("get", f"/api/admin/programme-drafts/{NEW_ID}"), ("post", "/api/admin/programme-drafts"),
               ("post", "/api/admin/programme-drafts/eligibility-check"),
               ("put", f"/api/admin/programme-drafts/{NEW_ID}"), ("post", f"/api/admin/programme-drafts/{NEW_ID}/withdraw"),
+              ("post", f"/api/admin/programme-drafts/{NEW_ID}/publish"),
               ("get", "/api/admin/dashboard"), ("get", "/api/admin/criteria"), ("get", "/api/admin/resources"),
               ("get", "/api/admin/audit"), ("get", "/api/admin/system/info"), ("get", "/api/admin/system/announcements"),
               ("post", "/api/admin/system/announcements"),
@@ -179,7 +182,7 @@ class AuthorisationTests(Batch2TestCase):
         self.assertEqual(self.db.commits, [])
 
     def test_public_announcements_need_no_token(self):
-        self.assertEqual(self.client.get("/api/announcements").json(), {"items": []})
+        self.assertEqual(self.client.get("/api/announcements").json(), {"items": [], "total": 0, "next_offset": None})
 
 
 class WritesOutsideEmulatorTests(Batch2TestCase):
@@ -210,8 +213,8 @@ class DraftTests(Batch2TestCase):
         audit = self.db.audit()[0]
         self.assertEqual((audit["operation"], audit["target"], audit["actorUid"]), ("create_draft", "draft", ADMIN_UID))
         body = response.json()["draft"]
-        self.assertFalse(body["publish_readiness"]["allowed"])
-        self.assertIn("Publication is disabled", body["publish_readiness"]["blockers"][0])
+        # M5-2: a complete draft with provisional rules is ready for controlled publication (tests/test_draft_publication.py)
+        self.assertEqual(body["publish_readiness"], {"allowed": True, "blockers": []})
         self.assertEqual(body["validation_errors"], [])
 
     def test_drafts_never_reach_public_or_programme_listings(self):
@@ -293,11 +296,11 @@ class DraftTests(Batch2TestCase):
         # the code of a withdrawn draft can be reused
         self.assertEqual(self.create("unikl_test_diploma_other", new_record()).status_code, 200)
 
-    def test_there_is_no_publish_or_delete_route(self):
+    def test_there_is_no_delete_route_and_publication_needs_a_confirmed_body(self):
         self.create()
-        for method, path in (("post", f"/api/admin/programme-drafts/{NEW_ID}/publish"),
-                             ("delete", f"/api/admin/programme-drafts/{NEW_ID}")):
-            self.assertIn(getattr(self.client, method)(path, headers=ADMIN).status_code, (404, 405))
+        self.assertIn(self.client.delete(f"/api/admin/programme-drafts/{NEW_ID}", headers=ADMIN).status_code, (404, 405))
+        self.assertEqual(self.client.post(f"/api/admin/programme-drafts/{NEW_ID}/publish", headers=ADMIN).status_code, 422)
+        self.assertNotIn(NEW_ID, self.db.collection("programs").docs)
 
     def test_draft_rules_dry_run_writes_nothing(self):
         verified = reviewed_eligibility("A52")
@@ -370,7 +373,10 @@ class OverviewTests(Batch2TestCase):
             self.db.add("users", uid, {"name": SECRET, "email": f"{SECRET}@x.test", "role": role, "currentStep": step,
                                        "hasUploadedResults": uploaded, "chosenInterests": [SECRET]})
         self.db.add("results", "u1", {"status": "manual_entry", "results": [{"subject": SECRET, "grade": "A"}]})
-        self.db.add("ai_assessments", "u1", {"answers": [SECRET]})
+        self.db.add("ai_assessments", "u1", {"answers": [SECRET]})            # legacy record, also server-scored
+        self.db.add("ai_assessments", "u3", {"answers": [SECRET]})            # legacy record only: unverified
+        self.db.add("assessment_sessions", "u1", {"status": "submitted", "demonstration": True, "questions": [SECRET]})
+        self.db.add("assessment_sessions", "u2", {"status": "in_progress", "demonstration": False})
         body = self.client.get("/api/admin/dashboard", headers=ADMIN).json()
         text = json.dumps(body)
         self.assertNotIn(SECRET, text)
@@ -380,7 +386,9 @@ class OverviewTests(Batch2TestCase):
         self.assertEqual((students["profiles"], students["by_student_type"]["spm_leaver"],
                           students["by_journey_step"]["3"], students["by_journey_step"]["not_recorded"],
                           students["progress"]["hasUploadedResults"], students["results_records"]["manual_entry"],
-                          students["assessment_records"]), (3, 2, 1, 1, 2, 1, 1))
+                          students["assessments"]["completed"]), (3, 2, 1, 1, 2, 1, 1))
+        self.assertEqual(students["assessments"], {"completed": 1, "completed_genuine": 0, "completed_demonstration": 1,
+                                                   "in_progress": 1, "other": 0, "legacy_unverified": 1})
         self.assertEqual(body["programmes"]["active"], 2)
         self.assertEqual((body["programmes"]["resources"], body["programmes"]["draft_count"]), (4, 0))
         self.assertEqual(body["announcements"], {"draft": 0, "published": 0, "archived": 0})
@@ -388,6 +396,8 @@ class OverviewTests(Batch2TestCase):
                                               "hasViewedRecommendations", "hasCompletedPreparationPlan")))),
                       [(n, tuple(sorted(f))) for n, f in self.db.selects])
         self.assertIn(("ai_assessments", ()), self.db.selects)
+        self.assertIn(("assessment_sessions", ("demonstration", "status")),
+                      [(n, tuple(sorted(f))) for n, f in self.db.selects])
 
     def test_an_unreadable_section_is_null_not_invented(self):
         self.db.failing.add("users")
@@ -450,6 +460,49 @@ class SystemTests(Batch2TestCase):
         self.assertTrue(all(a["actorUid"] == ADMIN_UID for a in audits))
         self.assertNotIn(ADMIN_UID, json.dumps(self.client.get(self.BASE, headers=ADMIN).json()))
         self.assertIn(announcement_id, self.db.collection("announcements").docs)
+
+    def publish_new(self, title, body="Body text."):
+        created = self.client.post(self.BASE, headers=ADMIN, json={"title": title, "body": body}).json()
+        announcement_id = created["announcement_id"]
+        version = next(i for i in self.items() if i["announcement_id"] == announcement_id)["version"]
+        response = self.client.post(f"{self.BASE}/{announcement_id}/publish", headers=ADMIN,
+                                    json={"expected_version": version})
+        self.assertEqual(response.status_code, 200, response.text)
+        return announcement_id
+
+    def test_public_announcements_are_paginated_newest_first_and_published_only(self):
+        """M5-2: offset / limit pages, total and next_offset; deterministic order; drafts and archived never shown."""
+        published = [self.publish_new(f"Notice {n}") for n in range(5)]
+        draft = self.client.post(self.BASE, headers=ADMIN, json={"title": "Draft only", "body": "Hidden."}).json()
+        archived = self.publish_new("Archived notice")
+        version = next(i for i in self.items() if i["announcement_id"] == archived)["version"]
+        self.client.post(f"{self.BASE}/{archived}/archive", headers=ADMIN, json={"expected_version": version})
+        first = self.client.get("/api/announcements?limit=2").json()
+        self.assertEqual((len(first["items"]), first["total"], first["next_offset"]), (2, 5, 2))
+        second = self.client.get("/api/announcements?offset=2&limit=2").json()
+        last = self.client.get("/api/announcements?offset=4&limit=2").json()
+        self.assertEqual((len(last["items"]), last["next_offset"]), (1, None))
+        ids = [a["announcement_id"] for page in (first, second, last) for a in page["items"]]
+        self.assertEqual(sorted(ids), sorted(published), "every published announcement exactly once")
+        self.assertNotIn(draft["announcement_id"], ids)
+        self.assertNotIn(archived, ids)
+        everything = self.client.get("/api/announcements").json()
+        self.assertEqual([a["announcement_id"] for a in everything["items"]], ids, "pages follow the full order")
+        times = [a["published_at"] for a in everything["items"]]
+        self.assertEqual(times, sorted(times, reverse=True), "newest first")
+        self.assertEqual(everything["items"], self.client.get("/api/announcements").json()["items"], "deterministic")
+        for bad in ("?limit=0", "?limit=21", "?offset=-1", "?limit=x"):
+            self.assertEqual(self.client.get(f"/api/announcements{bad}").status_code, 422, bad)
+        self.assertEqual(set(everything["items"][0]), {"announcement_id", "title", "body", "published_at"})
+
+    def test_ties_in_publication_time_are_ordered_by_id(self):
+        same = {"announcement_id": None, "title": "t", "body": "b", "status": "published",
+                "published_at": "2026-12-01T00:00:00Z"}
+        rows = [dict(same, announcement_id=x) for x in ("c" * 32, "a" * 32, "b" * 32)]
+        with mock.patch("services.system_service.list_announcements", return_value=rows):
+            from services import system_service
+            page = system_service.published_announcements_page(0, 20)
+        self.assertEqual([i["announcement_id"][0] for i in page["items"]], ["a", "b", "c"])
 
     def test_announcement_validation_and_concurrency(self):
         for body in ({"title": "ab", "body": "x"}, {"title": "Fine title", "body": "   "},
@@ -610,7 +663,7 @@ class UiRefinementTests(Batch2TestCase):
             self.assertNotIn(jargon, text)
 
     def draft_gate(self):
-        return drafts.PUBLICATION_GATE
+        return drafts.PUBLICATION_NOTICE
 
 
 class MainMountTests(unittest.TestCase):

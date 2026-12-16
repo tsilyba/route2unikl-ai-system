@@ -25,7 +25,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 
-from core import firebase as core_firebase
+from core import environment_policy as policy
 from core.auth import AuthenticatedUser
 from core.student_access import require_student_data_access
 from services import academic_profile_service as profiles
@@ -60,11 +60,9 @@ def _error(exc: profiles.AcademicProfileError) -> HTTPException:
 
 
 def ocr_simulation_enabled() -> bool:
-    """Emulator mode only; decided from the environment without touching Firebase (also used by main.py)."""
-    try:
-        return core_firebase.firebase_mode() == core_firebase.EMULATOR_MODE
-    except core_firebase.FirebaseConfigError:
-        return False
+    """Development tool: emulator mode only (core/environment_policy.py never enables ocr_simulation in staging or
+    production). Decided from the environment without touching Firebase (also used by main.py)."""
+    return policy.capability_enabled(policy.OCR_SIMULATION)
 
 
 def require_local_emulator() -> None:

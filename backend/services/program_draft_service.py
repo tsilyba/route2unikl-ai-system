@@ -25,11 +25,21 @@ programme contract (normalize_program) and the storage checks; alternatives must
 eligibility uses the same validation, verification, applicability and provenance guards as programme edits;
 optimistic concurrency with update-time preconditions; withdrawal instead of deletion.
 
-PUBLICATION IS NOT IMPLEMENTED. Originally blocked because the live legacy recommender could not exclude a new programme
-(the T101 blocker); that recommender is retired since Student Batch 3 (M4-4E), so the remaining dependency is an
-approved publication process (M5-1 finding): a published programme would immediately enter the structured
-recommendations, preparation plans and assessment retrieval. `publish_readiness` reports this gate and any record
-problems. T101 (its ID
+CONTROLLED PUBLICATION (M5-2). The original blocker (the legacy recommender could not exclude a new programme) is gone
+since Student Batch 3. publish_draft() creates programs/{draft_id} from a live draft, in ONE atomic batch with the
+draft's transition to 'published' (update-time precondition) and two audit records, only when:
+  * the caller confirms the exact programme ID and programme code (explicit confirmation);
+  * the record passes the full programme contract and the draft validation (required fields, institute, level,
+    category, intake tokens, catalogue source document and date, active alternative pathways, unique code);
+  * structured eligibility rules exist, are valid, and are VERIFIED or PROVISIONAL with their sources (unverified,
+    incomplete, conflicting or no-SPM-pathway rules stay blocked: they need source verification first);
+  * no programme with that ID exists (the create fails atomically if one appears meanwhile);
+  * the ID and code are not protected (T101 stays refused; MIMET-2 / R03-R04 are existing programmes and are never
+    affected by publication).
+The published programme is immediately visible to the student catalogue, recommendations, preparation plans and
+assessment retrieval (all read Firestore). The route is a write route: emulator mode, or staging when the
+admin_catalogue_writes capability is listed; never production (core/environment_policy.py). `publish_readiness`
+reports every blocker. T101 (its ID
 and code) is refused here: its record stays the protected T101 draft file, which is not for import.
 """
 import copy
@@ -40,6 +50,7 @@ from typing import Any, Dict, List, Optional
 from google.api_core import exceptions as google_exceptions
 from google.cloud.firestore import SERVER_TIMESTAMP
 
+from services import eligibility_schema as schema
 from services import firestore_storage as storage
 from services import program_admin_service as admin
 from services import program_repository as repository
@@ -49,7 +60,9 @@ logger = logging.getLogger(__name__)
 DRAFTS_COLLECTION = "programme_drafts"
 STATUS_DRAFT = "draft"
 STATUS_WITHDRAWN = "withdrawn"
-DRAFT_STATUSES = (STATUS_DRAFT, STATUS_WITHDRAWN)
+STATUS_PUBLISHED = "published"
+DRAFT_STATUSES = (STATUS_DRAFT, STATUS_WITHDRAWN, STATUS_PUBLISHED)
+PUBLISHABLE_RULE_STATES = schema.POSITIVE_CLAIM_STATES          # verified or provisional rules with their sources
 RECORD_FIELDS = repository.PROGRAM_FIELDS + repository.CATALOGUE_FIELDS
 PROTECTED_IDS = ("unikl_mestech_diploma_nursing",)          # T101: protected; never created here
 PROTECTED_CODES = ("T101",)
@@ -58,9 +71,10 @@ DRAFT_EXISTS = "DRAFT_EXISTS"
 DRAFT_NOT_FOUND = "DRAFT_NOT_FOUND"
 CODE_IN_USE = "PROGRAMME_CODE_IN_USE"
 CLAIMS_COLLECTION = "programme_code_claims"
-PUBLICATION_GATE = ("Publication is disabled: no approved publication process exists yet. A published programme would "
-                    "immediately appear in student recommendations, preparation plans and assessment questions, so "
-                    "publishing needs an approved process (record review and owner approval) first.")
+CONFIRMATION_MISMATCH = "PUBLICATION_CONFIRMATION_MISMATCH"
+PUBLICATION_NOTICE = ("Publishing creates the programme immediately: it appears in the student catalogue, recommendations, "
+                      "preparation plans and assessment questions. It cannot be undone by withdrawing the draft (archive "
+                      "the programme instead).")
 
 
 def _error(code: str, reasons: Optional[List[str]] = None) -> admin.ProgramAdminError:
@@ -173,15 +187,20 @@ def _snapshots_by_id(collection_name: str) -> Dict[str, Any]:
 
 
 def _readiness(record: Dict[str, Any], eligibility: Any, errors: List[str]) -> Dict[str, Any]:
-    blockers = [PUBLICATION_GATE]
+    """Every reason a draft cannot be published now (allowed only when there is none)."""
+    blockers = []
     summary = admin.rule_summary(eligibility)
     if eligibility is None:
-        blockers.append("A structured eligibility object is required before publication.")
+        blockers.append("Structured eligibility rules must be added before this programme can be published.")
     elif summary["errors"]:
-        blockers.append("The structured eligibility object is not valid.")
+        blockers.append("The structured eligibility rules are not valid; correct them before publishing.")
+    elif summary["state"] not in PUBLISHABLE_RULE_STATES:
+        blockers.append(f"The eligibility rules are not established ({summary['state']}): only verified or provisional "
+                        "rules with their sources can be published. Resolve unverified, incomplete or conflicting "
+                        "requirements through source verification first.")
     if errors:
         blockers.append("The record does not pass validation.")
-    return {"allowed": False, "blockers": blockers}
+    return {"allowed": not blockers, "blockers": blockers}
 
 
 # ------------------------------------------------------------------------------------------------ reads
@@ -190,8 +209,10 @@ def _view(snapshot: Any, programs: Dict[str, Any], drafts: Dict[str, Any]) -> Di
     draft_id = snapshot.id
     record = copy.deepcopy(data.get("record") or {})
     eligibility = data.get("eligibility")
-    errors = _validate(draft_id, copy.deepcopy(record), programs, drafts) if data.get("draft_status") == STATUS_DRAFT \
-        else []
+    live = data.get("draft_status") == STATUS_DRAFT
+    errors = _validate(draft_id, copy.deepcopy(record), programs, drafts) if live else []
+    if live and draft_id in programs:
+        errors.append("program_id: a programme with this ID already exists")
     return {
         "draft_id": draft_id,
         "draft_status": data.get("draft_status") if data.get("draft_status") in DRAFT_STATUSES else STATUS_DRAFT,
@@ -200,7 +221,10 @@ def _view(snapshot: Any, programs: Dict[str, Any], drafts: Dict[str, Any]) -> Di
         "eligibility": eligibility,
         "rules": admin.rule_summary(eligibility),
         "validation_errors": errors,
-        "publish_readiness": _readiness(record, eligibility, errors),
+        "publish_readiness": _readiness(record, eligibility, errors) if live else
+        {"allowed": False, "blockers": ["Only a live draft can be published."]},
+        "published_program_id": data.get("published_program_id") if data.get("draft_status") == STATUS_PUBLISHED
+        else None,
         "version": admin.version_token(snapshot),
         "created_at": admin._iso(data.get("created_at")),
         "updated_at": admin._iso(data.get("updated_at")),
@@ -214,7 +238,7 @@ def list_drafts(include_withdrawn: bool = False) -> List[Dict[str, Any]]:
     items = []
     for snapshot in snapshots:
         view = _view(snapshot, programs, drafts)
-        if view["draft_status"] == STATUS_WITHDRAWN and not include_withdrawn:
+        if view["draft_status"] != STATUS_DRAFT and not include_withdrawn:     # withdrawn and published drafts
             continue
         items.append({
             "draft_id": view["draft_id"], "draft_status": view["draft_status"],
@@ -387,7 +411,7 @@ def _write_existing(draft_id: str, expected_version: Any, actor_uid: str, reason
         raise _error(admin.PROGRAM_CHANGED)
     current = snapshot.to_dict() or {}
     if current.get("draft_status") != STATUS_DRAFT:
-        raise _error(admin.OPERATION_BLOCKED, ["A withdrawn draft cannot be changed."])
+        raise _error(admin.OPERATION_BLOCKED, ["Only a live draft can be changed (it was withdrawn or published)."])
     updates = build(current)
     before = {k: current.get(k) for k in ("record", "eligibility", "draft_status")}
     after = {**before, **updates}
@@ -432,6 +456,86 @@ def update_draft(draft_id: str, expected_version: Any, actor_uid: str, reason: A
 def withdraw_draft(draft_id: str, expected_version: Any, actor_uid: str, reason: Any) -> str:
     return _write_existing(draft_id, expected_version, actor_uid, reason, "withdraw_draft",
                            lambda current: {"draft_status": STATUS_WITHDRAWN})
+
+
+def publish_draft(draft_id: str, expected_version: Any, actor_uid: str, reason: Any, confirm_program_id: Any,
+                  confirm_programme_code: Any) -> str:
+    """Controlled publication (see the module docstring). Returns the operation ID of the programme audit record."""
+    text = admin._check_reason(reason)
+    snapshot = _draft_snapshot(draft_id)
+    version = admin.version_token(snapshot)
+    if not isinstance(expected_version, str) or expected_version != version:
+        raise _error(admin.PROGRAM_CHANGED)
+    current = snapshot.to_dict() or {}
+    if current.get("draft_status") != STATUS_DRAFT:
+        raise _error(admin.OPERATION_BLOCKED, ["Only a live draft can be published."])
+    record = copy.deepcopy(current.get("record") or {})
+    eligibility = copy.deepcopy(current.get("eligibility"))
+    if confirm_program_id != draft_id or confirm_programme_code != record.get("programme_code"):
+        raise _error(CONFIRMATION_MISMATCH, ["Type the programme ID and programme code exactly to confirm publication."])
+    programs = _snapshots_by_id(repository.PROGRAMS_COLLECTION)
+    drafts = _snapshots_by_id(DRAFTS_COLLECTION)
+    errors = _validate(draft_id, record, programs, drafts)
+    if draft_id in programs:
+        errors.append("program_id: a programme with this ID already exists")
+    readiness = _readiness(record, eligibility, errors)
+    if not readiness["allowed"]:
+        raise _error(admin.OPERATION_BLOCKED, readiness["blockers"] + errors)
+    programme = {**record, "program_id": draft_id, "status": repository.STATUS_ACTIVE, "eligibility": eligibility}
+    try:
+        repository.normalize_program(draft_id, programme, include_eligibility=True)
+    except repository.InvalidProgramDocument as exc:
+        raise _error(admin.VALIDATION_FAILED, [str(exc)]) from None
+    issues = storage.document_issues(programme, draft_id, repository.PROGRAMS_COLLECTION)
+    if issues:
+        raise _error(admin.VALIDATION_FAILED, storage.describe(issues, draft_id))
+    rule_state = admin.rule_summary(eligibility)["state"]
+    db = _db()
+    try:
+        batch = db.batch()
+        batch.create(db.collection(repository.PROGRAMS_COLLECTION).document(draft_id),
+                     {**programme, "created_at": SERVER_TIMESTAMP, "updated_at": SERVER_TIMESTAMP})
+        revision = current.get("revision") if type(current.get("revision")) is int else 0
+        batch.update(db.collection(DRAFTS_COLLECTION).document(draft_id),
+                     {"draft_status": STATUS_PUBLISHED, "published_program_id": draft_id, "revision": revision + 1,
+                      "updated_at": SERVER_TIMESTAMP},
+                     option=db.write_option(last_update_time=snapshot.update_time))
+        before = {k: current.get(k) for k in ("record", "eligibility", "draft_status")}
+        _audit(db, batch, "publish_draft", draft_id, actor_uid, text, before,
+               {**before, "draft_status": STATUS_PUBLISHED}, version)
+        operation_id = uuid.uuid4().hex
+        audit = {"operationId": operation_id, "programId": draft_id, "target": "programme", "operation": "publish",
+                 "actorUid": actor_uid, "reason": text, "changedFields": ["status"], "before": {"status": None},
+                 "after": {"status": repository.STATUS_ACTIVE}, "statusBefore": None,
+                 "statusAfter": repository.STATUS_ACTIVE, "ruleStateBefore": None, "ruleStateAfter": rule_state,
+                 "previousVersion": None}
+        audit_issues = storage.document_issues(audit, operation_id, admin.AUDIT_COLLECTION)
+        if audit_issues:
+            raise _error(admin.VALIDATION_FAILED, storage.describe(audit_issues, "audit record"))
+        batch.create(db.collection(admin.AUDIT_COLLECTION).document(operation_id),
+                     {**audit, "recordedAt": SERVER_TIMESTAMP})
+    except admin.ProgramAdminError:
+        raise
+    except Exception as exc:
+        raise admin._unavailable("publication preparation", exc) from None
+    try:
+        batch.commit(retry=None, timeout=admin.WRITE_TIMEOUT_SECONDS)
+    except (google_exceptions.AlreadyExists, google_exceptions.Conflict, google_exceptions.FailedPrecondition,
+            google_exceptions.Aborted):
+        # Nothing was written. Diagnose: a programme with the ID appeared, or the draft changed meanwhile.
+        try:
+            exists = getattr(db.collection(repository.PROGRAMS_COLLECTION).document(draft_id).get(), "exists", False)
+        except Exception:
+            exists = False
+        if exists:
+            raise _error(admin.VALIDATION_FAILED, ["program_id: a programme with this ID was created meanwhile; "
+                                                   "nothing was published"]) from None
+        raise _error(admin.PROGRAM_CHANGED) from None
+    except Exception as exc:
+        logger.error("Draft %s publication outcome unknown: %s", draft_id, type(exc).__name__)
+        raise _error(admin.WRITE_OUTCOME_UNKNOWN) from None
+    logger.info("Draft %s published as an active programme (operation_id=%s)", draft_id, operation_id)
+    return operation_id
 
 
 def check_draft_eligibility(draft_id: Optional[str], proposed: Any) -> Dict[str, Any]:

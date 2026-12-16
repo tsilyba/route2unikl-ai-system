@@ -4,8 +4,16 @@ Firebase ID-token authentication and authorization dependencies for FastAPI.
 
 - get_current_user : verifies `Authorization: Bearer <Firebase ID token>` and
                      returns the authenticated user (HTTP 401 if missing/invalid).
-- require_admin    : additionally requires the custom claim `admin: true`
-                     (HTTP 403 otherwise). Intended for future Admin APIs.
+- require_admin    : additionally requires the custom claim `admin: true` in the token AND (M5-2, finding F-4)
+                     the CURRENT administrator status, read on every request (no cache):
+                       * the Firebase Authentication account still exists (401) and is enabled (403);
+                       * the account still holds `admin: true` NOW (403): removing the claim takes effect on the
+                         next request, even for an older, unexpired token that still carries the claim;
+                       * an active, well-formed account_access/{uid} record (the same decision as the student-data
+                         check, core/student_access.py: missing / malformed / disabled -> 403, deleting / deleted
+                         -> 403 ACCOUNT_DELETED, a session older than sessionsValidAfter -> 401 SESSION_TOO_OLD).
+                     If the current status cannot be read, 503 (AUTH_SERVICE_UNAVAILABLE for Firebase
+                     Authentication, ACCOUNT_STATUS_UNAVAILABLE for the record): never allowed, never a 403.
 - ensure_same_user : rejects requests that name another user's ID (HTTP 403).
 
 Identity always comes from the verified token; client-supplied user IDs are
@@ -169,14 +177,50 @@ def get_current_user(
     )
 
 
+ADMIN_PRIVILEGES_REQUIRED = "Administrator privileges required."
+
+
+def _forbidden(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
+
+
+def verify_current_admin(user: AuthenticatedUser) -> None:
+    """M5-2 (F-4): the caller's CURRENT administrator status, read on every request (no cache). Raises an
+    HTTPException unless the Firebase Authentication account exists, is enabled and still holds `admin: true`, and
+    its account_access record is active and well-formed. Unreadable status answers 503, never 403."""
+    try:
+        account = firebase_auth.get_user(user.uid)
+    except firebase_auth.UserNotFoundError:
+        logger.warning("Admin access denied: no Firebase Authentication account (uid=%s)", user.uid)
+        raise _unauthorized("Account not found. Please sign in again.") from None
+    except Exception as exc:
+        logger.error("Administrator status unavailable (uid=%s): %s", user.uid, type(exc).__name__)
+        raise _service_unavailable() from None
+    if account.disabled:
+        logger.warning("Admin access denied: the account is disabled (uid=%s)", user.uid)
+        raise _forbidden("This account has been disabled.")
+    if (account.custom_claims or {}).get("admin") is not True:
+        logger.warning("Admin access denied: the account no longer holds the admin claim (uid=%s)", user.uid)
+        raise _forbidden(ADMIN_PRIVILEGES_REQUIRED)
+    from core import student_access  # local import: core.student_access imports this module
+    code = student_access.record_access_refusal(student_access.read_record_or_refuse(user.uid), user.auth_time)
+    if code is not None:
+        logger.warning("Admin access denied by the account-access record (uid=%s, code=%s)", user.uid, code)
+        raise student_access.refusal(code)
+    try:
+        _ensure_firebase_app(initialize_if_missing=False)   # still the recorded Firebase configuration
+    except Exception as exc:
+        logger.error("Firebase configuration changed during the administrator check: %s", type(exc).__name__)
+        raise _service_unavailable() from None
+
+
 def require_admin(user: AuthenticatedUser = Depends(get_current_user)) -> AuthenticatedUser:
-    """Allow only users whose verified token carries `admin: true`."""
+    """Allow only users whose verified token carries `admin: true` AND whose current status is still that of an
+    active administrator (verify_current_admin, M5-2)."""
     if not user.is_admin:
         logger.warning("Admin access denied for uid=%s", user.uid)
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator privileges required.",
-        )
+        raise _forbidden(ADMIN_PRIVILEGES_REQUIRED)
+    verify_current_admin(user)
     return user
 
 

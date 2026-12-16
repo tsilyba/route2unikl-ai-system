@@ -27,12 +27,12 @@ based on.
 """
 import datetime
 import logging
-import os
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from core import firebase as core_firebase
+from core import environment_policy as policy
+from core import firebase as core_firebase  # noqa: F401  (tests patch core.firebase through this name)
 from core.auth import AuthenticatedUser
 from core.student_access import require_student_data_access
 from services import academic_profile_service as academic_profiles
@@ -45,8 +45,8 @@ from services import structured_recommendation as sr
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
-FLAG_ENV = "ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS"
-FLAG_VALUE = "enabled"
+FLAG_ENV = policy.STRUCTURED_FLAG_ENV
+FLAG_VALUE = policy.STRUCTURED_FLAG_VALUE
 DISABLED = "STRUCTURED_RECOMMENDATIONS_DISABLED"
 NOT_READY = "ACADEMIC_PROFILE_NOT_READY"
 RECORDS_UNAVAILABLE = "STUDENT_RECORDS_UNAVAILABLE"
@@ -55,12 +55,9 @@ PROGRAMME_NOT_AVAILABLE = "PROGRAMME_NOT_AVAILABLE"
 
 
 def structured_recommendations_enabled() -> bool:
-    if os.environ.get(FLAG_ENV) != FLAG_VALUE:
-        return False
-    try:
-        return core_firebase.firebase_mode() == core_firebase.EMULATOR_MODE
-    except core_firebase.FirebaseConfigError:
-        return False
+    """The structured_recommendations capability (core/environment_policy.py, M5-2): FLAG_ENV exactly "enabled" AND
+    emulator mode, or staging when also explicitly listed; never production."""
+    return policy.capability_enabled(policy.STRUCTURED_RECOMMENDATIONS)
 
 
 def _require_enabled() -> None:

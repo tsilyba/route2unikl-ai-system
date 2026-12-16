@@ -680,6 +680,11 @@ class EmulatorReadinessTests(unittest.TestCase):
         self.client = TestClient(app)
 
     def test_readiness_requires_a_valid_recorded_emulator_configuration(self):
+        # M5-2: readiness also requires the environment to enable the registration capability (environment_policy).
+        self.assertFalse(registration_routes._emulator_ready(), "no mode configured: never ready")
+        self._env = firebase_env(VALID_EMULATOR_ENV)
+        self._env.__enter__()
+        self.addCleanup(self._env.__exit__, None, None, None)
         self.assertTrue(registration_routes._emulator_ready())
         cases = {
             "initialisation fails": ("initialize", {"side_effect": FirebaseConfigError("x")}),

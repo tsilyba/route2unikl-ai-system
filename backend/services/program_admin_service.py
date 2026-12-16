@@ -76,7 +76,8 @@ RULE_STATES = (schema.RULES_VERIFIED, schema.RULES_PROVISIONAL, schema.RULES_UNV
                schema.RULES_CONFLICT, schema.RULES_NO_SPM_PATHWAY)
 
 OPERATIONS = ("update_details", "update_resources", "update_intakes", "update_eligibility", "archive", "reactivate",
-              "create_draft", "update_draft", "withdraw_draft")          # drafts: services/program_draft_service.py
+              "create_draft", "update_draft", "withdraw_draft", "publish_draft",   # drafts: program_draft_service
+              "publish")                                                             # M5-2: a published draft
 MAX_COMBINED_AUDIT_ENTRIES = 200
 
 # Error codes (routes/admin_programs.py maps them to HTTP statuses and fixed messages).
