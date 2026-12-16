@@ -137,6 +137,26 @@ class ApplyTests(unittest.TestCase):
         self.provision.assert_not_called()
         self.inspect.assert_not_called()
 
+    def test_apply_outside_emulator_mode_needs_the_writer_identity(self):
+        """M6-3C: staging/production apply refuses without --expect-service-account, before any write."""
+        from core import firebase as core_firebase
+        with mock.patch.object(core_firebase, "initialized_config",
+                               return_value=mock.Mock(project_id=PROJECT, mode="staging")):
+            with self.assertRaises(backfill.BackfillRefused) as ctx:
+                backfill.apply(PROJECT, PROJECT)
+            self.assertIn("--expect-service-account", str(ctx.exception))
+            self.provision.assert_not_called()
+        writer = "staging-migrator@route2unikl-staging.iam.gserviceaccount.com"
+        before = backfill.build_plan(PROJECT, "staging", ACCOUNTS, RECORDS, PROFILES)
+        self.inspect.reset_mock()
+        self.inspect.side_effect = [before, before]
+        self.provision.side_effect = lambda uid: access.ProvisionResult(uid, True, valid("active"), ())
+        with mock.patch.object(core_firebase, "initialized_config",
+                               return_value=mock.Mock(project_id=PROJECT, mode="staging")):
+            backfill.apply(PROJECT, PROJECT, writer)
+        self.assertEqual([c.args for c in self.inspect.call_args_list], [(PROJECT, writer), (PROJECT, writer)])
+        self.assertEqual(self.provision.call_count, 3)
+
 
 class CommandLineTests(unittest.TestCase):
     def run_main(self, *argv):
@@ -167,6 +187,18 @@ class CommandLineTests(unittest.TestCase):
             code, _, err = self.run_main("--expect-project", PROJECT)
         self.assertEqual(code, backfill.EXIT_REFUSED)
         self.assertIn("Nothing was written", err)
+
+    def test_a_credential_that_is_not_the_expected_service_account_is_refused(self):
+        from core import firebase as core_firebase
+        writer = "staging-migrator@route2unikl-staging.iam.gserviceaccount.com"
+        for actual in ("staging-inspector@route2unikl-staging.iam.gserviceaccount.com", None):
+            with self.subTest(actual),                     mock.patch.object(core_firebase, "initialize_firebase", return_value=mock.Mock(project=PROJECT)),                     mock.patch.object(core_firebase, "initialized_config",
+                                      return_value=mock.Mock(project_id=PROJECT, mode="staging")),                     mock.patch.object(core_firebase, "credential_service_account_email", return_value=actual),                     mock.patch.object(access, "provision_access_record") as provision:
+                code, out, err = self.run_main("--expect-project", PROJECT, "--apply", "--confirm-project", PROJECT,
+                                               "--expect-service-account", writer)
+            self.assertEqual((code, out), (backfill.EXIT_REFUSED, ""))
+            self.assertIn("not the --expect-service-account identity", err)
+            provision.assert_not_called()
 
     def test_reports_go_outside_the_repository_and_never_overwrite(self):
         code, _, err = self.run_main("--expect-project", PROJECT, "--report", str(BACKEND_DIR / "report.json"))

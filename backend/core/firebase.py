@@ -15,8 +15,11 @@ nothing is ever initialized by default.
 - staging (a separate, real Firebase project with fictional accounts; no staging
   project exists yet): requires ROUTE2UNIKL_STAGING_PROJECT_ID, which must be a
   well-formed project ID that is neither route2unikl nor a demo- project, and
-  ROUTE2UNIKL_SERVICE_ACCOUNT_PATH, an absolute path to the staging key that
-  resolves OUTSIDE this Git repository. It refuses every emulator setting,
+  ROUTE2UNIKL_SERVICE_ACCOUNT_PATH, an absolute path to the staging credential file that
+  resolves OUTSIDE this Git repository: a service-account key of the staging project, or (M6-3C) an
+  impersonated-service-account credential file (gcloud auth application-default login
+  --impersonate-service-account) whose target service account belongs to the staging project, with no
+  delegation chain and no foreign quota project. Production accepts only its key. It refuses every emulator setting,
   GOOGLE_APPLICATION_CREDENTIALS and a conflicting GOOGLE_CLOUD_PROJECT /
   GCLOUD_PROJECT. Staging enables no gated workflow by default: since M5-2 each one is
   enabled only when listed in ROUTE2UNIKL_STAGING_CAPABILITIES (core/environment_policy.py), a
@@ -74,8 +77,23 @@ PRODUCTION_MODE = "production"
 STAGING_MODE = "staging"
 EMULATOR_MODE = "emulator"
 MODES = (PRODUCTION_MODE, STAGING_MODE, EMULATOR_MODE)
-SERVICE_ACCOUNT_CREDENTIAL = "service_account"
+SERVICE_ACCOUNT_CREDENTIAL = "service_account"   # an explicit service-account identity (key or impersonated)
 EMULATOR_CREDENTIAL = "emulator"
+# Credential file types (the JSON "type" field). Production: the key only. Staging: either (M6-3C).
+KEY_FILE_TYPE = "service_account"
+IMPERSONATED_FILE_TYPE = "impersonated_service_account"
+# The scopes the Firebase Admin SDK requests for its own credentials (firebase_admin.credentials).
+ADMIN_SDK_SCOPES = (
+    "https://www.googleapis.com/auth/cloud-platform",
+    "https://www.googleapis.com/auth/datastore",
+    "https://www.googleapis.com/auth/devstorage.read_write",
+    "https://www.googleapis.com/auth/firebase",
+    "https://www.googleapis.com/auth/identitytoolkit",
+    "https://www.googleapis.com/auth/userinfo.email",
+)
+_IMPERSONATION_URL = re.compile(
+    r"https://iamcredentials\.googleapis\.com/v1/projects/-/serviceAccounts/"
+    r"([a-z][a-z0-9-]{4,28}[a-z0-9])@([a-z][a-z0-9-]{4,28}[a-z0-9])\.iam\.gserviceaccount\.com:generateAccessToken")
 
 # The one real production project. Production mode accepts no other.
 PRODUCTION_PROJECT_ID = "route2unikl"
@@ -100,6 +118,45 @@ class EmulatorCredential(credentials.Base):
 
     def get_credential(self):
         return AnonymousCredentials()
+
+
+@dataclass(frozen=True)
+class StagingCredentialIdentity:
+    """What a staging credential file claims to be, read before any credential object exists (no secret)."""
+    file_type: str                      # KEY_FILE_TYPE or IMPERSONATED_FILE_TYPE
+    project_id: str
+    service_account_email: Optional[str]  # the impersonation target (None for a key: its project is what is checked)
+
+
+def _load_impersonated_credentials(path: str, scopes):
+    """google-auth loader for an impersonated credential file (a seam: blocked in tests by tests/isolation.py)."""
+    import google.auth
+    credentials_object, _ = google.auth.load_credentials_from_file(path, scopes=list(scopes))
+    return credentials_object
+
+
+class ImpersonatedServiceAccountCredential(credentials.Base):
+    """Firebase Admin SDK credential for an impersonated staging service account (M6-3C; no key file).
+
+    The google-auth object is created from the named file only (never Application Default Credentials) and must
+    impersonate exactly `service_account_email`; tokens are minted by Google's IAM Credentials API on use.
+    """
+
+    def __init__(self, path: str, service_account_email: str, project_id: str):
+        from google.auth import impersonated_credentials
+        loaded = _load_impersonated_credentials(path, ADMIN_SDK_SCOPES)
+        if not isinstance(loaded, impersonated_credentials.Credentials):
+            raise FirebaseConfigError("The staging credential file is not an impersonated service-account credential.")
+        if getattr(loaded, "service_account_email", None) != service_account_email:
+            raise FirebaseConfigError("The staging credential impersonates an unexpected service account.")
+        if getattr(loaded, "quota_project_id", None) not in (None, project_id):
+            raise FirebaseConfigError("The staging credential names another quota project.")
+        self._credential = loaded
+        self.project_id = project_id
+        self.service_account_email = service_account_email
+
+    def get_credential(self):
+        return self._credential
 
 
 @dataclass(frozen=True)
@@ -263,6 +320,50 @@ def read_service_account_project_id(path: Path) -> str:
     return project_id
 
 
+def read_staging_credential_identity(path: Path) -> StagingCredentialIdentity:
+    """The identity a staging credential file claims, read BEFORE any credential object or app exists (M6-3C).
+
+    A service-account key: its project (read_service_account_project_id, unchanged). An impersonated
+    service-account file: the target service account from the IAM Credentials URL, whose project is the project;
+    a delegation chain or a foreign quota project is refused. Only "type", the impersonation URL, "delegates" and
+    "quota_project_id" are examined; nothing (no token, no source identity) is logged or put into an error message.
+    """
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except FileNotFoundError:
+        raise FirebaseConfigError("The staging credential file was not found.") from None
+    except (OSError, ValueError):
+        raise FirebaseConfigError("The staging credential file could not be read as JSON.") from None
+    file_type = data.get("type") if isinstance(data, dict) else None
+    if file_type == KEY_FILE_TYPE:
+        return StagingCredentialIdentity(KEY_FILE_TYPE, read_service_account_project_id(path), None)
+    if file_type != IMPERSONATED_FILE_TYPE:
+        raise FirebaseConfigError(
+            "The staging credential file is neither a service-account key nor an impersonated service account.")
+    url = data.get("service_account_impersonation_url")
+    match = _IMPERSONATION_URL.fullmatch(url) if isinstance(url, str) else None
+    if match is None:
+        raise FirebaseConfigError("The staging credential file does not name a valid service account to impersonate.")
+    if data.get("delegates"):
+        raise FirebaseConfigError("The staging credential file uses a delegation chain, which is not accepted.")
+    project_id = match.group(2)
+    if data.get("quota_project_id") not in (None, project_id):
+        raise FirebaseConfigError("The staging credential file names another quota project.")
+    return StagingCredentialIdentity(IMPERSONATED_FILE_TYPE, project_id,
+                                     f"{match.group(1)}@{project_id}.iam.gserviceaccount.com")
+
+
+def credential_service_account_email(app=None) -> Optional[str]:
+    """The service account of the running (or given) app's explicit credential, or None (emulator / unknown)."""
+    app = app if app is not None else _initialized_app
+    credential = getattr(app, "credential", None)
+    if credential is None or isinstance(credential, EmulatorCredential):
+        return None
+    email = getattr(credential, "service_account_email", None)
+    return email if isinstance(email, str) and email else None
+
+
 def _app_config(app, required: FirebaseConfig) -> FirebaseConfig:
     """The configuration of a running app, which must have the credential and project `required` asks for."""
     credential = EMULATOR_CREDENTIAL if isinstance(app.credential, EmulatorCredential) else SERVICE_ACCOUNT_CREDENTIAL
@@ -304,9 +405,24 @@ def _create_app(required: FirebaseConfig):
     if required.mode == EMULATOR_MODE:
         app = firebase_admin.initialize_app(EmulatorCredential(),
                                             {"projectId": required.project_id, "httpTimeout": 10})
+    elif required.mode == STAGING_MODE:
+        key_path = _service_account_path(required.mode)
+        # Project identity is verified BEFORE any credential object or app is created (M3D-0A; M6-3C).
+        identity = read_staging_credential_identity(key_path)
+        if identity.project_id != required.project_id:
+            raise FirebaseConfigError(
+                "The staging credential belongs to a different Firebase project than staging mode requires.")
+        if identity.file_type == IMPERSONATED_FILE_TYPE:
+            cred = ImpersonatedServiceAccountCredential(str(key_path), identity.service_account_email,
+                                                        required.project_id)
+            app = firebase_admin.initialize_app(cred, {"projectId": required.project_id})
+        else:
+            cred = credentials.Certificate(str(key_path))
+            app = firebase_admin.initialize_app(cred)
     else:
         key_path = _service_account_path(required.mode)
         # Project identity is verified BEFORE any credential object or app is created (M3D-0A).
+        # Production accepts only its service-account key (never an impersonated or other credential file).
         if read_service_account_project_id(key_path) != required.project_id:
             raise FirebaseConfigError(
                 f"The service-account key belongs to a different Firebase project than {required.mode} mode requires.")

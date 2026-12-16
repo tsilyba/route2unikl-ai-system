@@ -59,6 +59,7 @@ REQUIRED_MODULES = (
     "test_local_account_flow",
     "test_registration_emulator",
     "test_student_profile_disposable_emulator",
+    "test_staging_seed_disposable_emulator",
 )
 # Never run here, each for a stated reason.
 EXCLUDED_MODULES = {

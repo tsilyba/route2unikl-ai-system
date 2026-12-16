@@ -187,6 +187,11 @@ class FirebaseTestBase(unittest.TestCase):
         # The key file is never read in tests (tests/isolation.py blocks the real reader): its project is mocked.
         self.key_project = self.patch("core.firebase.read_service_account_project_id",
                                       return_value=PRODUCTION_PROJECT)
+        # Staging reads the credential file's identity first (M6-3C); here it is a key whose project is key_project's.
+        self.staging_identity = self.patch(
+            "core.firebase.read_staging_credential_identity",
+            side_effect=lambda path: core_firebase.StagingCredentialIdentity(core_firebase.KEY_FILE_TYPE,
+                                                                             self.key_project(path), None))
         self.certificate = self.patch("core.firebase.credentials.Certificate", return_value=self.service_account)
         self.initialize_app = self.patch("core.firebase.firebase_admin.initialize_app",
                                          side_effect=self.fake.initialize_app)
@@ -204,7 +209,8 @@ class FirebaseTestBase(unittest.TestCase):
         return patcher.start()
 
     def reset_mocks(self):
-        for m in (self.key_project, self.certificate, self.initialize_app, self.delete_app, self.firestore_client):
+        for m in (self.key_project, self.staging_identity, self.certificate, self.initialize_app, self.delete_app,
+                  self.firestore_client):
             m.reset_mock()
 
     def reset_firebase(self):
@@ -987,9 +993,11 @@ class NonEmulatorVerifierTests(unittest.TestCase):
         self.addCleanup(stack.close)
         stack.enter_context(mock.patch.multiple(core_firebase, _initialized_config=None, _initialized_app=None))
         stack.enter_context(firebase_env(staging_env()))
-        stack.enter_context(mock.patch("core.firebase.read_service_account_project_id",
-                                       return_value=STAGING_TEST_PROJECT))
+        stack.enter_context(mock.patch("core.firebase.read_staging_credential_identity",
+                                       return_value=self.staging_identity()))
         stack.enter_context(mock.patch("core.firebase.credentials.Certificate", return_value=FakeServiceAccount()))
+        stack.enter_context(mock.patch("core.firebase._load_impersonated_credentials",
+                                       return_value=fake_impersonated(IMPERSONATED_TEST_ACCOUNT)))
         stack.enter_context(mock.patch("core.firebase.firestore.client", return_value=mock.sentinel.db))
         stack.enter_context(mock.patch.object(requests.Session, "send",
                                               side_effect=AssertionError("network request attempted")))
@@ -998,6 +1006,10 @@ class NonEmulatorVerifierTests(unittest.TestCase):
         app = FastAPI()
         app.include_router(auth_check_routes.router, prefix="/api")
         self.client = TestClient(app)
+
+    @staticmethod
+    def staging_identity():
+        return core_firebase.StagingCredentialIdentity(core_firebase.KEY_FILE_TYPE, STAGING_TEST_PROJECT, None)
 
     def test_forged_and_invalid_tokens_are_rejected_without_any_network_request(self):
         self.assertEqual(core_firebase.initialized_config(), STAGING_CONFIG)
@@ -1017,6 +1029,166 @@ class NonEmulatorVerifierTests(unittest.TestCase):
                     response = self.client.get(path, headers=bearer(token))
                     self.assertEqual(response.status_code, 401, response.text)
                     self.assertEqual(response.json()["detail"], "Invalid authentication token.")
+
+
+
+# =====================================================================================================
+# M6-3C: staging accepts an impersonated service-account credential file (no key); production does not.
+# Synthetic values only: the reader and the google-auth loader are mocked (both blocked by tests/isolation.py),
+# except in StagingCredentialReaderTests, which reads synthetic files in a temporary folder.
+# =====================================================================================================
+IMPERSONATED_TEST_ACCOUNT = f"staging-runtime@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com"
+
+
+def fake_impersonated(email, quota_project=None):
+    from google.auth import impersonated_credentials
+    fake = mock.MagicMock(spec=impersonated_credentials.Credentials)
+    fake.service_account_email = email
+    fake.quota_project_id = quota_project
+    return fake
+
+
+def impersonated_identity(email=IMPERSONATED_TEST_ACCOUNT, project=STAGING_TEST_PROJECT):
+    return core_firebase.StagingCredentialIdentity(core_firebase.IMPERSONATED_FILE_TYPE, project, email)
+
+
+class ImpersonatedStagingCredentialTests(FirebaseTestBase):
+    def setUp(self):
+        super().setUp()
+        self.staging_identity.side_effect = None
+        self.staging_identity.return_value = impersonated_identity()
+        self.loader = self.patch("core.firebase._load_impersonated_credentials",
+                                 return_value=fake_impersonated(IMPERSONATED_TEST_ACCOUNT))
+
+    def test_an_impersonated_staging_credential_initializes_with_the_explicit_project(self):
+        self.assertIs(self.initialize(VALID_STAGING_ENV), mock.sentinel.db)
+        resolved = Path(OUTSIDE_KEY_PATH).resolve()
+        self.staging_identity.assert_called_once_with(resolved)
+        self.loader.assert_called_once_with(str(resolved), core_firebase.ADMIN_SDK_SCOPES)
+        self.certificate.assert_not_called()
+        self.key_project.assert_not_called()
+        credential, options = self.initialize_app.call_args.args
+        self.assertIsInstance(credential, core_firebase.ImpersonatedServiceAccountCredential)
+        self.assertEqual(options, {"projectId": STAGING_TEST_PROJECT})
+        self.assertEqual(core_firebase.initialized_config(), STAGING_CONFIG)
+        self.assertEqual(core_firebase.credential_service_account_email(), IMPERSONATED_TEST_ACCOUNT)
+        self.check(VALID_STAGING_ENV)
+
+    def test_a_target_in_another_project_is_refused_before_any_credential_is_created(self):
+        for project in (PRODUCTION_PROJECT, "route2unikl-other-test", "demo-route2unikl"):
+            with self.subTest(project):
+                self.reset_firebase()
+                self.staging_identity.return_value = impersonated_identity(
+                    f"staging-runtime@{project}.iam.gserviceaccount.com", project)
+                self.assert_config_error(core_firebase.initialize_firebase, VALID_STAGING_ENV)
+                self.loader.assert_not_called()
+                self.initialize_app.assert_not_called()
+                self.assertIsNone(core_firebase.initialized_config())
+
+    def test_a_loaded_credential_that_differs_from_the_file_is_refused_and_creates_no_app(self):
+        from google.oauth2 import credentials as user_credentials
+        cases = {
+            "another service account": fake_impersonated(f"other@{STAGING_TEST_PROJECT}.iam.gserviceaccount.com"),
+            "a foreign quota project": fake_impersonated(IMPERSONATED_TEST_ACCOUNT, quota_project=PRODUCTION_PROJECT),
+            "not impersonated (a user credential)": mock.MagicMock(spec=user_credentials.Credentials),
+        }
+        for label, loaded in cases.items():
+            with self.subTest(label):
+                self.reset_firebase()
+                self.loader.return_value = loaded
+                self.assert_config_error(core_firebase.initialize_firebase, VALID_STAGING_ENV)
+                self.initialize_app.assert_not_called()
+                self.assertIsNone(core_firebase.initialized_config())
+
+    def test_production_never_reads_a_staging_credential_identity(self):
+        self.reset_firebase()
+        self.initialize(PRODUCTION_ENV)
+        self.staging_identity.assert_not_called()
+        self.loader.assert_not_called()
+        self.certificate.assert_called_once()
+        self.assertIsNone(core_firebase.credential_service_account_email(SimpleNamespace(
+            credential=core_firebase.EmulatorCredential())))
+
+
+class StagingCredentialReaderTests(unittest.TestCase):
+    """The real staging-credential reader on synthetic files outside the repository (blocked elsewhere)."""
+
+    def setUp(self):
+        self.reader = isolation._real["read_staging_credential_identity"]
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+
+    def write(self, content):
+        path = Path(self.folder.name) / "synthetic-adc.json"
+        path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+        return path
+
+    @staticmethod
+    def impersonated(email=f"staging-migrator@route2unikl-staging.iam.gserviceaccount.com", **extra):
+        return {"type": "impersonated_service_account", "delegates": [],
+                "service_account_impersonation_url": "https://iamcredentials.googleapis.com/v1/projects/-/"
+                                                     f"serviceAccounts/{email}:generateAccessToken",
+                "source_credentials": {"type": "authorized_user", "refresh_token": SENTINEL,
+                                       "client_secret": SENTINEL, "account": SENTINEL}, **extra}
+
+    def test_the_real_reader_is_blocked_in_tests(self):
+        with self.assertRaises(isolation.IsolationError):
+            core_firebase.read_staging_credential_identity(Path(OUTSIDE_KEY_PATH))
+
+    def test_reads_the_impersonation_target_and_its_project(self):
+        identity = self.reader(self.write(self.impersonated()))
+        self.assertEqual(identity, core_firebase.StagingCredentialIdentity(
+            core_firebase.IMPERSONATED_FILE_TYPE, "route2unikl-staging",
+            "staging-migrator@route2unikl-staging.iam.gserviceaccount.com"))
+        self.assertEqual(self.reader(self.write(self.impersonated(quota_project_id="route2unikl-staging"))).project_id,
+                         "route2unikl-staging")
+
+    def test_a_key_file_is_delegated_to_the_unchanged_key_reader(self):
+        real_key_reader = isolation._real["read_service_account_project_id"]
+        path = self.write({"type": "service_account", "project_id": "route2unikl-staging", "private_key": SENTINEL})
+        with mock.patch("core.firebase.read_service_account_project_id", side_effect=real_key_reader):
+            self.assertEqual(self.reader(path), core_firebase.StagingCredentialIdentity(
+                core_firebase.KEY_FILE_TYPE, "route2unikl-staging", None))
+
+    def test_unsafe_or_invalid_files_are_refused_without_echoing_their_contents(self):
+        url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/"
+        cases = {
+            "not JSON": SENTINEL,
+            "a user credential": {"type": "authorized_user", "refresh_token": SENTINEL},
+            "external account": {"type": "external_account", "audience": SENTINEL},
+            "a delegation chain": self.impersonated(delegates=[f"x@{SENTINEL}.iam.gserviceaccount.com"]),
+            "a foreign quota project": self.impersonated(quota_project_id="route2unikl"),
+            "another host": {**self.impersonated(), "service_account_impersonation_url":
+                             "https://example.test/v1/projects/-/serviceAccounts/a@route2unikl-staging.iam."
+                             "gserviceaccount.com:generateAccessToken"},
+            "not a service account": {**self.impersonated(), "service_account_impersonation_url":
+                                      f"{url}someone@example.test:generateAccessToken"},
+            "another method": {**self.impersonated(), "service_account_impersonation_url":
+                               f"{url}a@route2unikl-staging.iam.gserviceaccount.com:signBlob"},
+            "no URL": {"type": "impersonated_service_account", "source_credentials": {"refresh_token": SENTINEL}},
+        }
+        for label, content in cases.items():
+            with self.subTest(label):
+                path = self.write(content)
+                with self.assertRaises(core_firebase.FirebaseConfigError) as ctx:
+                    self.reader(path)
+                self.assertNotIn(SENTINEL, str(ctx.exception))
+                self.assertNotIn(str(path), str(ctx.exception))
+
+    def test_production_still_refuses_an_impersonated_credential_file(self):
+        real_key_reader = isolation._real["read_service_account_project_id"]
+        with self.assertRaises(core_firebase.FirebaseConfigError) as ctx:
+            real_key_reader(self.write(self.impersonated(
+                email="runtime@route2unikl.iam.gserviceaccount.com")))
+        self.assertIn("not a service-account key", str(ctx.exception))
+
+
+class ImpersonatedNonEmulatorVerifierTests(NonEmulatorVerifierTests):
+    """The same real verifier behind an impersonated staging credential (no key; nothing reaches Google)."""
+
+    @staticmethod
+    def staging_identity():
+        return impersonated_identity()
 
 
 if __name__ == "__main__":

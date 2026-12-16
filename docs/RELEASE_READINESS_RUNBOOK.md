@@ -1,16 +1,16 @@
 # Route2UniKL — Staging and Production Readiness Runbook (M5-2)
 
 Status (16 Dec 2026): **accepted and committed (M5-2); prepared and verified locally only.** No staging project exists and nothing has been deployed.
-Production Firebase was contacted once, strictly read-only, for the M6-1 inspection on 16 Dec 2026 (section 9). M6-2 (16 Dec 2026, uncommitted): legacy compatibility, the cloud-capable catalogue release tool (production apply locked), registration protection and the cutover procedure (sections 10-13) are prepared and rehearsed on a disposable emulator only; no cloud contact. M6-2 completion patch (16 Dec 2026, uncommitted): strict frontend environment isolation (section 1), a reliable disposable integration runner (section 14), the legacy-archive review (section 15) and the minimal staging checklist (section 13). Every step below that touches a cloud project needs the
+Production Firebase was contacted once, strictly read-only, for the M6-1 inspection on 16 Dec 2026 (section 9). M6-2 (16 Dec 2026, uncommitted): legacy compatibility, the cloud-capable catalogue release tool (production apply locked), registration protection and the cutover procedure (sections 10-13) are prepared and rehearsed on a disposable emulator only; no cloud contact. M6-2 completion patch (16 Dec 2026, committed as `213dcf9` with M6-2): strict frontend environment isolation (section 1), a reliable disposable integration runner (section 14), the legacy-archive review (section 15) and the minimal staging checklist (section 13). M6-3B/M6-3C (17 Dec 2026 MYT, uncommitted): the owner created `route2unikl-staging` and three impersonated identities; a read-only, owner-authorised staging preflight verified it empty and least-privileged; the staging seeder and credential compatibility fixes were tested on a disposable emulator; and the owner-approved fictional seed was applied to staging and verified (section 16.9). No migration, backfill or rules deploy. Every step below that touches a cloud project needs the
 owner's explicit approval at the time (CLAUDE.md, "Actions that require explicit owner approval").
 
 ## 1. Environments
 
-| | Emulator (development) | Staging (future, M3D-1) | Production (`route2unikl`) |
+| | Emulator (development) | Staging (`route2unikl-staging`, M6-3B) | Production (`route2unikl`) |
 |---|---|---|---|
 | Backend `ROUTE2UNIKL_FIREBASE_MODE` | `emulator` | `staging` | `production` |
 | Firebase project | `demo-route2unikl` (demo-) | `ROUTE2UNIKL_STAGING_PROJECT_ID` — never `route2unikl`, never `demo-…` | exactly `route2unikl` (checked against the key) |
-| Credentials | none (emulator) | `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH`, absolute, outside the repository | `backend/serviceAccountKey.json` (not committed) |
+| Credentials | none (emulator) | `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH`, absolute, outside the repository: a staging key, or (M6-3C) an impersonated-service-account ADC file of the staging project (no delegation chain, no foreign quota project) | `backend/serviceAccountKey.json` (not committed; a key only) |
 | Emulator settings | required (loopback) | refused | refused |
 | CORS (`ROUTE2UNIKL_CORS_ORIGINS`) | optional; default `http://localhost:5173`, `http://127.0.0.1:5173` | **required**, exact `https://` origins | **required**, exact `https://` origins |
 | Gated workflows | all (recommendations also need `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled`) | **none** unless listed in `ROUTE2UNIKL_STAGING_CAPABILITIES` | **none** (blocked pending an authorised release) |
@@ -86,7 +86,8 @@ registrations will fail.
    A record `active` while Auth is disabled can be downgraded with the existing downgrade-only reconciliation; a record
    `disabled` while Auth is enabled stays disabled until an administrator re-enables the account (no automatic
    reactivation); malformed records need a person.
-4. **Apply** (owner-approved): add `--apply --confirm-project <project-id>`. Each missing record is created with one
+4. **Apply** (owner-approved): add `--apply --confirm-project <project-id>` and, outside emulator mode (M6-3C),
+   `--expect-service-account <writer service account>` (the initialised credential must be exactly that identity). Each missing record is created with one
    create-only write (`provision_access_record`), state from Firebase Authentication at that moment (`active` or
    `disabled`); no privilege is written; an existing record is never touched; a re-run creates nothing.
 5. **Verify:** run the dry run again; it must report `ready_for_hardened_rules: true` (exit 0) before the rules or a
@@ -363,7 +364,8 @@ database is **upgraded in place**: it is never replaced by, or rebuilt from, an 
 
 ### 10.9 Account-access backfill and verification
 
-Section 3: dry run → owner review → `--apply --confirm-project route2unikl` (migration identity) → dry run again:
+Section 3: dry run → owner review → `--apply --confirm-project route2unikl --expect-service-account <migration
+identity>` (migration identity) → dry run again:
 `ready_for_hardened_rules: true` (every account, the administrator and profile-less accounts included, `consistent`).
 
 ### 10.10 Coordinated backend, rules and frontend release
@@ -441,6 +443,11 @@ subject to applicable retention requirements. No bulk clean-up is implemented an
 deleted by this release.
 
 ## 13. Minimal staging setup checklist (M3D-1; owner; nothing provisioned)
+
+**M6-3B status (owner, 17 Dec 2026 MYT):** A1, A2, B1 (delete protection on, PITR off), B2, B3 and D are done:
+`route2unikl-staging` on Spark; identities `staging-inspector`, `staging-migrator` (Datastore User and Firebase
+Authentication **Admin**, which the seeder needs to create accounts) and `staging-runtime`, each by impersonation with
+no key. E: done (M6-3C, owner-approved seed applied and verified, section 16.9). B4–B6, F and G remain open.
 
 Purpose: rehearse the section 10 cutover (backfill, catalogue migration, rules, release, every rollback) on a real
 Firebase project holding fictional data only, at the lowest cost suitable for an FYP. **M** = mandatory for that
@@ -548,3 +555,188 @@ the replacing workflow is refused and the original stays in place. An unreadable
 from the administrator (reported as unreadable). Account deletion removes it in the same batch as the other student
 documents (at most 408 writes: 7 collections, ≤ 400 auto-ID legacy sessions, the access record; Firestore allows 500).
 Browsers have no access (rules section 19).
+
+## 16. Staging preflight and data preparation (M6-3B/M6-3C, 17 Dec 2026 MYT; fictional seed applied and verified)
+
+### 16.1 Staging infrastructure (owner, M6-3B) and read-only verification (M6-3C)
+
+The owner created `route2unikl-staging` (project number `<staging project number>`, Spark; real values only in the
+local configuration and the external evidence). An owner-authorised, read-only preflight
+(isolated `python -I` subprocesses; emulator, credential, project, gcloud-config and proxy variables removed; every
+request allowlisted to Google endpoints, the staging project and non-mutating methods; the guard refused 23/23
+forbidden requests per identity before sending) confirmed, with the inspector identity:
+
+| Item | Verified |
+|---|---|
+| Project | `route2unikl-staging`, number `<staging project number>` (matches the owner's record), ACTIVE |
+| Databases | exactly `(default)`: `FIRESTORE_NATIVE`, `asia-southeast1`, edition `STANDARD`, delete protection ENABLED, PITR DISABLED, free tier, pessimistic concurrency |
+| Firestore content | 0 root collections, 0 composite indexes |
+| Authentication | 0 accounts; Email/Password only (password required), no anonymous/phone/federated provider; email enumeration protection ON; MFA off; no blocking functions, sign-up quota or reCAPTCHA; authorised domains `localhost` and the project's two default Firebase domains |
+| Not verifiable with these identities | billing plan (Spark: owner-attested), the registered web app's values (owner-supplied; the API key was not requested) |
+
+Evidence (sanitised, outside the repository): `m63c-staging-preflight-20261216T172107Z` (scripts, `permissions_*.json`,
+`inventory.json`, compatibility outputs, `SHA256SUMS.txt`). No write, IAM change, API enablement or production request.
+
+### 16.2 Effective permissions (non-mutating `projects.testIamPermissions`)
+
+| Identity (impersonated, no key) | Firestore read | Firestore data write | Auth accounts read / write | Auth configuration | Database admin, rules, IAM, APIs, hosting, storage |
+|---|---|---|---|---|---|
+| `staging-inspector@…` (Datastore Viewer, Firebase Auth Viewer) | all 8 | **none** | read only | read (`configs.get`) | **none** (`datastore.backups.list` is a read) |
+| `staging-migrator@…` (Datastore User, Firebase Auth Admin) | all 8 | create / update / delete | read and write | **create / update / getHashConfig / getSecret** | **none** |
+| `staging-runtime@…` (Datastore User, Firebase Auth Admin) | all 8 | create / update / delete | read and write | **create / update / getHashConfig / getSecret** | **none** |
+
+All three also hold `resourcemanager.projects.get`, `firebase.projects.get` and `firebase.clients.list` (reads). None
+holds any IAM administration (`setIamPolicy`, roles, service accounts, keys, `actAs`, token minting), rules release,
+database create/update/delete/export/import, index, API, storage, hosting, App Check or Firebase management write.
+Findings: (1) Firebase Authentication Admin includes Authentication CONFIGURATION changes (sign-in providers,
+authorised domains) and read access to the password-hash parameters; acceptable for fictional staging, but for
+production use a custom role limited to `firebaseauth.users.*` (+ `configs.get`), or Firebase Authentication Viewer
+for the migration identity (the backfill only reads Auth; the seeder is staging-only). (2) Service-account-level
+bindings (who may impersonate whom) could NOT be tested: the IAM API (`iam.googleapis.com`) is disabled in staging and
+was not enabled; at project level none of the identities holds any impersonation permission.
+
+### 16.3 Credential compatibility (impersonated ADC files)
+
+| Tool | Before M6-3C | Now |
+|---|---|---|
+| `catalogue_2027_release.py` (`--credentials`) | compatible (google-auth loader; identity = target project) | unchanged; verified read-only against staging with the inspector (`plan`: 0 programmes, `divergent` as expected for an empty database) |
+| Backend staging mode / `account_access_backfill.py` (`core/firebase.py`) | **incompatible**: staging accepted only `type: service_account` keys | staging also accepts an impersonated-service-account file whose target is `<name>@<staging project>.iam.gserviceaccount.com` (no delegation chain, no foreign quota project; identity read before any credential exists; the loaded credential must impersonate exactly that account; app created with the explicit project). Production unchanged (key only). Verified read-only: backfill dry run in staging mode as the inspector (0 accounts, ready) |
+| `account_access_backfill.py --apply` | project confirmation only | outside emulator mode also `--expect-service-account` (exact writer identity); also accepted by dry runs |
+
+An impersonated ADC file mints tokens from the owner's own Google login: it works only on the owner's machine. A
+hosted staging backend (M6-3D) needs its platform's attached service account or a key; that path is not implemented.
+
+### 16.4 Staging seeder (`backend/scripts/staging_seed.py`)
+
+Fictional, deterministic seed reproducing the M6-1 production structure (every field set, field-type count and value
+distribution matches the sanitised M6-1 inventory; cross-checked):
+
+| Item | Seed |
+|---|---|
+| `programs` 35 | the ORIGINAL pre-2027 catalogue (retired JSON, no `status`), content fingerprint `9ba7d591…0f2d`; the migrated catalogue is NOT seeded |
+| Auth 11 | `r2u-staging-<label>@example.test`, fixed fictional uids `r2uStagingFict…`; 1 administrator (`admin: true`, no profile), 7 students with profiles, 3 without; all enabled; 4 email-verified; passwords random |
+| `users` 7 | 4 full profiles (one at step 3), 1 with legacy `interests` / `latestAssessmentId`, 1 minimal, 1 at step 2; 4 `spm_leaver` / 3 `form_4_5` |
+| `results` 6 | legacy list only: 3 self-asserted `verified` / `AI_OCR_GEMINI`, 3 `manual_entry`; 1 without a profile; 33 entries |
+| `ai_assessments` 11 | browser-written legacy records (`isDemoMode`, client `isCorrect`); 3 orphaned (no account), 2 of accounts without profile; 61 snapshot entries, 75 answers |
+| `assessment_sessions` 5 | pre-Batch-2 schema, auto-style IDs, one owner (a student with an account); 4 `in_progress`, 1 `completed`; fictional model labels |
+| `spm_results` 2 | obsolete, keyed by owner, 18 entries |
+| `account_access` 0 | none (the backfill rehearsal creates them) |
+
+Fixture fingerprint `7ab3244e…526d`; staging plan fingerprint
+**`d7f119617f9567ef2991f76d0c5b55659ff7bc5db9bc3db83d006e6ef2014072`** (pinned in `tests/test_staging_seed.py`: any
+change to the seed is a reviewed change of these values).
+
+Safeguards: `plan` (dry run) is the default; `staging` mode accepts only `route2unikl-staging` / `(default)` and explicit
+credential files outside the repository; production and the day-to-day emulator (`demo-route2unikl`, ports 8080/9099)
+are refused in every mode; `GOOGLE_APPLICATION_CREDENTIALS`, emulator variables and a foreign `GOOGLE_CLOUD_PROJECT` are
+refused; `plan`/`verify` accept the inspector or migrator, `apply` exactly the migrator; `apply` needs the plan
+fingerprint, `--confirm-project`, `--confirm-database`, `--passwords-file` and a new `--report` outside the repository;
+the target must be empty or a partial seed whose every item equals its fixture (any other account, document,
+collection, changed field or subcollection: exit 3, nothing written); create-only writes; never updates or deletes.
+Passwords are generated with `secrets`, written once (create-new) before any account exists, never printed or
+reported. Reports hold counts, fingerprints and uid digests only.
+
+### 16.5 Partial failure and recovery
+
+Authentication and Firestore are separate systems. Order: passwords file → accounts one by one (fixed uids) →
+administrator claim → ALL 66 documents in ONE atomic batch → re-read and verify. Any interruption leaves only planned,
+unmodified items (exit 2, report lists what was created). **Recovery: run the same `apply` command again with the same
+passwords file**; it re-reads, refuses anything unexpected, and creates only what is missing. Without that passwords
+file, a resume is refused (new passwords would not match the existing accounts): the owner then deletes the listed
+fictional staging accounts and re-runs with a new file. Rehearsed on a disposable emulator (interrupted account
+creation, interrupted document batch, rerun, conflict).
+
+### 16.6 Staging apply procedure (executed once, owner-approved: section 16.9)
+
+1. New evidence folder outside the repository; a passwords folder outside the repository and outside the evidence folder
+   (the file itself must not exist yet).
+2. `plan` with the INSPECTOR (read-only): expect `outcome: planned`, `state: empty`, 11 accounts, 66 documents, plan
+   fingerprint `d7f11961…4072`, catalogue `9ba7d591…0f2d` (executed read-only in M6-3C with exactly this result).
+3. Owner approves the plan fingerprint.
+4. `apply` with the MIGRATOR (`--approve-plan-fingerprint`, `--confirm-project route2unikl-staging`,
+   `--confirm-database "(default)"`, `--passwords-file`, `--report`): expect `seeded_verified`, exit 0.
+5. `verify` with the INSPECTOR: exit 0 (`verified`); re-run the preflight `inventory.py`: 6 collections, 11 accounts.
+6. Catalogue release `plan --mode staging` with the inspector: expect `planned` (source state).
+7. Backfill dry run in staging mode with the inspector: expect 11 × `create_missing_record`.
+8. `SHA256SUMS.txt` for the evidence; the passwords file stays outside Git.
+Commands: `docs/config-examples/staging-tools.example.ps1`. The migration rehearsal itself (section 13 G steps 2–6)
+is a later, separately approved milestone.
+
+### 16.7 Staging environment variables
+
+| Backend (`ROUTE2UNIKL_FIREBASE_MODE=staging`) | Value |
+|---|---|
+| `ROUTE2UNIKL_STAGING_PROJECT_ID` | `route2unikl-staging` |
+| `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` | the RUNTIME identity's credential file (impersonated ADC locally; hosted: M6-3D) |
+| `ROUTE2UNIKL_CORS_ORIGINS` | `https://<staging hosting origin>` (chosen in M6-3D) |
+| `ROUTE2UNIKL_STAGING_CAPABILITIES` | only what is rehearsed; `registration` only after App Check (M6-3D) |
+| `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS` | `enabled` if recommendations are rehearsed |
+| `ROUTE2UNIKL_REGISTRATION_BOT_PROTECTION` | `app_check` (required for registration in staging) |
+| unset | `GOOGLE_APPLICATION_CREDENTIALS`, `GOOGLE_CLOUD_PROJECT`/`GCLOUD_PROJECT` (or equal to staging), every emulator variable, assessment provider |
+
+| Frontend build (`VITE_ROUTE2UNIKL_ENV=staging`, `--mode staging`) | Value |
+|---|---|
+| `VITE_ROUTE2UNIKL_API_BASE_URL` | the hosted backend's `https://` origin (M6-3D) |
+| `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID`, `VITE_STAGING_FIREBASE_PROJECT_ID` | `route2unikl-staging` |
+| `VITE_STAGING_FIREBASE_AUTH_DOMAIN` / `_STORAGE_BUCKET` | `<staging auth domain>` / `<staging storage bucket>` (from the registered web app) |
+| `VITE_STAGING_FIREBASE_MESSAGING_SENDER_ID` / `_APP_ID` | `<staging project number>` / `1:<staging project number>:web:<app hash>` |
+| `VITE_STAGING_FIREBASE_API_KEY` | the public staging web API key (owner's session only; not in Git or `frontend/.env`) |
+| unset | `VITE_USE_FIREBASE_EMULATORS`; never set `VITE_ROUTE2UNIKL_ENV` in `frontend/.env` |
+
+These values pass the committed browser-selection validation (checked with a synthetic API key; an `http` API address,
+a missing key and an app ID of another project number are refused). Placeholder templates:
+`docs/config-examples/backend-staging.example.ps1`, `frontend-staging-build.example.ps1`, `staging-tools.example.ps1`;
+filled local copies (no secret) outside the repository: `m63c-staging-config-local`. Building into `frontend/dist`
+would replace the existing build: use `--outDir` outside the repository if it must be kept.
+
+### 16.8 Remaining blockers (before the staging rehearsal and M6-3D)
+
+Owner decisions recorded (M6-3C approval): the predefined Firebase Authentication Admin role is accepted TEMPORARILY
+for staging only; the unverified service-account-level impersonation bindings are a recorded limitation (the IAM API
+stays disabled; no role change in M6-3C); the hosted runtime identity is deferred to M6-3D.
+
+Hosted backend credential path (attached service account or key; impersonated ADC is
+owner-machine only); App Check in the frontend (registration); staging hosting, HTTPS and the backend origin; rules
+deploy to staging only after the staging backfill; the IAM API is disabled, so service-account-level impersonation
+bindings are unverified by tooling; Firebase Authentication Admin is broader than needed (custom role for
+production); production items unchanged (billing/export, PITR, maintenance window, migration identity, rate-limit
+infrastructure, assessment provider, T101 / MIMET-2 verification, device testing).
+
+### 16.9 Staging seed execution record (owner-approved, 17 Dec 2026 MYT)
+
+Approved: project `route2unikl-staging`, database `(default)`, plan fingerprint
+`d7f119617f9567ef2991f76d0c5b55659ff7bc5db9bc3db83d006e6ef2014072`. Tool checksums at run time are recorded in the
+evidence. The only cloud writes were the planned fictional accounts and documents.
+
+| Step | Identity | Result |
+|---|---|---|
+| Final preflight | inspector, migrator | guard self-test 23/23 refused, 0 sent; migrator exact, data and account write granted, no database-admin, rules, IAM or infrastructure permission; inspector read-only; inventory empty (0 collections, 0 accounts) |
+| Local refusals | — | production, `demo-route2unikl` on 8080/9099 and another project refused before any connection |
+| `plan` | inspector | `planned`, `empty`, fingerprint equal to the approved one, catalogue `9ba7d591…`, 11 accounts / 66 documents to create |
+| `apply` | **migrator** | `seeded_verified`, exit 0, uninterrupted: 11 accounts created, administrator claim set, 66 documents in one batch; passwords written once to a file outside the repository (never printed) |
+| Independent check (guarded REST, not the seeder's code) | inspector | all checks passed (below) |
+| `inventory.py` | inspector | 6 collections, 11 accounts, 0 indexes; Authentication configuration and database settings unchanged |
+| `verify` | inspector | `verified`, `complete`, no problem (every item equals its fixture; catalogue fingerprint `9ba7d591…`) |
+| Catalogue release `plan` (NOT applied) | inspector | `planned`: 35 documents, 34 updates + 1 archive, expected 34 active / 1 archived, expected post `b2c34399…`, source `9ba7d591…`, plan fingerprint `113cb8b8…e4` |
+| Backfill dry run (NOT applied) | inspector | 11 accounts (1 administrator), 11 × `create_missing_record` (all active), no issue, `ready_for_hardened_rules: false` (exit 3) |
+
+| Expected | Actual |
+|---|---|
+| programs 35, users 7, results 6, ai_assessments 11, assessment_sessions 5, spm_results 2 (66) | identical (66); exactly these six collections, no subcollection |
+| account_access 0 | 0 (collection absent) |
+| 11 accounts, 1 administrator (claim exactly `{"admin": true}`), 10 non-administrators, all enabled | identical; 1 account holds any claim; password provider only; 4 email-verified |
+| 7 students with profiles, 3 without, administrator without profile | identical; no profile without an account |
+| 3 orphaned ai_assessments | 3 |
+| fictional only | every account email `r2u-staging-*@example.test`, every uid and owner document ID `r2uStagingFict…`, every document email `@example.test` |
+
+Interruption handling (not needed in this run): accounts are created first (the administrator before the students),
+the claim after all accounts, then the document batch. An interruption between account creation and claim assignment
+leaves the administrator WITHOUT a claim (no privilege granted early); a re-run with the same passwords file sets the
+claim, creates only missing items and never resets a password (rehearsed on the disposable emulator).
+
+Cloud usage (approximate, this execution including verification): about 250 document reads, about 210
+`listCollectionIds` calls, 66 document writes, 0 deletes; 11 account creations and 1 claim update; about 45 IAM
+permission tests. Far below the Spark free quota (USD 0).
+
+Evidence (sanitised, outside the repository): `m63c-staging-seed-20261216T175919Z` with `SHA256SUMS.txt`; the
+passwords file is stored separately outside the repository and outside the evidence folder.

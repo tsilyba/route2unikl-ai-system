@@ -19,7 +19,9 @@ process:
                                                     from_service_account_file / _info and google.auth.
                                                     load_credentials_from_file / _dict (audit A2), and
                                                     core.firebase.read_service_account_project_id, which
-                                                    reads a key's project before initialization (M3D-0A)
+                                                    reads a key's project before initialization (M3D-0A), and
+                                                    core.firebase.read_staging_credential_identity, which reads
+                                                    a staging credential file's identity (M6-3C)
   2. firebase_admin.credentials.ApplicationDefault and google.auth.default
                                                  -> raise: no Application Default Credentials
   3. firebase_admin.initialize_app               -> refuses the production project (route2unikl), an app
@@ -97,6 +99,10 @@ def _blocked_key_project_reader(*args, **kwargs):
     _block("service-account credential", "core.firebase key project reader")
 
 
+def _blocked_staging_credential_reader(*args, **kwargs):
+    _block("service-account credential", "core.firebase staging credential reader")
+
+
 def _guarded_initialize_app(credential=None, options=None, name="[DEFAULT]"):
     if credential is None:
         _block("Firebase app", "no explicit credential")
@@ -166,8 +172,10 @@ def install(mode: str = UNIT) -> None:
         from core import firebase as core_firebase  # local import: after the guards module itself loads
         _real.update(initialize_app=firebase_admin.initialize_app, connect=socket.socket.connect,
                      connect_ex=socket.socket.connect_ex, getaddrinfo=socket.getaddrinfo,
-                     read_service_account_project_id=core_firebase.read_service_account_project_id)
+                     read_service_account_project_id=core_firebase.read_service_account_project_id,
+                     read_staging_credential_identity=core_firebase.read_staging_credential_identity)
         core_firebase.read_service_account_project_id = _blocked_key_project_reader
+        core_firebase.read_staging_credential_identity = _blocked_staging_credential_reader
         fb_credentials.Certificate = BlockedCertificate
         fb_credentials.ApplicationDefault = BlockedApplicationDefault
         google.auth.default = _blocked_google_auth_default
@@ -207,6 +215,7 @@ def guards_in_place() -> bool:
     from core import firebase as core_firebase
     return (_state["mode"] is not None
             and core_firebase.read_service_account_project_id is _blocked_key_project_reader
+            and core_firebase.read_staging_credential_identity is _blocked_staging_credential_reader
             and fb_credentials.Certificate is BlockedCertificate
             and fb_credentials.ApplicationDefault is BlockedApplicationDefault
             and google.auth.default is _blocked_google_auth_default

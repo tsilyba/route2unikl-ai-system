@@ -87,7 +87,7 @@ initialise Firebase, nothing connects, and every authenticated endpoint returns 
 | Mode | Use | Requirements |
 |---|---|---|
 | `emulator` | **Day-to-day development and testing** (local Firebase emulators) | `ROUTE2UNIKL_EMULATOR_PROJECT_ID=demo-route2unikl`; `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`; `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`; `GOOGLE_APPLICATION_CREDENTIALS` unset; `GOOGLE_CLOUD_PROJECT` / `GCLOUD_PROJECT` unset or `demo-route2unikl`. Bind to `127.0.0.1`, never `0.0.0.0` |
-| `staging` | A future, separate real Firebase project with fictional accounts. **Not available yet** (no staging project exists; M3D-1) | `ROUTE2UNIKL_STAGING_PROJECT_ID` (a valid project ID, never `route2unikl`, never `demo-…`) and `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` (absolute, outside this repository); no emulator settings; no `GOOGLE_APPLICATION_CREDENTIALS`; `ROUTE2UNIKL_CORS_ORIGINS` required. Enables only the workflows listed in `ROUTE2UNIKL_STAGING_CAPABILITIES` (none by default) |
+| `staging` | The separate real Firebase project `route2unikl-staging` (M6-3B; fictional accounts only). **No staging backend started yet** (M6-3D) | `ROUTE2UNIKL_STAGING_PROJECT_ID` (a valid project ID, never `route2unikl`, never `demo-…`) and `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH` (absolute, outside this repository: a staging service-account key or, since M6-3C, an impersonated-service-account ADC file whose target belongs to the staging project; production accepts only its key); no emulator settings; no `GOOGLE_APPLICATION_CREDENTIALS`; `ROUTE2UNIKL_CORS_ORIGINS` required. Enables only the workflows listed in `ROUTE2UNIKL_STAGING_CAPABILITIES` (none by default) |
 | `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | `backend/serviceAccountKey.json`, whose `project_id` must be `route2unikl` (checked before initialisation); no emulator or staging settings; `ROUTE2UNIKL_CORS_ORIGINS` required. Enables no gated workflow (M5-2 policy) |
 
 Day-to-day backend start (emulator mode):
@@ -114,7 +114,7 @@ SDK failure after validation shows the same page with a generic message.
 | Mode | Use | Requirements |
 |---|---|---|
 | `emulator` | **Day-to-day development** (local emulators, `demo-route2unikl`) | Vite dev server only, never a build. `VITE_USE_FIREBASE_EMULATORS` unset or exactly `true`; no staging variables. The production values in `frontend/.env` are ignored and never delivered to the browser |
-| `staging` | A future, separate real Firebase project. **Not available yet** (no staging project exists; M3D-1) | `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` (never `route2unikl`, never `demo-…`) and all six `VITE_STAGING_FIREBASE_*` values of that project, never filled from `VITE_FIREBASE_*`; `VITE_USE_FIREBASE_EMULATORS` unset; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required. The UI offers the backend-managed account workflows; the backend's staging policy decides |
+| `staging` | The separate real Firebase project `route2unikl-staging`. **No staging build deployed yet** (M6-3D) | `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` (never `route2unikl`, never `demo-…`) and all six `VITE_STAGING_FIREBASE_*` values of that project, never filled from `VITE_FIREBASE_*`; `VITE_USE_FIREBASE_EMULATORS` unset; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required. The UI offers the backend-managed account workflows; the backend's staging policy decides |
 | `production` | The existing real project `route2unikl`. **Owner-authorized only; never the default development command** | The six `VITE_FIREBASE_*` values from `frontend/.env`, with the project exactly `route2unikl`; `VITE_ROUTE2UNIKL_API_BASE_URL` (https origin) required; `VITE_USE_FIREBASE_EMULATORS` and every staging variable unset |
 
 Day-to-day frontend start (emulator mode):
@@ -139,7 +139,8 @@ Then open `http://127.0.0.1:5173`; the Firebase SDK's "Running in emulator mode"
   same validation. `VITE_ROUTE2UNIKL_API_BASE_URL` defaults to `http://localhost:8000` in emulator mode only.
 
 The production frontend start command is in [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) section 8 O and needs
-the owner's approval each time. Staging has no start command until a staging project exists.
+the owner's approval each time. Staging (`route2unikl-staging`, M6-3C) has placeholder start
+commands in `docs/config-examples/`; starting a staging backend or build needs the owner's approval (M6-3D).
 
 ## Security rules (non-negotiable)
 
@@ -166,7 +167,8 @@ the owner's approval each time. Staging has no start command until a staging pro
 - Any deployment: `firebase deploy` (always with `--project route2unikl`; there is no `.firebaserc`), hosting, backend.
 - Seeders and data scripts: `npm run seed`, `scripts/seedPrograms.js`, `scripts/uploadPrograms.js`,
   `backend/seed_chroma.py`, `scripts/build_master_json.py`, `backend/scripts/account_access_backfill.py` and
-  `backend/scripts/catalogue_2027_release.py` against any project other than a disposable emulator (their dry runs
+  `backend/scripts/catalogue_2027_release.py` and `backend/scripts/staging_seed.py` (M6-3C; `apply` writes fictional
+  accounts and records to staging) against any project other than a disposable emulator (their dry runs
   against a cloud project count as cloud access too; the catalogue tool's production apply is locked in code).
 - Live AI provider calls (the backend assessment endpoint and any future OCR endpoint).
 - Starting the backend with `ROUTE2UNIKL_FIREBASE_MODE=production` or `staging` (it connects to real Firebase).

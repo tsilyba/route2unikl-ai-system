@@ -10,6 +10,7 @@ From backend/, with the Firebase environment of the target project (CLAUDE.md "B
     python -m scripts.account_access_backfill --expect-project <project-id> [--report <file outside the repo>]
         DRY RUN (default): reads Firebase Authentication and Firestore, classifies every account, WRITES NOTHING.
     python -m scripts.account_access_backfill --expect-project <project-id> --apply --confirm-project <project-id>
+            [--expect-service-account <email>]   (REQUIRED outside emulator mode, M6-3C)
         APPLY: creates ONLY the missing records, one create-only write each, through
         services/account_access_service.provision_access_record (state taken from Firebase Authentication at that
         moment: 'active' for an enabled account, 'disabled' for a disabled one). Then re-reads and reports again.
@@ -17,6 +18,9 @@ From backend/, with the Firebase environment of the target project (CLAUDE.md "B
 Guarantees:
   * Explicit project identity: the Firebase configuration is validated by core/firebase.py (mode, project, emulator
     or key checks) and the initialised project must equal --expect-project (and --confirm-project for --apply).
+  * Explicit writer identity (M6-3C): outside emulator mode an apply needs --expect-service-account, and the
+    initialised credential (a key, or in staging an impersonated service account) must be exactly that account. A dry
+    run checks it too when given (e.g. the read-only inspector).
   * Never modifies or deletes an existing record (valid, inconsistent, malformed or a deletion tombstone): those are
     REPORTED for a person to decide. Never upgrades a record, never reactivates a disabled account, never writes a
     privilege (account_access has no privilege field; administrators get an ordinary record so the rules do not
@@ -166,7 +170,7 @@ def build_plan(project_id: str, mode: str, accounts: Iterable[Account], records:
 
 
 # ------------------------------------------------------------------------------------------------ running
-def _connect(expect_project: str):
+def _connect(expect_project: str, expect_service_account: Optional[str] = None):
     if not isinstance(expect_project, str) or not expect_project:
         raise BackfillRefused("--expect-project is required.")
     try:
@@ -176,20 +180,26 @@ def _connect(expect_project: str):
     config = core_firebase.initialized_config()
     if config is None or config.project_id != expect_project or getattr(db, "project", None) != expect_project:
         raise BackfillRefused("The initialised Firebase project is not the --expect-project project.")
+    if expect_service_account is not None and             core_firebase.credential_service_account_email() != expect_service_account:
+        raise BackfillRefused("The initialised credential is not the --expect-service-account identity.")
     return db, config
 
 
-def inspect(expect_project: str) -> Plan:
-    db, config = _connect(expect_project)
+def inspect(expect_project: str, expect_service_account: Optional[str] = None) -> Plan:
+    db, config = _connect(expect_project, expect_service_account)
     return build_plan(config.project_id, config.mode, list_auth_accounts(), read_access_records(db),
                       read_profile_ids(db))
 
 
-def apply(expect_project: str, confirm_project: Optional[str]) -> Dict[str, Any]:
+def apply(expect_project: str, confirm_project: Optional[str],
+          expect_service_account: Optional[str] = None) -> Dict[str, Any]:
     """Create the missing records (create-only). Returns {created, already_present, failed, before, after}."""
     if confirm_project != expect_project:
         raise BackfillRefused("--apply needs --confirm-project equal to --expect-project.")
-    before = inspect(expect_project)
+    before = inspect(expect_project, expect_service_account)
+    config = core_firebase.initialized_config()
+    if config is not None and config.mode != core_firebase.EMULATOR_MODE and not expect_service_account:
+        raise BackfillRefused("--apply outside emulator mode needs --expect-service-account (the writer identity).")
     created, already_present, failed = 0, 0, 0
     for uid in before.to_create:
         try:
@@ -202,7 +212,7 @@ def apply(expect_project: str, confirm_project: Optional[str]) -> Dict[str, Any]
             created += 1
         else:
             already_present += 1           # created concurrently by another writer: left unchanged
-    after = inspect(expect_project)
+    after = inspect(expect_project, expect_service_account)
     return {"created": created, "already_present": already_present, "failed": failed,
             "before": before.summary(), "after": after.summary()}
 
@@ -224,6 +234,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--confirm-project")
     parser.add_argument("--report")
+    parser.add_argument("--expect-service-account")
     args = parser.parse_args(argv)
     try:
         if args.report:
@@ -231,11 +242,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             if REPOSITORY_DIR.resolve() in _write_report_check.parents or _write_report_check.exists():
                 raise BackfillRefused("--report must be a new file outside the Route2UniKL repository.")
         if args.apply:
-            result = apply(args.expect_project, args.confirm_project)
+            result = apply(args.expect_project, args.confirm_project, args.expect_service_account)
             report = {"action": "apply", **result}
             ready = result["after"]["ready_for_hardened_rules"] and result["failed"] == 0
         else:
-            plan = inspect(args.expect_project)
+            plan = inspect(args.expect_project, args.expect_service_account)
             report = {"action": "dry_run", **plan.summary()}
             ready = plan.ready
         _write_report(args.report, report)
