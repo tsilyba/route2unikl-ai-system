@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { db, auth } from '../../firebase';
-import { doc, updateDoc } from 'firebase/firestore';
+import { doc, runTransaction } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
 import ApiAuthErrorPanel from '../../components/ApiAuthErrorPanel';
 import { ApiAuthError } from '../../utils/apiClient';
 import { fetchPreparationPlan } from '../../utils/recommendationApi';
+import { JOURNEY_STEP, recordJourneyProgress } from '../../utils/journeyProgress';
 import { REQUIREMENTS_TONE, STANDING_TONE, describeStudentApiError, isSuitableList } from '../../utils/recommendations';
 
 // Student Batch 3: the personalised preparation plan comes from GET /api/me/preparation-plan, computed on the server
@@ -84,8 +85,8 @@ const PreparationPlan = () => {
         try {
           // Journey step 5 = "Preparation plan opened" (admin journey labels). Opening or refreshing the plan is NOT
           // completing it (M6-4 LOGIC-02): hasCompletedPreparationPlan is never written here, and an existing value
-          // is left unchanged (updateDoc touches only currentStep).
-          await updateDoc(doc(db, 'users', user.uid), { currentStep: 5 });
+          // is left unchanged (only currentStep is written, and only when it raises the reached step; LOGIC-01).
+          await recordJourneyProgress({ db, doc, runTransaction }, user.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED);
         } catch {
           // progress tracking only
         }

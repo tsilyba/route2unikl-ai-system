@@ -101,8 +101,10 @@ deployed rule still allows the owner's delete (see W1 below; PROJECT_STATUS.md s
   `role`, `email` and `createdAt` cannot change. Unchanged fields in a full-document write are ignored.
 - Delete: allowed for the owner (accepted limitation W1, section 7).
 
-> **Progress field semantics (M6-4 LOGIC-02; NOT a rules or schema change).** `currentStep` 5 means "preparation plan
-> opened". `hasCompletedPreparationPlan` remains writable under these rules but is a legacy field with unreliable
+> **Progress field semantics (M6-4 LOGIC-02, LOGIC-01; NOT a rules or schema change).** `currentStep` is the highest
+> journey step reached; 5 means "preparation plan opened". The application writes it only through one transaction that
+> never lowers it (`frontend/src/utils/journeyProgress.js`); these rules still accept any integer 1–5, so monotonic
+> progress is the application's guarantee, not the rules'. `hasCompletedPreparationPlan` remains writable under these rules but is a legacy field with unreliable
 > historical semantics (the plan page used to set it merely by loading); the application no longer writes it and does
 > not verify plan completion. Historical values need a migration or deprecation decision before production
 > (PROJECT_STATUS.md section 5, "Student progress fields").
@@ -124,8 +126,8 @@ deployed rule still allows the owner's delete (see W1 below; PROJECT_STATUS.md s
 > `actual_spm` → `SELF_REPORTED_SPM_RESULTS`; `current_school_grades` → `PREDICTED_GRADES`; any other evidence type is
 > refused before anything is written. Neither label means independent verification; `OFFICIAL_SPM_CERT` /
 > `AI_OCR_GEMINI` remain old self-asserted values (kept verbatim in `legacy_archive`) and are never written by the
-> backend. Status: local code fix done; the existing staging record `results/<s4>` still carries `PREDICTED_GRADES`
-> (correction pending separate approval); production compatibility and migration pending.
+> backend. Status: code fix committed (`ffbb957`); the staging record `results/<s4>` was corrected to
+> `SELF_REPORTED_SPM_RESULTS` and independently verified (M6-4 Phase E); production compatibility and migration pending.
 >
 > Remaining considerations:
 > - **OCR-confirmed results.** A confirmed result-slip reading (`academicProfile.source: ocr_confirmed`) of SPM results

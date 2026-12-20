@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { db, auth } from '../../firebase';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
 import ApiAuthErrorPanel from '../../components/ApiAuthErrorPanel';
 import { ApiAuthError } from '../../utils/apiClient';
 import { fetchRecommendations } from '../../utils/recommendationApi';
+import { JOURNEY_STEP, recordJourneyProgress } from '../../utils/journeyProgress';
 import {
   PROVISIONAL_NOTICE, SCORE_NAME, assessmentLabel, breakdownRows, cardExplanations, claimLabel, claimTone, commonUnmet,
   describeStudentApiError, evidenceMessage, groupedSections, guidanceGroups, hasPositiveOutcome, intakeLabel, intakeName,
@@ -264,7 +265,9 @@ const Recommendation = () => {
         if (cancelled) return;
         setResponse(body);
         try {
-          await updateDoc(doc(db, 'users', user.uid), { currentStep: 4, hasViewedRecommendations: true });
+          // Step 4 only if it raises the reached step: revisiting after the plan keeps step 5 (M6-4 LOGIC-01).
+          await recordJourneyProgress({ db, doc, runTransaction }, user.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+            { hasViewedRecommendations: true });
         } catch {
           // progress tracking only; the recommendations are already shown
         }

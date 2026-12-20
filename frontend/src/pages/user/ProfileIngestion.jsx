@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { db, auth } from '../../firebase';
 import { useNavigate } from 'react-router-dom';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
+import { JOURNEY_STEP, recordJourneyProgress } from '../../utils/journeyProgress';
 
 const INTEREST_FIELDS = [
   {
@@ -171,9 +172,10 @@ const InterestSelection = () => {
     try {
       const user = auth.currentUser;
       if (user) {
-        await updateDoc(doc(db, 'users', user.uid), {
+        // The interests are always saved; step 2 only if it raises the reached step, so choosing interests again
+        // never lowers a later step (M6-4 LOGIC-01).
+        await recordJourneyProgress({ db, doc, runTransaction }, user.uid, JOURNEY_STEP.INTERESTS_CHOSEN, {
           chosenInterests: selectedFields,
-          currentStep: 2,
           hasCompletedProfile: true,
           updatedAt: new Date()
         });

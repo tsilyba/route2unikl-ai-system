@@ -447,11 +447,27 @@ Programme data exists in three places, read by different parts of the system:
 - `.vscode/settings.json` points to `backend/venv/bin/python` (macOS layout); the local Windows venv is `backend/.venv`.
 - `frontend/README.md` is the default Vite template.
 
-### Student progress fields (M6-4 LOGIC-02)
+### Student progress fields (M6-4 LOGIC-02, LOGIC-01)
 
 The `users/{uid}` progress fields describe navigation, not achievement. Semantics for the 30 December release
 (owner decision, Option B: no preparation-plan completion workflow):
 
+- **`currentStep` is the highest journey step the student has reached (LOGIC-01)**: 1 Registered, 2 Interests chosen,
+  3 Assessment completed, 4 Recommendations viewed, 5 Preparation plan opened. Revisiting an earlier page, refreshing,
+  retaking the assessment or choosing interests again never lowers it (interests are still saved; the backend separately
+  treats an assessment taken for other interests as stale). No journey reset workflow exists or is defined. Registration
+  creates the profile without a step; the first progress write records it. A missing or malformed stored step (anything
+  but an integer 1–5) counts as not recorded and receives the page's step.
+- **Concurrency safeguard (LOGIC-01):** every browser step write goes through `recordJourneyProgress`
+  (`frontend/src/utils/journeyProgress.js`): one Firestore transaction reads `users/{uid}`, writes `currentStep` only if
+  it raises the stored step (plus only the page's own fields), and commits only if the document is unchanged since that
+  read; otherwise it re-runs on the newer value. A stale tab or simultaneous writes therefore keep the highest step
+  (tested against the emulator and rules: `firestore-tests` section 20). Limits: the rules do NOT enforce monotonic
+  progress (they still accept any integer 1–5), so a client that bypasses the writer can still lower it — notably the
+  Profile page's whole-document save (DATA-01, open) and copies of the app loaded before this change; progress remains
+  self-asserted UX data. A transaction needs a connection: offline, the step is not recorded (the Recommendations and
+  plan pages ignore that; interest selection and the assessment show their existing error). Enforcing monotonic progress
+  in `firestore.rules` would be a separate rules change (change procedure).
 - **`currentStep` 5 means "Preparation plan opened"**: the plan page records it after a plan loaded successfully
   (`PreparationPlan.jsx`). Step 5 is the highest step (`firestore.rules`: integer 1–5). The admin dashboard tile
   "Opened preparation plan" counts students at step 5 (`by_journey_step["5"]`, `frontend/src/utils/adminStatistics.js`
@@ -462,11 +478,11 @@ The `users/{uid}` progress fields describe navigation, not achievement. Semantic
   dashboard no longer counts it as opened, and the admin user detail shows it only as "Preparation plan flag (legacy; not
   verified completion)". The backend still reports its count in `students.progress` (unchanged API shape).
 - **The release does not verify completion of preparation activities.** The Finish button only navigates; Recommendations
-  records a view (`currentStep: 4`, `hasViewedRecommendations: true`), not completion. A completion workflow (criteria,
+  records a view (`hasViewedRecommendations: true`, step 4 if higher), not completion. A completion workflow (criteria,
   storage, admin reporting) is a separate future feature.
-- **LOGIC-01 remains open and must still be fixed:** viewing Recommendations after the plan sets `currentStep` back from
-  5 to 4, so a student who opened the plan and later revisited Recommendations is counted at step 4, not as "opened".
-  The opened count therefore under-reports until LOGIC-01 is fixed.
+- **LOGIC-01 (local fix, M6-4):** before the fix, viewing Recommendations after the plan set `currentStep` back from 5 to
+  4 (and choosing interests set it to 2, the assessment to 3), so the opened count under-reported. With the fix a student
+  who opened the plan stays at step 5. Existing records keep their stored values (no back-fill).
 - **Before production:** historical `hasCompletedPreparationPlan` values (staging seed values on several fictional
   accounts; production values unknown) need a migration or deprecation decision. LOGIC-02 changed no schema, rules or
   stored records.

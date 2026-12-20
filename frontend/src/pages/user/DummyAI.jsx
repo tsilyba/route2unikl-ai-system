@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { db, auth } from '../../firebase';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, runTransaction } from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
 import { onAuthStateChanged } from 'firebase/auth';
 import Stepper from '../../components/Stepper';
 import ApiAuthErrorPanel from '../../components/ApiAuthErrorPanel';
 import { ApiAuthError } from '../../utils/apiClient';
 import { fetchAcademicProfile } from '../../utils/academicProfileApi';
+import { JOURNEY_STEP, recordJourneyProgress } from '../../utils/journeyProgress';
 import { continueBlocker } from '../../utils/academicProfile';
 import { fetchCurrentAssessment, saveAssessmentProgress, startAssessment, submitAssessment } from '../../utils/assessmentApi';
 import {
@@ -173,7 +174,8 @@ const AIAssessment = () => {
     setSaveState(null);
     setView(submitted);
     const user = auth.currentUser;
-    if (user) await updateDoc(doc(db, 'users', user.uid), { currentStep: 3 });
+    // Step 3 only if it raises the reached step: a retake never lowers it (M6-4 LOGIC-01).
+    if (user) await recordJourneyProgress({ db, doc, runTransaction }, user.uid, JOURNEY_STEP.ASSESSMENT_COMPLETED);
   });
 
   if (authError) return <ApiAuthErrorPanel error={authError} />;
