@@ -8,7 +8,7 @@
 | Project alias | None (no `.firebaserc`). Always pass `--project route2unikl`. |
 | Rules introduced in | M1.5B, commit `2287868` |
 | Production deployment | 22 November 2026 (MYT), owner-reported |
-| Rules tests | [`firestore-tests/rules.test.mjs`](../firestore-tests/rules.test.mjs) → `account-access.suite.mjs`: 20 suites, 107 tests (M5-2) |
+| Rules tests | [`firestore-tests/rules.test.mjs`](../firestore-tests/rules.test.mjs) → `account-access.suite.mjs`: 20 suites, 107 tests (M5-2); 25 suites, 144 tests (M6-4, sections 20–23) |
 | **Repository rules vs deployed rules (M5-2)** | The repository `firestore.rules` now contain the account-access guard (F-1), no browser `users` delete (F-3) and no browser `ai_assessments` writes (F-2). **They are NOT deployed.** Production still runs the M1.5B rules described in sections 2-4 until the release in [RELEASE_READINESS_RUNBOOK.md](RELEASE_READINESS_RUNBOOK.md) (backfill first). |
 | Related documents | [CLAUDE.md](../CLAUDE.md) · [PROJECT_STATUS.md](PROJECT_STATUS.md) |
 
@@ -101,11 +101,15 @@ deployed rule still allows the owner's delete (see W1 below; PROJECT_STATUS.md s
   `role`, `email` and `createdAt` cannot change. Unchanged fields in a full-document write are ignored.
 - Delete: allowed for the owner (accepted limitation W1, section 7).
 
-> **Progress field semantics (M6-4 LOGIC-02, LOGIC-01; NOT a rules or schema change).** `currentStep` is the highest
-> journey step reached; 5 means "preparation plan opened". The application writes it only through one transaction that
-> never lowers it (`frontend/src/utils/journeyProgress.js`); these rules still accept any integer 1–5, so monotonic
-> progress is the application's guarantee, not the rules'. `Profile.jsx` writes only a changed `name`, never the whole
-> document it loaded (DATA-01), but these rules still accept such a write of allowed fields. `hasCompletedPreparationPlan` remains writable under these rules but is a legacy field with unreliable
+> **Progress field semantics (M6-4 LOGIC-02, LOGIC-01; no schema change).** `currentStep` is the highest journey step
+> reached; 5 means "preparation plan opened". The application writes it only through one transaction that never lowers
+> it (`frontend/src/utils/journeyProgress.js`). The deployed (M1.5B) rules accept any integer 1–5; the **repository
+> rules (M6-4, NOT deployed)** also refuse lowering a recorded step (`isAllowedStepChange`: equal or higher only; a
+> missing or malformed stored step may be replaced by any valid step). The helper recovers from the one race this
+> creates (another tab raised the step between its read and commit: permission-denied, no SDK retry) with at most one
+> re-read transaction; genuine denials stay denials (PROJECT_STATUS.md section 5, "Student progress fields").
+> `Profile.jsx` writes only a changed `name`, never the whole document it loaded (DATA-01); the rules still accept a
+> stale write of the other allowed fields unless it would lower the step. `hasCompletedPreparationPlan` remains writable under these rules but is a legacy field with unreliable
 > historical semantics (the plan page used to set it merely by loading); the application no longer writes it and does
 > not verify plan completion. Historical values need a migration or deprecation decision before production
 > (PROJECT_STATUS.md section 5, "Student progress fields").
@@ -320,6 +324,11 @@ re-adding the owner delete fails 5 tests, re-adding `ai_assessments` writes fail
 from one `users` read fails 35 tests; running the suite against the M1.5B rules is refused by its guard canary.
 Deployment prerequisites: the account-access backfill (RELEASE_READINESS_RUNBOOK.md) and the coupled switch of
 production registration to the backend.
+
+**M6-4 (repository rules, not deployed):** `users` updates may not lower a recorded `currentStep` (sections 22–23).
+Negative control (21 Dec 2026, emulator): restoring the previous `currentStep` check fails 4 of 12 targeted tests.
+Deploying them needs the race-recovering journey helper in every client that writes progress (older clients writing a
+lower step receive permission-denied) and an integrated staging regression.
 
 **Production:** the gaps listed in section 4.8. **Process:** no CI runs the rules tests automatically.
 

@@ -13,6 +13,16 @@
 // unchanged since that read; otherwise the transaction re-runs on the newer value. A stale tab or a simultaneous write
 // therefore cannot replace a higher step with a lower one.
 //
+// Hardened rules (M6-4): firestore.rules also refuse a lower step. The rules are evaluated against the document as
+// stored at commit time, so in one race the SDK's own retry never happens: this transaction read step 3, another tab
+// committed step 5, and the commit of step 4 is refused with permission-denied (the SDK re-runs a transaction only on
+// a conflict, never on a denial). Bounded recovery: only when the denied attempt had read the profile successfully and
+// was writing currentStep, ONE more complete transaction runs; it re-reads the document and recomputes the update. If
+// the stored step has since reached the page's step, the update no longer carries currentStep and the page's own
+// fields are saved. If not, the denial was not that race: the original error is raised without a second write.
+// Any other error (a refused read: signed out, another student, disabled account; offline; missing profile), and any
+// failure of the second transaction, is raised unchanged. There is never a third transaction.
+//
 // No Firebase import: the caller passes { db, doc, runTransaction } from 'firebase/firestore', so the same code runs in
 // the app, in the Node unit tests and against the Firestore emulator (firestore-tests). The update names only the
 // fields it changes; the document is never rewritten, and fields not named (including the legacy
@@ -61,15 +71,28 @@ export class JourneyProfileMissingError extends Error {
 
 // Records that the signed-in student reached `step` (and saves `fields`) in one transaction on users/{uid}. Resolves to
 // the fields written ({} when nothing changed). Never creates the profile (registration does): a missing profile
-// rejects with JourneyProfileMissingError, as the previous updateDoc did.
+// rejects with JourneyProfileMissingError, as the previous updateDoc did. At most two transactions (see above).
 export const recordJourneyProgress = async ({ db, doc, runTransaction }, uid, step, fields = {}) => {
   journeyProgressUpdate({}, step, fields);                       // validate the arguments before any Firestore call
   const ref = doc(db, 'users', uid);
-  return runTransaction(db, async (transaction) => {
+  let readProfile = false;                                       // state of the latest callback run (the SDK may re-run it)
+  let sentStep = false;
+  const attempt = (earlierDenial) => runTransaction(db, async (transaction) => {
+    readProfile = false;
+    sentStep = false;
     const snapshot = await transaction.get(ref);
+    readProfile = true;
     if (!snapshot.exists()) throw new JourneyProfileMissingError();
     const update = journeyProgressUpdate(snapshot.data(), step, fields);
+    sentStep = Object.hasOwn(update, 'currentStep');
+    if (earlierDenial && sentStep) throw earlierDenial;          // the step was not overtaken: the denial stands
     if (Object.keys(update).length > 0) transaction.update(ref, update);
     return update;
   });
+  try {
+    return await attempt(null);
+  } catch (error) {
+    if (error?.code !== 'permission-denied' || !readProfile || !sentStep) throw error;
+    return attempt(error);                                       // the one bounded recovery attempt
+  }
 };

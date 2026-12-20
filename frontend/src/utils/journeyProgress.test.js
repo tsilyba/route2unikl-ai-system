@@ -11,18 +11,29 @@ import {
 } from './journeyProgress.js';
 
 // ------------------------------------------------------------------ in-memory Firestore (optimistic transactions)
-const memoryFirestore = (documents) => {
+// Models what the emulator showed (M6-4): reads and commits are checked by `rules` against the document as stored at
+// that moment, BEFORE the conflict check; a denial rejects the whole runTransaction call with permission-denied (the SDK
+// does not re-run it), while a conflict re-runs the callback (SDK retry). stats.runs counts runTransaction calls
+// (application level), stats.attempts counts callback runs (SDK level).
+const denied = () => Object.assign(new Error('PERMISSION_DENIED'), { code: 'permission-denied' });
+const hardenedRules = {                                   // firestore.rules M6-4: a recorded step 1-5 never decreases
+  commit: (stored, fields) => !(Object.hasOwn(fields, 'currentStep') && recordedStep(stored.currentStep) !== null
+    && fields.currentStep < stored.currentStep),
+};
+const memoryFirestore = (documents, rules = {}) => {
   const store = new Map(Object.entries(documents).map(([path, data]) => [path, { data: structuredClone(data), version: 1 }]));
-  const stats = { attempts: 0, commits: 0 };
+  const stats = { runs: 0, attempts: 0, commits: 0 };
   const db = { store, stats, beforeCommit: null };
   const doc = (database, collection, id) => ({ database, path: `${collection}/${id}` });
   const runTransaction = async (database, body) => {
+    stats.runs += 1;
     for (let attempt = 0; attempt < 5; attempt += 1) {
       stats.attempts += 1;
       const reads = new Map();
       const writes = [];
       const transaction = {
         get: async (ref) => {
+          if (rules.read && !rules.read(ref.path)) throw denied();
           const entry = store.get(ref.path);
           reads.set(ref.path, entry?.version ?? 0);
           return { exists: () => Boolean(entry), data: () => structuredClone(entry?.data) };
@@ -31,6 +42,9 @@ const memoryFirestore = (documents) => {
       };
       const result = await body(transaction);
       if (database.beforeCommit) await database.beforeCommit();
+      for (const [path, fields] of writes) {
+        if (rules.commit && !rules.commit(store.get(path).data, fields)) throw denied();
+      }
       if ([...reads].every(([path, version]) => (store.get(path)?.version ?? 0) === version)) {
         for (const [path, fields] of writes) {
           const entry = store.get(path);
@@ -56,7 +70,7 @@ const PROFILE = {
   name: 'Fictional Student', email: 'fictional@example.test', role: 'spm_leaver', createdAt: '2026-11-01',
   chosenInterests: ['Computing'], hasCompletedProfile: true, hasUploadedResults: true,
 };
-const setup = (fields, others = {}) => memoryFirestore({ 'users/s1': { ...PROFILE, ...fields }, ...others });
+const setup = (fields, others = {}, rules = {}) => memoryFirestore({ 'users/s1': { ...PROFILE, ...fields }, ...others }, rules);
 const stored = (db, uid = 's1') => db.store.get(`users/${uid}`).data;
 
 const viewRecommendations = (firestore, uid = 's1') =>
@@ -186,6 +200,121 @@ describe('recordJourneyProgress (transaction behaviour)', () => {
     const { db, firestore } = setup({ currentStep: 3 }, { 'users/s2': { ...PROFILE, currentStep: 2 } });
     const other = structuredClone(stored(db, 's2'));
     await openPlan(firestore, 's1');
+    assert.deepEqual(stored(db, 's2'), other);
+  });
+});
+
+// ------------------------------------------------------------------ hardened rules: bounded race recovery (M6-4)
+describe('recordJourneyProgress under the hardened rules (bounded race recovery)', () => {
+  const raceTo = (db, fields) => {                         // another tab commits after this transaction's first read
+    let raced = false;
+    db.beforeCommit = async () => {
+      if (raced) return;
+      raced = true;
+      directWrite(db, 'users/s1', fields);
+    };
+  };
+
+  test('normal updates need one transaction: 3 -> 4, 4 -> 5, and 5 -> attempted 4 keeps 5', async () => {
+    for (const [start, call, expected] of [[3, viewRecommendations, 4], [4, openPlan, 5], [5, viewRecommendations, 5]]) {
+      const { db, firestore } = setup({ currentStep: start }, {}, hardenedRules);
+      await call(firestore);
+      assert.equal(stored(db).currentStep, expected);
+      assert.deepEqual([db.stats.runs, db.stats.attempts], [1, 1], `${start}`);
+    }
+  });
+
+  test('another tab reaches 5 while this one writes 4: one recovery transaction saves the flag and keeps 5', async () => {
+    const { db, firestore } = setup({ currentStep: 3 }, {}, hardenedRules);
+    raceTo(db, { currentStep: 5 });
+    assert.deepEqual(await viewRecommendations(firestore), { hasViewedRecommendations: true });
+    assert.deepEqual([db.stats.runs, db.stats.attempts, db.stats.commits], [2, 2, 1]);
+    assert.equal(stored(db).currentStep, 5);
+    assert.equal(stored(db).hasViewedRecommendations, true);
+  });
+
+  test('another tab reaches 3 during interest selection: the interests are saved, the step stays 3', async () => {
+    const { db, firestore } = setup({ currentStep: 1 }, {}, hardenedRules);
+    raceTo(db, { currentStep: 3 });
+    const interests = { chosenInterests: ['Engineering'], hasCompletedProfile: true };
+    assert.deepEqual(await recordJourneyProgress(firestore, 's1', JOURNEY_STEP.INTERESTS_CHOSEN, interests),
+      { chosenInterests: ['Engineering'] });
+    assert.equal(stored(db).currentStep, 3);
+    assert.deepEqual(stored(db).chosenInterests, ['Engineering']);
+    assert.equal(db.stats.runs, 2);
+  });
+
+  test('a conflict that does not involve the step is the SDK\'s own retry (one transaction, two callback runs)', async () => {
+    const { db, firestore } = setup({ currentStep: 3 }, {}, hardenedRules);
+    raceTo(db, { name: 'Renamed Elsewhere' });
+    await viewRecommendations(firestore);
+    assert.deepEqual([db.stats.runs, db.stats.attempts], [1, 2]);
+    assert.equal(stored(db).currentStep, 4);
+    assert.equal(stored(db).name, 'Renamed Elsewhere');
+  });
+
+  test('a refused read (signed out, another student, disabled account) is never retried', async () => {
+    const { db, firestore } = setup({ currentStep: 3 }, {}, { ...hardenedRules, read: () => false });
+    await assert.rejects(openPlan(firestore), { code: 'permission-denied' });
+    assert.deepEqual([db.stats.runs, db.stats.commits], [1, 0]);
+  });
+
+  test('a denied commit without a step change (for example invalid fields) is never retried', async () => {
+    const { db, firestore } = setup({ currentStep: 5 }, {}, { commit: () => false });
+    await assert.rejects(viewRecommendations(firestore), { code: 'permission-denied' });
+    assert.deepEqual([db.stats.runs, db.stats.commits], [1, 0]);
+  });
+
+  test('a genuine step denial is re-read once and refused WITHOUT a second write (not the race)', async () => {
+    let commitsTried = 0;
+    const { db, firestore } = setup({ currentStep: 3 }, {}, { commit: () => { commitsTried += 1; return false; } });
+    await assert.rejects(openPlan(firestore), { code: 'permission-denied' });
+    assert.equal(db.stats.runs, 2, 'one recovery transaction re-read the profile');
+    assert.equal(commitsTried, 1, 'the recovery sent no write: the stored step was still lower');
+    assert.equal(stored(db).currentStep, 3);
+  });
+
+  test('a refused recovery is an observable failure, never false success, and there is no third transaction', async () => {
+    // (a) the recovery's own commit is refused (here: a rule that refuses the page field): the error propagates
+    const refuseFlag = (storedNow, fields) => hardenedRules.commit(storedNow, fields)
+      && !Object.hasOwn(fields, 'hasViewedRecommendations');
+    const a = setup({ currentStep: 3 }, {}, { commit: refuseFlag });
+    raceTo(a.db, { currentStep: 5 });
+    await assert.rejects(viewRecommendations(a.firestore), { code: 'permission-denied' });
+    assert.equal(a.db.stats.runs, 2, 'never a third transaction');
+    assert.equal(stored(a.db).hasViewedRecommendations, undefined, 'nothing reported as saved');
+    assert.equal(stored(a.db).currentStep, 5);
+    // (b) the account is disabled between the denial and the recovery: the recovery read is refused and propagates
+    let disabled = false;
+    const b = setup({ currentStep: 3 }, {}, { ...hardenedRules, read: () => !disabled });
+    let raced = false;
+    b.db.beforeCommit = async () => {
+      if (raced) return;
+      raced = true;
+      directWrite(b.db, 'users/s1', { currentStep: 5 });
+      disabled = true;
+    };
+    await assert.rejects(viewRecommendations(b.firestore), { code: 'permission-denied' });
+    assert.deepEqual([b.db.stats.runs, b.db.stats.commits], [2, 0]);
+  });
+
+  test('a missing profile and non-permission errors are raised unchanged, without a retry', async () => {
+    const empty = memoryFirestore({}, hardenedRules);
+    await assert.rejects(openPlan(empty.firestore, 'ghost'), JourneyProfileMissingError);
+    assert.equal(empty.db.stats.runs, 1);
+    const { db, firestore } = setup({ currentStep: 3 });
+    db.beforeCommit = async () => { throw Object.assign(new Error('offline'), { code: 'unavailable' }); };
+    await assert.rejects(openPlan(firestore), { code: 'unavailable' });
+    assert.equal(db.stats.runs, 1);
+  });
+
+  test('the recovery never touches the legacy plan flag or another student', async () => {
+    const { db, firestore } = setup({ currentStep: 3, hasCompletedPreparationPlan: false },
+      { 'users/s2': { ...PROFILE, currentStep: 1 } }, hardenedRules);
+    const other = structuredClone(stored(db, 's2'));
+    raceTo(db, { currentStep: 5 });
+    await viewRecommendations(firestore);
+    assert.equal(stored(db).hasCompletedPreparationPlan, false);
     assert.deepEqual(stored(db, 's2'), other);
   });
 });

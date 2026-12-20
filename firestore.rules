@@ -143,6 +143,29 @@ service cloud.firestore {
           && (interests.size() < 2 || isNonEmptyString(interests[1], 100));
     }
 
+    // Journey progress (M6-4): a stored currentStep counts as recorded only when
+    // it is an integer from 1 to 5; anything else (missing, string, out of
+    // range, non-integer) is "not recorded", as in the app and the admin
+    // dashboard.
+    function hasRecordedStep(data) {
+      return 'currentStep' in data
+          && data.currentStep is int
+          && data.currentStep >= 1
+          && data.currentStep <= 5;
+    }
+
+    // Non-regression (M6-4): the new step is a valid integer 1-5 and never lower
+    // than a recorded step (equal or higher is allowed). A missing or malformed
+    // stored value may be replaced by any valid step. No journey reset exists;
+    // the backend (Admin SDK) is not bound by these rules.
+    function isAllowedStepChange() {
+      return request.resource.data.currentStep is int
+          && request.resource.data.currentStep >= 1
+          && request.resource.data.currentStep <= 5
+          && (!hasRecordedStep(resource.data)
+              || request.resource.data.currentStep >= resource.data.currentStep);
+    }
+
     // role, email and createdAt are immutable: they are not in the allow-list,
     // so changing or removing them is rejected.
     function isValidUserUpdate() {
@@ -155,8 +178,7 @@ service cloud.firestore {
           ])
           && (!('name' in changed) || isNonEmptyString(data.name, 100))
           && (!('chosenInterests' in changed) || isValidInterests(data.chosenInterests))
-          && (!('currentStep' in changed)
-              || (data.currentStep is int && data.currentStep >= 1 && data.currentStep <= 5))
+          && (!('currentStep' in changed) || isAllowedStepChange())
           && (!('hasCompletedProfile' in changed) || data.hasCompletedProfile is bool)
           && (!('hasUploadedResults' in changed) || data.hasUploadedResults is bool)
           && (!('hasViewedRecommendations' in changed) || data.hasViewedRecommendations is bool)

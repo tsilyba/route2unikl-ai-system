@@ -487,10 +487,18 @@ export const defineRegressionTests = ({ ownerCanDeleteProfile = false, browserAs
       await assertFails(setDoc(doc(db, 'results', STUDENT_B.uid), manualResultsPayload(STUDENT_B)));
     });
 
-    it('revisiting the profile step (currentStep back to 2) is allowed', async () => {
+    it('revisiting the interests step saves the interests but cannot lower the step (M6-4)', async () => {
       const ref = doc(dbAs(STUDENT_A), 'users', STUDENT_A.uid);
       await assertSucceeds(updateDoc(ref, { currentStep: 5 }));
-      await assertSucceeds(updateDoc(ref, profileIngestionUpdate()));
+      // A pre-LOGIC-01 client sends currentStep 2 with the interests: denied as a whole (step 5 -> 2).
+      await assertFails(updateDoc(ref, profileIngestionUpdate()));
+      // The current app sends the interests without lowering the step (utils/journeyProgress.js): allowed.
+      const { currentStep, ...interestsOnly } = profileIngestionUpdate();
+      assert.equal(currentStep, 2);
+      await assertSucceeds(updateDoc(ref, interestsOnly));
+      const stored = (await getDoc(ref)).data();
+      assert.equal(stored.currentStep, 5);
+      assert.deepEqual(stored.chosenInterests, interestsOnly.chosenInterests);
     });
 
     it('Profile.jsx full-document save that only edits the name is allowed', async () => {

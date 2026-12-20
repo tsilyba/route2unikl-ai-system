@@ -462,12 +462,25 @@ The `users/{uid}` progress fields describe navigation, not achievement. Semantic
   (`frontend/src/utils/journeyProgress.js`): one Firestore transaction reads `users/{uid}`, writes `currentStep` only if
   it raises the stored step (plus only the page's own fields), and commits only if the document is unchanged since that
   read; otherwise it re-runs on the newer value. A stale tab or simultaneous writes therefore keep the highest step
-  (tested against the emulator and rules: `firestore-tests` section 20). Limits: the rules do NOT enforce monotonic
-  progress (they still accept any integer 1–5), so a client that bypasses the writer can still lower it — notably
-  copies of the app loaded before LOGIC-01/DATA-01 (the old Profile whole-document save); progress remains
-  self-asserted UX data. A transaction needs a connection: offline, the step is not recorded (the Recommendations and
-  plan pages ignore that; interest selection and the assessment show their existing error). Enforcing monotonic progress
-  in `firestore.rules` would be a separate rules change (change procedure).
+  (tested against the emulator and rules: `firestore-tests` section 20). A transaction needs a connection: offline, the
+  step is not recorded (the Recommendations and plan pages ignore that; interest selection and the assessment show their
+  existing error).
+- **Rule-level non-regression (M6-4, repository rules; NOT deployed):** `firestore.rules` now refuse a browser update
+  that lowers a recorded step (an integer 1–5); an equal or higher valid step, and every update that does not change
+  the step (name, interests, flags), are allowed as before. A missing or malformed stored step is "not recorded" and may
+  be replaced by any valid step (no other permission widened). So the step is protected at both levels, including
+  against older or modified clients (`firestore-tests` sections 22–23; negative control: 4 failures without the clause).
+  **Bounded race recovery:** the rules judge a commit against the document as stored at commit time, so when another
+  tab raised the step after a transaction's read, its lower step is refused with permission-denied, which the SDK does
+  not retry (emulator-verified). `recordJourneyProgress` then runs at most ONE more transaction, only if the refused
+  attempt had read the profile and was writing `currentStep`; it re-reads and, if the step has been overtaken, saves the
+  page's own fields without the step. Otherwise the original denial is raised with no second write. Genuine denials
+  (signed out, another student, disabled account, invalid fields) are refused at the read or stay refused; a refused
+  recovery surfaces as an error, never as success; there is never a third transaction. Limits: two consecutive refusals
+  (for example the account disabled between attempts) surface as an error; progress and the flags stay self-asserted UX
+  data (the rules do not protect `hasViewedRecommendations` and the other flags from a stale write, and nothing proves an
+  activity was completed). Deployment pending (change procedure; staging, then production with the M5-2 release);
+  integrated staging regression pending.
 - **Profile page save (DATA-01, local fix M6-4):** `Profile.jsx` used to save the WHOLE `users/{uid}` document it read
   when it opened, so a value changed elsewhere afterwards (for example `currentStep` advanced in another tab) was
   written back with its stale value; the rules allowed it because every progress field is owner-editable. The Profile
@@ -476,8 +489,8 @@ The `users/{uid}` progress fields describe navigation, not achievement. Semantic
   only when it differs from the loaded value: an unchanged save writes nothing ("No changes to save."), so it cannot
   replace newer data. Same-field edits in two tabs: the last saved name wins (no conflict workflow is defined). The page
   never creates a profile; a missing profile still fails as before (the error is only logged, UX-03). Limits: the rules
-  still accept a whole-document write of allowed fields from an older or modified client (`firestore-tests` section 21);
-  restricting that would be a rules change (change procedure).
+  still accept a whole-document write of allowed fields from an older or modified client (`firestore-tests` section 21),
+  except that the hardened repository rules (M6-4, not deployed) refuse it when it would lower the step.
 - **`currentStep` 5 means "Preparation plan opened"**: the plan page records it after a plan loaded successfully
   (`PreparationPlan.jsx`). Step 5 is the highest step (`firestore.rules`: integer 1–5). The admin dashboard tile
   "Opened preparation plan" counts students at step 5 (`by_journey_step["5"]`, `frontend/src/utils/adminStatistics.js`

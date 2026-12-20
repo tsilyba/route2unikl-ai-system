@@ -13,7 +13,9 @@
 //   - no browser deletion of student documents (section 17, M3C / F-3);
 //   - no browser assessment writes (section 18, M5-2 / F-2);
 //   - journey progress never decreases through the app's transactional writer (section 20, M6-4 LOGIC-01);
-//   - the Profile page writes only the student's changed name, never a stale document (section 21, M6-4 DATA-01).
+//   - the Profile page writes only the student's changed name, never a stale document (section 21, M6-4 DATA-01);
+//   - the rules never let a browser lower a recorded journey step (section 22, M6-4);
+//   - the journey writer's bounded race recovery under those rules (section 23, M6-4).
 //
 // Loaded by rules.test.mjs (npm test). Runs ONLY against the local Firestore emulator under a demo- project.
 
@@ -611,13 +613,14 @@ describe('20. Journey progress never decreases through the transactional writer 
     assert.equal((await profileOf(STUDENT_A.uid)).currentStep, 5);
   });
 
-  it('a commit by another tab between the transaction read and its commit makes it re-run on the newer value', async () => {
+  it('a commit by another tab between the transaction read and its commit: the newer step is kept, the page field saved', async () => {
     await seedProfile(STUDENT_A.uid, { currentStep: 3 });
     const slowTab = dbAs(STUDENT_A);
     const otherTab = dbAs(STUDENT_A);
-    let attempts = 0;
+    let runs = 0;                                            // runTransaction calls (application level)
+    let attempts = 0;                                        // callback runs (SDK retries included)
     let paused = false;
-    const interleaving = (db, body) => runTransaction(db, async (transaction) => {
+    const interleaving = (db, body) => (runs += 1) && runTransaction(db, async (transaction) => {
       attempts += 1;
       return body({
         get: async (ref) => {
@@ -633,7 +636,9 @@ describe('20. Journey progress never decreases through the transactional writer 
     });
     const written = await assertSucceeds(recordJourneyProgress(firestoreOf(slowTab, interleaving), STUDENT_A.uid,
       JOURNEY_STEP.RECOMMENDATIONS_VIEWED, { hasViewedRecommendations: true }));
-    assert.equal(attempts, 2, 'the first commit was rejected (document changed after the read) and re-run');
+    // Under the hardened rules (section 22) the first commit (step 4 over the stored 5) is DENIED, not a conflict, so
+    // the SDK does not re-run it; the helper's single bounded recovery transaction re-reads 5 and saves the flag only.
+    assert.deepEqual([runs, attempts], [2, 2], 'one denied transaction + one recovery transaction');
     assert.deepEqual(written, { hasViewedRecommendations: true });
     const after = await profileOf(STUDENT_A.uid);
     assert.equal(after.currentStep, 5);
@@ -786,11 +791,301 @@ describe('21. The Profile save writes only the changed name, never a stale docum
     assert.equal(after.name, 'After Save');
   });
 
-  it('limitation: the rules still accept the old whole-document save of allowed fields (why the page fix matters)', async () => {
+  it('an old whole-document save: the rules deny lowering the step (M6-4), but other stale fields remain a limitation', async () => {
     const staleTab = dbAs(STUDENT_A);
-    const stale = await openProfile(staleTab);               // step 2
+    const stale = await openProfile(staleTab);               // step 2, no recommendations viewed yet
+    await recordJourneyProgress(journey(dbAs(STUDENT_A)), STUDENT_A.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+      { hasViewedRecommendations: true });
     await recordJourneyProgress(journey(dbAs(STUDENT_A)), STUDENT_A.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED);
-    await assertSucceeds(updateDoc(doc(staleTab, 'users', STUDENT_A.uid), { ...stale, name: 'Old Client' }));
-    assert.equal((await profileOf(STUDENT_A.uid)).currentStep, 2, 'a pre-DATA-01 client can still lower the step');
+    const advanced = await profileOf(STUDENT_A.uid);
+    await assertFails(updateDoc(doc(staleTab, 'users', STUDENT_A.uid), { ...stale, name: 'Old Client' }));
+    assert.deepEqual(await profileOf(STUDENT_A.uid), advanced, 'a pre-DATA-01 client can no longer lower the step');
+    // Limitation: without a step change, a stale copy of the other allowed fields is still accepted by the rules.
+    const { currentStep, ...staleWithoutStep } = stale;
+    assert.equal(currentStep, 2);
+    await assertSucceeds(updateDoc(doc(staleTab, 'users', STUDENT_A.uid),
+      { ...staleWithoutStep, hasViewedRecommendations: false, name: 'Old Client' }));
+    const after = await profileOf(STUDENT_A.uid);
+    assert.equal(after.currentStep, 5);
+    assert.equal(after.hasViewedRecommendations, false, 'progress flags are not protected by the rules');
+  });
+});
+
+// ------------------------------------------------------------------------------------------------------------------
+// 22. M6-4 rule hardening: a recorded users.currentStep (integer 1-5) can never be lowered by a browser client, whatever
+// the payload; equal or higher valid steps, and every update that does not change the step, work as before. A missing
+// or malformed stored value is "not recorded" and may be replaced by any valid step (the app and the admin dashboard
+// treat it the same way). Direct SDK writes (not the app's helper), so the rules alone are tested.
+describe('22. Rules: a recorded journey step never decreases (M6-4)', () => {
+  const ref = (user = STUDENT_A, owner = user) => doc(dbAs(user), 'users', owner.uid);
+  const seedProfile = (uid, fields) => testEnv.withSecurityRulesDisabled((context) =>
+    updateDoc(doc(context.firestore(), 'users', uid), fields));
+  const removeStep = (uid) => seedProfile(uid, { currentStep: deleteField() });
+  const stepOf = async (uid) => (await backendView(uid)).users.currentStep;
+
+  it('every stored step 1-5 accepts an equal or higher step and denies a lower one', async () => {
+    for (let stored = 1; stored <= 5; stored += 1) {
+      for (let next = 1; next <= 5; next += 1) {
+        await seedProfile(STUDENT_A.uid, { currentStep: stored });
+        const write = updateDoc(ref(), { currentStep: next });
+        if (next >= stored) await assertSucceeds(write);
+        else await assertFails(write);
+        assert.equal(await stepOf(STUDENT_A.uid), next >= stored ? next : stored, `${stored} -> ${next}`);
+      }
+    }
+  });
+
+  it('5 -> 4 (revisiting Recommendations) and 5 -> 2 (choosing interests again) are denied with the old payloads', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 5, hasViewedRecommendations: true, hasCompletedPreparationPlan: true });
+    await assertFails(updateDoc(ref(), { currentStep: 4, hasViewedRecommendations: true }));
+    await assertFails(updateDoc(ref(), { chosenInterests: ['Engineering Technology'], currentStep: 2,
+      hasCompletedProfile: true, updatedAt: new Date() }));
+    await assertFails(updateDoc(ref(), { currentStep: 3 }));
+    const after = (await backendView(STUDENT_A.uid)).users;
+    assert.equal(after.currentStep, 5);
+    assert.deepEqual(after.chosenInterests, ['Computing & Digital Technology'], 'a denied write changes nothing');
+  });
+
+  it('4 -> 5 (opening the plan) and 3 -> 4 (viewing Recommendations) are allowed; the legacy flag is untouched', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 4, hasCompletedPreparationPlan: false });
+    await assertSucceeds(updateDoc(ref(), { currentStep: 5 }));
+    await seedProfile(STUDENT_A.uid, { currentStep: 3 });
+    await assertSucceeds(updateDoc(ref(), { currentStep: 4, hasViewedRecommendations: true }));
+    const after = (await backendView(STUDENT_A.uid)).users;
+    assert.equal(after.currentStep, 4);
+    assert.equal(after.hasCompletedPreparationPlan, false);
+  });
+
+  it('updates that do not change the step work at every step: name, interests, flags, same-step payloads', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 5 });
+    await assertSucceeds(updateDoc(ref(), { name: 'Renamed Student' }));
+    await assertSucceeds(updateDoc(ref(), { chosenInterests: ['Engineering Technology'], hasCompletedProfile: true,
+      updatedAt: new Date() }));
+    await assertSucceeds(updateDoc(ref(), { hasUploadedResults: true, hasViewedRecommendations: true }));
+    await assertSucceeds(updateDoc(ref(), { currentStep: 5, updatedAt: new Date() }));   // same step: unchanged key
+    const snap = (await backendView(STUDENT_A.uid)).users;
+    await assertSucceeds(updateDoc(ref(), { ...snap, name: 'Full Save Same Step' }));   // full copy, step unchanged
+    assert.equal(await stepOf(STUDENT_A.uid), 5);
+  });
+
+  it('a missing step (new profile) may be set to any valid step; a recorded one cannot be removed', async () => {
+    for (let next = 1; next <= 5; next += 1) {
+      await removeStep(STUDENT_B.uid);
+      await assertSucceeds(updateDoc(ref(STUDENT_B), { currentStep: next }));
+      assert.equal(await stepOf(STUDENT_B.uid), next);
+    }
+    await assertFails(updateDoc(ref(STUDENT_B), { currentStep: deleteField() }));
+    assert.equal(await stepOf(STUDENT_B.uid), 5);
+  });
+
+  it('a malformed stored step is "not recorded": any valid step may replace it, and nothing else is widened', async () => {
+    for (const malformed of ['5', 9, 0, -1, 2.5, true, null]) {
+      await seedProfile(STUDENT_A.uid, { currentStep: malformed });
+      await assertSucceeds(updateDoc(ref(), { currentStep: 1 }), JSON.stringify(malformed));
+      assert.equal(await stepOf(STUDENT_A.uid), 1);
+      await seedProfile(STUDENT_A.uid, { currentStep: malformed });
+      await assertFails(updateDoc(ref(), { currentStep: 6 }));                     // still only 1-5
+      await assertFails(updateDoc(ref(), { role: 'form_4_5' }));                   // other protections unchanged
+    }
+  });
+
+  it('a malformed new step is denied, whatever the stored value', async () => {
+    for (const stored of [undefined, 2, '5']) {
+      if (stored === undefined) await removeStep(STUDENT_A.uid);
+      else await seedProfile(STUDENT_A.uid, { currentStep: stored });
+      for (const next of ['5', 6, 0, -1, 4.5, true, null, [5], { step: 5 }]) {
+        if (next === stored) continue;                                // an unchanged value is no step change
+        await assertFails(updateDoc(ref(), { currentStep: next }), `${JSON.stringify(stored)} -> ${JSON.stringify(next)}`);
+      }
+    }
+  });
+
+  it('other students, Admin-claim, signed-out and disabled clients cannot change any step', async () => {
+    await seedProfile(STUDENT_B.uid, { currentStep: 2 });
+    await assertFails(updateDoc(ref(STUDENT_A, STUDENT_B), { currentStep: 5 }));
+    await assertFails(updateDoc(doc(adminDb(), 'users', STUDENT_B.uid), { currentStep: 5 }));
+    await assertFails(updateDoc(doc(anonDb(), 'users', STUDENT_B.uid), { currentStep: 5 }));
+    assert.equal(await stepOf(STUDENT_B.uid), 2);
+    await setAccessRecord(STUDENT_A.uid, { state: 'disabled', version: 2 });
+    await assertFails(updateDoc(ref(), { currentStep: 5 }));
+    assert.equal(await stepOf(STUDENT_A.uid), 2);
+  });
+
+  it('creation and deletion stay as before: no step on create, no browser delete', async () => {
+    const db = dbAs(NEW_STUDENT);
+    await assertFails(setDoc(doc(db, 'users', NEW_STUDENT.uid), { ...registrationPayload(NEW_STUDENT), currentStep: 5 }));
+    await assertSucceeds(setDoc(doc(db, 'users', NEW_STUDENT.uid), registrationPayload(NEW_STUDENT)));
+    await assertSucceeds(updateDoc(doc(db, 'users', NEW_STUDENT.uid), { currentStep: 2 }));
+    await assertFails(deleteDoc(doc(db, 'users', NEW_STUDENT.uid)));
+    await assertFails(setDoc(doc(db, 'users', NEW_STUDENT.uid), registrationPayload(NEW_STUDENT)));   // no re-create
+    assert.equal(await stepOf(NEW_STUDENT.uid), 2);
+  });
+
+  it('the app writers still work under the hardened rule (LOGIC-01 transaction, DATA-01 name save)', async () => {
+    const tab = dbAs(STUDENT_A);
+    const transactional = { db: tab, doc, runTransaction };
+    await assertSucceeds(recordJourneyProgress(transactional, STUDENT_A.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED));
+    await assertSucceeds(recordJourneyProgress(transactional, STUDENT_A.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+      { hasViewedRecommendations: true }));
+    await assertSucceeds(recordJourneyProgress(transactional, STUDENT_A.uid, JOURNEY_STEP.INTERESTS_CHOSEN,
+      { chosenInterests: ['Engineering Technology'], hasCompletedProfile: true, updatedAt: new Date() }));
+    const loaded = (await getDoc(doc(tab, 'users', STUDENT_A.uid))).data();
+    await assertSucceeds(saveProfileEdits({ db: tab, doc, updateDoc }, STUDENT_A.uid, loaded, { ...loaded, name: 'Kept' }));
+    const after = (await backendView(STUDENT_A.uid)).users;
+    assert.equal(after.currentStep, 5);
+    assert.equal(after.hasViewedRecommendations, true);
+    assert.equal(after.name, 'Kept');
+  });
+});
+
+// ------------------------------------------------------------------------------------------------------------------
+// 23. M6-4: the journey writer (frontend/src/utils/journeyProgress.js) under the hardened rules. The rules judge a
+// commit against the document as stored at commit time; when another tab raised the step after this transaction's read,
+// the commit of the lower step is DENIED (permission-denied: no SDK retry). The helper then runs at most ONE recovery
+// transaction that re-reads and recomputes; genuine denials stay denials. Deterministic interleaving: the other write
+// happens inside the first callback, right after its read. `runs` = runTransaction calls (application level),
+// `attempts` = callback runs (SDK level).
+describe('23. Bounded race recovery of the journey writer under the hardened rules (M6-4)', () => {
+  const seedProfile = (uid, fields) => testEnv.withSecurityRulesDisabled((context) =>
+    updateDoc(doc(context.firestore(), 'users', uid), fields));
+  const profileOf = async (uid) => (await backendView(uid)).users;
+  // A runTransaction that performs `between()` once, after the first callback's read; counts runs and attempts.
+  const instrumented = (between = null) => {
+    const stats = { runs: 0, attempts: 0 };
+    let done = false;
+    const run = (db, body) => {
+      stats.runs += 1;
+      return runTransaction(db, async (transaction) => {
+        stats.attempts += 1;
+        return body({
+          get: async (ref) => {
+            const snapshot = await transaction.get(ref);
+            if (between && !done) {
+              done = true;
+              await between();
+            }
+            return snapshot;
+          },
+          update: (ref, fields) => transaction.update(ref, fields),
+        });
+      });
+    };
+    return { stats, run };
+  };
+  const write = (db, run, uid, step, fields) => recordJourneyProgress({ db, doc, runTransaction: run }, uid, step, fields);
+  const otherTabSets = (fields) => () => updateDoc(doc(dbAs(STUDENT_A), 'users', STUDENT_A.uid), fields);
+
+  it('normal updates use one transaction: 3 -> 4, 4 -> 5, and 5 -> attempted 4 keeps 5 (nothing written)', async () => {
+    for (const [start, step, fields, expected] of [
+      [3, JOURNEY_STEP.RECOMMENDATIONS_VIEWED, { hasViewedRecommendations: true }, 4],
+      [4, JOURNEY_STEP.PREPARATION_PLAN_OPENED, {}, 5],
+      [5, JOURNEY_STEP.RECOMMENDATIONS_VIEWED, {}, 5]]) {
+      await seedProfile(STUDENT_A.uid, { currentStep: start });
+      const { stats, run } = instrumented();
+      await assertSucceeds(write(dbAs(STUDENT_A), run, STUDENT_A.uid, step, fields));
+      assert.equal((await profileOf(STUDENT_A.uid)).currentStep, expected);
+      assert.deepEqual([stats.runs, stats.attempts], [1, 1], `${start}`);
+    }
+  });
+
+  it('a second tab advances 3 -> 5 while this one writes 4: recovered, step 5 and the page field both saved', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 3, hasCompletedPreparationPlan: false });
+    const { stats, run } = instrumented(otherTabSets({ currentStep: 5 }));
+    const written = await assertSucceeds(write(dbAs(STUDENT_A), run, STUDENT_A.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+      { hasViewedRecommendations: true }));
+    assert.deepEqual(written, { hasViewedRecommendations: true });
+    assert.deepEqual([stats.runs, stats.attempts], [2, 2]);
+    const after = await profileOf(STUDENT_A.uid);
+    assert.equal(after.currentStep, 5);
+    assert.equal(after.hasViewedRecommendations, true);
+    assert.equal(after.hasCompletedPreparationPlan, false, 'LOGIC-02 flag untouched');
+  });
+
+  it('a second tab advances 1 -> 3 during interest selection: the interests are saved, step 3 is kept', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 1 });
+    const { stats, run } = instrumented(otherTabSets({ currentStep: 3 }));
+    const interests = { chosenInterests: ['Engineering Technology'], hasCompletedProfile: true, updatedAt: new Date() };
+    await assertSucceeds(write(dbAs(STUDENT_A), run, STUDENT_A.uid, JOURNEY_STEP.INTERESTS_CHOSEN, interests));
+    assert.equal(stats.runs, 2);
+    const after = await profileOf(STUDENT_A.uid);
+    assert.equal(after.currentStep, 3);
+    assert.deepEqual(after.chosenInterests, ['Engineering Technology']);
+  });
+
+  it('a concurrent update that does not change the step is the SDK\'s own retry (one transaction, two callback runs)', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 3 });
+    const { stats, run } = instrumented(otherTabSets({ name: 'Renamed Elsewhere' }));
+    await assertSucceeds(write(dbAs(STUDENT_A), run, STUDENT_A.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+      { hasViewedRecommendations: true }));
+    assert.deepEqual([stats.runs, stats.attempts], [1, 2]);
+    const after = await profileOf(STUDENT_A.uid);
+    assert.equal(after.currentStep, 4);
+    assert.equal(after.name, 'Renamed Elsewhere');
+  });
+
+  it('signed-out, cross-account and disabled writers are refused at the read and never retried', async () => {
+    await seedProfile(STUDENT_B.uid, { currentStep: 2 });
+    for (const [label, db, uid] of [['signed out', anonDb(), STUDENT_B.uid], ['other student', dbAs(STUDENT_A), STUDENT_B.uid],
+      ['admin claim', adminDb(), STUDENT_B.uid]]) {
+      const { stats, run } = instrumented();
+      await assertFails(write(db, run, uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED, {}));
+      assert.equal(stats.runs, 1, label);
+    }
+    assert.equal((await profileOf(STUDENT_B.uid)).currentStep, 2);
+    await setAccessRecord(STUDENT_A.uid, { state: 'disabled', version: 2 });
+    const { stats, run } = instrumented();
+    await assertFails(write(dbAs(STUDENT_A), run, STUDENT_A.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED, {}));
+    assert.equal(stats.runs, 1);
+    assert.equal((await profileOf(STUDENT_A.uid)).currentStep, 2);
+  });
+
+  it('an invalid field is refused: with a step raise one recovery re-reads and sends NO second write; without, no retry', async () => {
+    const before = await profileOf(STUDENT_A.uid);                              // step 2
+    const raise = instrumented();
+    await assertFails(write(dbAs(STUDENT_A), raise.run, STUDENT_A.uid, JOURNEY_STEP.ASSESSMENT_COMPLETED,
+      { chosenInterests: [] }));                                                 // invalid interests (rules)
+    assert.deepEqual([raise.stats.runs, raise.stats.attempts], [2, 2], 'one recovery read; it raised the original denial');
+    assert.deepEqual(await profileOf(STUDENT_A.uid), before);
+    await seedProfile(STUDENT_A.uid, { currentStep: 5 });
+    const same = instrumented();
+    await assertFails(write(dbAs(STUDENT_A), same.run, STUDENT_A.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+      { chosenInterests: [] }));
+    assert.equal(same.stats.runs, 1, 'no step in the update: not retried');
+  });
+
+  it('retry exhaustion: if the recovery is refused too, the error surfaces; never a third transaction or false success', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 3 });
+    const { stats, run } = instrumented(async () => {
+      await otherTabSets({ currentStep: 5 })();
+      await setAccessRecord(STUDENT_A.uid, { state: 'disabled', version: 2 });   // disabled before the commit
+    });
+    await assertFails(write(dbAs(STUDENT_A), run, STUDENT_A.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+      { hasViewedRecommendations: true }));
+    assert.equal(stats.runs, 2, 'exactly one recovery transaction');
+    const after = await profileOf(STUDENT_A.uid);
+    assert.equal(after.currentStep, 5);
+    assert.equal(after.hasViewedRecommendations, undefined, 'nothing reported or stored as saved');
+  });
+
+  it('a missing profile is reported unchanged, without a retry', async () => {
+    const { stats, run } = instrumented();
+    await assert.rejects(write(dbAs(NEW_STUDENT), run, NEW_STUDENT.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED, {}),
+      JourneyProfileMissingError);
+    assert.equal(stats.runs, 1);
+    assert.equal(await profileOf(NEW_STUDENT.uid), null);
+  });
+
+  it('DATA-01 and LOGIC-02 hold after a recovered race: a name-only save works, the legacy flag is untouched', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 4, hasCompletedPreparationPlan: true });
+    const { run } = instrumented(otherTabSets({ currentStep: 5 }));
+    await assertSucceeds(write(dbAs(STUDENT_A), run, STUDENT_A.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+      { hasViewedRecommendations: true }));
+    const tab = dbAs(STUDENT_A);
+    const loaded = (await getDoc(doc(tab, 'users', STUDENT_A.uid))).data();
+    await assertSucceeds(saveProfileEdits({ db: tab, doc, updateDoc }, STUDENT_A.uid, loaded, { ...loaded, name: 'After Race' }));
+    await assertSucceeds(write(tab, runTransaction, STUDENT_A.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED, {}));
+    const after = await profileOf(STUDENT_A.uid);
+    assert.deepEqual([after.currentStep, after.hasCompletedPreparationPlan, after.name, after.hasViewedRecommendations],
+      [5, true, 'After Race', true]);
   });
 });
