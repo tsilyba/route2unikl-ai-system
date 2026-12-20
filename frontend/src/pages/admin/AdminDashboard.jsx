@@ -13,7 +13,9 @@ import AdminIcon from '../../components/admin/AdminIcons';
 import { ADMIN_AUDIT_PATH, ADMIN_NAV_ITEMS } from '../../components/admin/adminNavigation';
 import { fetchAdminDashboard } from '../../utils/adminProgrammesApi';
 import { formatDateTime, getOperationLabel, getRuleStateLabel } from '../../utils/adminProgrammes';
-import { assessmentStatistics, resultsConfirmation } from '../../utils/adminStatistics';
+import {
+  assessmentStatistics, PREPARATION_PLAN_OPENED_LABEL, preparationPlanOpened, resultsConfirmation,
+} from '../../utils/adminStatistics';
 
 const formatVerifiedAt = (date) =>
   date instanceof Date ? date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' }) : null;
@@ -91,7 +93,7 @@ const Statistics = () => {
               {assessmentStatistics(students).map((tile) => <Tile key={tile.key} label={tile.label} value={tile.value} />)}
               <Tile label="Results uploaded" value={students.progress.hasUploadedResults} />
               <Tile label="Viewed recommendations" value={students.progress.hasViewedRecommendations} />
-              <Tile label="Opened preparation plan" value={students.progress.hasCompletedPreparationPlan} />
+              <Tile label={PREPARATION_PLAN_OPENED_LABEL} value={preparationPlanOpened(students)} />
             </dl>
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Journey step</p>

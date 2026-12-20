@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  ASSESSMENT_TILES, assessmentKind, assessmentStatistics, legacyAssessmentNotes, resultsConfirmation,
+  ASSESSMENT_TILES, assessmentKind, assessmentStatistics, LEGACY_PLAN_FLAG_LABEL, legacyAssessmentNotes,
+  PREPARATION_PLAN_OPENED_LABEL, preparationPlanOpened, resultsConfirmation,
 } from './adminStatistics.js';
 
 // The `students` section exactly as GET /api/admin/dashboard returns it (M6-2 shape: the M5-2 UAT counts plus the
@@ -92,4 +93,42 @@ test('the dashboard renders the results confirmation tiles', () => {
   assert.match(dashboard, /resultsConfirmation\(students\)\.map/);
   const detail = readFileSync(new URL('../pages/admin/AdminUserDetail.jsx', import.meta.url), 'utf8');
   assert.match(detail, /legacyAssessmentNotes\(assessment\)/);
+});
+
+// M6-4 LOGIC-02: "Opened preparation plan" counts journey step 5 (the highest step), never the legacy completion flag.
+const dashboardStudents = (steps, legacyFlagCount) =>
+  ({ ...RESPONSE_STUDENTS, by_journey_step: steps, progress: { ...RESPONSE_STUDENTS.progress, hasCompletedPreparationPlan: legacyFlagCount } });
+
+test('LOGIC-02: students at step 5 count as opened even when the legacy flag is false', () => {
+  // two students at step 5 whose flag is false; the legacy flag count is 0
+  assert.equal(preparationPlanOpened(dashboardStudents({ 1: 0, 2: 0, 3: 1, 4: 0, 5: 2, not_recorded: 0 }, 0)), 2);
+  assert.equal(PREPARATION_PLAN_OPENED_LABEL, 'Opened preparation plan');
+});
+
+test('LOGIC-02: a legacy true flag below step 5 is not counted as opened', () => {
+  // three students at step 4 with the legacy flag true (the staging s1/s3/s7 pattern): none opened
+  assert.equal(preparationPlanOpened(dashboardStudents({ 1: 0, 2: 0, 3: 0, 4: 3, 5: 0, not_recorded: 0 }, 3)), 0);
+  assert.equal(preparationPlanOpened(RESPONSE_STUDENTS), 0, 'flag count 1 in the response; step 5 count 0');
+});
+
+test('LOGIC-02: missing or malformed data is "Not available" (null), never 0 and never the legacy flag', () => {
+  for (const students of [null, undefined, 'x', {}, { by_journey_step: null }, { by_journey_step: 'x' },
+    { by_journey_step: {} }, { by_journey_step: { 5: '2' } }, { by_journey_step: { 5: -1 } }, { by_journey_step: { 5: 1.5 } },
+    { by_journey_step: { 5: true } }, { progress: { hasCompletedPreparationPlan: 4 } }]) {
+    assert.equal(preparationPlanOpened(students), null, JSON.stringify(students));
+  }
+  assert.equal(preparationPlanOpened({ by_journey_step: { 5: 0 } }), 0, 'a genuine zero stays 0');
+});
+
+test('LOGIC-02: the dashboard tile and the user detail never present the legacy flag as opened or completed', () => {
+  const strip = (text) => text.split(/\r?\n/).filter((line) => !/^\s*\/\//.test(line)).join('\n');
+  const dashboard = strip(readFileSync(new URL('../pages/admin/AdminDashboard.jsx', import.meta.url), 'utf8'));
+  assert.match(dashboard, /<Tile label=\{PREPARATION_PLAN_OPENED_LABEL\} value=\{preparationPlanOpened\(students\)\} \/>/);
+  assert.doesNotMatch(dashboard, /hasCompletedPreparationPlan/);
+  const detail = strip(readFileSync(new URL('../pages/admin/AdminUserDetail.jsx', import.meta.url), 'utf8'));
+  assert.match(detail, /\[LEGACY_PLAN_FLAG_LABEL, formatYesNo\(profile\.progress\.has_completed_preparation_plan\)\]/);
+  assert.doesNotMatch(detail, /Preparation plan completed/);
+  assert.match(LEGACY_PLAN_FLAG_LABEL, /legacy; not verified completion/);
+  assert.doesNotMatch(String(preparationPlanOpened), /hasCompletedPreparationPlan|progress/, 'reads only the journey step');
+  assert.match(String(preparationPlanOpened), /by_journey_step/);
 });

@@ -41,6 +41,22 @@ export const resultsConfirmation = (students) => {
   return RESULTS_TILES.map(({ key, label }) => ({ key, label, value: count(section?.[key]) }));
 };
 
+// Preparation plan (M6-4 LOGIC-02). The "Opened preparation plan" tile counts students whose journey step is at least
+// 5 ("Preparation plan opened"). Step 5 is the highest journey step (firestore.rules allow integer steps 1-5 only) and
+// the server counts only integer steps 1-5 per step, everything else (missing, non-integer, out of range) as
+// `not_recorded`, so the step-5 count is exactly "currentStep >= 5" with malformed values excluded. It never uses the
+// legacy users.hasCompletedPreparationPlan flag: before LOGIC-02 the plan page set that flag merely by loading, so its
+// historical values do not show that anything was opened or completed. The release verifies no completion of
+// preparation activities.
+export const PREPARATION_PLAN_OPENED_LABEL = 'Opened preparation plan';
+export const preparationPlanOpened = (students) => {
+  const steps = students && typeof students === 'object' ? students.by_journey_step : undefined;
+  return count(steps && typeof steps === 'object' ? steps['5'] : undefined);
+};
+
+// The admin user detail shows the legacy flag only with this qualified label, never as verified completion.
+export const LEGACY_PLAN_FLAG_LABEL = 'Preparation plan flag (legacy; not verified completion)';
+
 // The admin user detail: one consistent description of the server-scored assessment (records.assessment).
 export const assessmentKind = (assessment) => {
   if (!assessment?.exists) return null;

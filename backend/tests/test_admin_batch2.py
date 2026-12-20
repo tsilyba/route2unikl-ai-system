@@ -411,6 +411,29 @@ class OverviewTests(Batch2TestCase):
         self.assertIn(("assessment_sessions", ("demonstration", "provider", "schemaVersion", "sessionId", "status", "uid")),
                       [(n, tuple(sorted(f))) for n, f in self.db.selects])
 
+    def test_preparation_plan_opened_is_journey_step_5_never_the_legacy_flag(self):
+        """M6-4 LOGIC-02: the dashboard's "Opened preparation plan" tile shows by_journey_step["5"] (step 5 is the
+        highest step, so this is currentStep >= 5). The legacy hasCompletedPreparationPlan flag never counts as
+        opened; missing or malformed steps count as not_recorded; the read writes nothing."""
+        for uid, step, flag in (("p1", 5, False), ("p2", 5, None), ("p3", 4, True), ("p4", 3, True),
+                                ("p5", None, True), ("p6", True, True), ("p7", "5", True), ("p8", 5.0, True),
+                                ("p9", 6, True), ("p10", 0, False)):
+            record = {"role": "spm_leaver", "hasViewedRecommendations": True}
+            if step is not None:
+                record["currentStep"] = step
+            if flag is not None:
+                record["hasCompletedPreparationPlan"] = flag
+            self.db.add("users", uid, record)
+        before = copy.deepcopy(self.db.collection("users").docs)
+        students = self.client.get("/api/admin/dashboard", headers=ADMIN).json()["students"]
+        self.assertEqual(students["by_journey_step"],
+                         {"1": 0, "2": 0, "3": 1, "4": 1, "5": 2, "not_recorded": 6})
+        self.assertEqual(students["by_journey_step"]["5"], 2, "p1 and p2 opened the plan; their flag is false or absent")
+        self.assertEqual(students["progress"]["hasCompletedPreparationPlan"], 7, "the legacy flag count differs")
+        self.assertEqual(self.db.commits, [], "the dashboard read writes nothing")
+        self.assertEqual(self.db.collection("users").docs, before, "every progress field preserved")
+        self.assertEqual(self.client.get("/api/admin/dashboard", headers=bearer("student-token")).status_code, 403)
+
     def test_an_unreadable_legacy_archive_makes_the_section_unavailable_never_zero(self):
         self.db.add("legacy_archive", "u9", {"schemaVersion": 2, "uid": "u9", "records": []})
         body = self.client.get("/api/admin/dashboard", headers=ADMIN).json()

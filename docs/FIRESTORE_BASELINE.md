@@ -101,6 +101,12 @@ deployed rule still allows the owner's delete (see W1 below; PROJECT_STATUS.md s
   `role`, `email` and `createdAt` cannot change. Unchanged fields in a full-document write are ignored.
 - Delete: allowed for the owner (accepted limitation W1, section 7).
 
+> **Progress field semantics (M6-4 LOGIC-02; NOT a rules or schema change).** `currentStep` 5 means "preparation plan
+> opened". `hasCompletedPreparationPlan` remains writable under these rules but is a legacy field with unreliable
+> historical semantics (the plan page used to set it merely by loading); the application no longer writes it and does
+> not verify plan completion. Historical values need a migration or deprecation decision before production
+> (PROJECT_STATUS.md section 5, "Student progress fields").
+
 **`results/{uid}`**, written by `ManualGradeEntry.jsx` and `UploadResults.jsx`:
 
 - Exactly `userId`, `email`, `results`, `updatedAt`, `status`, `recordType`, `verificationMethod`.

@@ -209,6 +209,22 @@ class PlanEndpointTests(RecommendationRouteTestCase):
         self.db.seed(STUDENT_UID, {"academicProfile": dict(profile(STRONG), revision=4)})
         self.assertEqual(self.plan().json()["evidence"]["profile_revision"], 4, "recomputed on every request")
 
+    def test_viewing_and_refreshing_plans_and_recommendations_write_nothing(self):
+        """M6-4 LOGIC-02: GET /preparation-plan and GET /recommendations are read-only. Repeated views (refreshes,
+        StrictMode double mounts) never write and never touch progress flags, academic records or other students."""
+        progress = {"currentStep": 4, "hasViewedRecommendations": True, "hasCompletedPreparationPlan": False}
+        self.db.docs[("users", STUDENT_UID)].update(progress)
+        self.db.seed_user(OTHER_STUDENT_UID, "form_4_5")
+        self.db.docs[("users", OTHER_STUDENT_UID)].update({"currentStep": 5, "hasCompletedPreparationPlan": True})
+        before = copy.deepcopy(self.db.docs)
+        for _ in range(3):
+            self.assertEqual(self.plan().status_code, 200)
+            self.assertEqual(self.client.get("/api/me/recommendations", headers=bearer("student-token")).status_code, 200)
+        self.assertEqual(self.db.writes, [], "no Firestore write of any kind")
+        self.assertEqual(self.db.docs, before, "every stored document unchanged, progress flags included")
+        self.assertEqual(self.client.get(PLAN_URL, params={"programId": IT}).status_code, 401, "authentication first")
+        self.assertEqual(self.db.writes, [])
+
     def test_read_failures_are_503_never_an_empty_or_partial_plan(self):
         """M5-1: safe failure. Programme or student-record read failures answer 503; nothing is built from defaults."""
         self.listing_error = repo.ProgramRepositoryUnavailable()

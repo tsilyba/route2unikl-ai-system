@@ -40,7 +40,7 @@ import {
   getConfirmation,
 } from '../../utils/adminAccountActions';
 import { AccountBadges, RequestErrorPanel } from './AdminUsers';
-import { assessmentKind, legacyAssessmentNotes } from '../../utils/adminStatistics';
+import { assessmentKind, LEGACY_PLAN_FLAG_LABEL, legacyAssessmentNotes } from '../../utils/adminStatistics';
 
 const NOT_FOUND = new AdminUsersRequestError(404, 'USER_NOT_FOUND');
 
@@ -399,7 +399,7 @@ const AdminUserDetail = () => {
                   ['Profile completed', formatYesNo(profile.progress.has_completed_profile)],
                   ['Results saved', formatYesNo(profile.progress.has_uploaded_results)],
                   ['Recommendations viewed', formatYesNo(profile.progress.has_viewed_recommendations)],
-                  ['Preparation plan completed', formatYesNo(profile.progress.has_completed_preparation_plan)],
+                  [LEGACY_PLAN_FLAG_LABEL, formatYesNo(profile.progress.has_completed_preparation_plan)],
                 ]}
               />
               {profile.student_type === 'legacy' && (

@@ -82,7 +82,10 @@ const PreparationPlan = () => {
         if (cancelled) return;
         setPlan(body);
         try {
-          await updateDoc(doc(db, 'users', user.uid), { currentStep: 5, hasCompletedPreparationPlan: true });
+          // Journey step 5 = "Preparation plan opened" (admin journey labels). Opening or refreshing the plan is NOT
+          // completing it (M6-4 LOGIC-02): hasCompletedPreparationPlan is never written here, and an existing value
+          // is left unchanged (updateDoc touches only currentStep).
+          await updateDoc(doc(db, 'users', user.uid), { currentStep: 5 });
         } catch {
           // progress tracking only
         }
