@@ -6,17 +6,18 @@ import { EmailAuthProvider, reauthenticateWithCredential, signOut } from 'fireba
 import { authFetch } from '../../utils/apiClient';
 import { SELF_DELETE_TEXT, describeReauthError, requestOwnAccountDeletion } from '../../utils/selfDeletion';
 import { canRequestSelfDeletion } from '../../utils/environmentCapabilities';
+import { saveProfileEdits } from '../../utils/profileEdit';
 
 // Student self-deletion is offered and attempted only where it is a capability (local emulators only;
 // M3D-0B.2 Step 2a). Everywhere else the page explains that it is not available yet.
 const SELF_DELETION_AVAILABLE = canRequestSelfDeletion(capabilities);
 
+const EMPTY_PROFILE = { name: '', email: '', role: '' };
+
 const Profile = () => {
-  const [userData, setUserData] = useState({
-    name: '',
-    email: '',
-    role: '',
-  });
+  const [userData, setUserData] = useState(EMPTY_PROFILE);
+  // The profile as read when the page opened (or last saved): the save sends only the owned fields that differ from it.
+  const [loadedProfile, setLoadedProfile] = useState(EMPTY_PROFILE);
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   // Account deletion (M3C): a protected backend workflow, local emulators only for now.
@@ -41,6 +42,7 @@ const Profile = () => {
 
         if (docSnap.exists()) {
           setUserData(docSnap.data());
+          setLoadedProfile(docSnap.data());
         }
         setLoading(false);
       }
@@ -48,14 +50,15 @@ const Profile = () => {
     fetchUserData();
   }, [user]);
 
-  // UPDATE: Save changes to Firestore
+  // UPDATE (M6-4 DATA-01): only the edited name is written, never the document read when the page opened, so journey
+  // progress and every other field changed elsewhere in the meantime are preserved.
   const handleUpdate = async (e) => {
     e.preventDefault();
     try {
-      const docRef = doc(db, "users", user.uid);
-      await updateDoc(docRef, userData);
+      const written = await saveProfileEdits({ db, doc, updateDoc }, user.uid, loadedProfile, userData);
+      setLoadedProfile({ ...loadedProfile, ...written });
       setIsEditing(false);
-      alert("Profile updated successfully! ✨");
+      alert(Object.keys(written).length ? "Profile updated successfully! ✨" : "No changes to save.");
     } catch (error) {
       console.error("Error updating profile:", error);
     }

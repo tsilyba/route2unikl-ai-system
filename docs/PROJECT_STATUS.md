@@ -463,11 +463,21 @@ The `users/{uid}` progress fields describe navigation, not achievement. Semantic
   it raises the stored step (plus only the page's own fields), and commits only if the document is unchanged since that
   read; otherwise it re-runs on the newer value. A stale tab or simultaneous writes therefore keep the highest step
   (tested against the emulator and rules: `firestore-tests` section 20). Limits: the rules do NOT enforce monotonic
-  progress (they still accept any integer 1–5), so a client that bypasses the writer can still lower it — notably the
-  Profile page's whole-document save (DATA-01, open) and copies of the app loaded before this change; progress remains
+  progress (they still accept any integer 1–5), so a client that bypasses the writer can still lower it — notably
+  copies of the app loaded before LOGIC-01/DATA-01 (the old Profile whole-document save); progress remains
   self-asserted UX data. A transaction needs a connection: offline, the step is not recorded (the Recommendations and
   plan pages ignore that; interest selection and the assessment show their existing error). Enforcing monotonic progress
   in `firestore.rules` would be a separate rules change (change procedure).
+- **Profile page save (DATA-01, local fix M6-4):** `Profile.jsx` used to save the WHOLE `users/{uid}` document it read
+  when it opened, so a value changed elsewhere afterwards (for example `currentStep` advanced in another tab) was
+  written back with its stale value; the rules allowed it because every progress field is owner-editable. The Profile
+  editor owns only `name` (email read-only, student type display only); every other field belongs to registration or
+  the journey pages. The save (`frontend/src/utils/profileEdit.js` `saveProfileEdits`) now sends only `{ name }`, and
+  only when it differs from the loaded value: an unchanged save writes nothing ("No changes to save."), so it cannot
+  replace newer data. Same-field edits in two tabs: the last saved name wins (no conflict workflow is defined). The page
+  never creates a profile; a missing profile still fails as before (the error is only logged, UX-03). Limits: the rules
+  still accept a whole-document write of allowed fields from an older or modified client (`firestore-tests` section 21);
+  restricting that would be a rules change (change procedure).
 - **`currentStep` 5 means "Preparation plan opened"**: the plan page records it after a plan loaded successfully
   (`PreparationPlan.jsx`). Step 5 is the highest step (`firestore.rules`: integer 1–5). The admin dashboard tile
   "Opened preparation plan" counts students at step 5 (`by_journey_step["5"]`, `frontend/src/utils/adminStatistics.js`

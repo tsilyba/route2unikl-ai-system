@@ -12,7 +12,8 @@
 //     Admin claim and queries);
 //   - no browser deletion of student documents (section 17, M3C / F-3);
 //   - no browser assessment writes (section 18, M5-2 / F-2);
-//   - journey progress never decreases through the app's transactional writer (section 20, M6-4 LOGIC-01).
+//   - journey progress never decreases through the app's transactional writer (section 20, M6-4 LOGIC-01);
+//   - the Profile page writes only the student's changed name, never a stale document (section 21, M6-4 DATA-01).
 //
 // Loaded by rules.test.mjs (npm test). Runs ONLY against the local Firestore emulator under a demo- project.
 
@@ -40,6 +41,7 @@ import {
   JourneyProfileMissingError,
   recordJourneyProgress,
 } from '../frontend/src/utils/journeyProgress.js';
+import { saveProfileEdits } from '../frontend/src/utils/profileEdit.js';
 import {
   ADMIN,
   LEGACY,
@@ -685,5 +687,110 @@ describe('20. Journey progress never decreases through the transactional writer 
     const ownBefore = await profileOf(STUDENT_A.uid);
     await assertFails(openPlan(dbAs(STUDENT_A)));
     assert.deepEqual(await profileOf(STUDENT_A.uid), ownBefore, 'a disabled account changes nothing');
+  });
+});
+
+// ------------------------------------------------------------------------------------------------------------------
+// 21. M6-4 DATA-01: the Profile page (frontend/src/utils/profileEdit.js, the code Profile.jsx runs) writes only the
+// student's changed `name`, never the document it loaded. The rules still accept a whole-document write of allowed
+// fields (last test), so the protection is the page's field-scoped save; journey progress keeps its transactional
+// writer (section 20).
+describe('21. The Profile save writes only the changed name, never a stale document (M6-4 DATA-01)', () => {
+  const saving = (db) => ({ db, doc, updateDoc });
+  const journey = (db) => ({ db, doc, runTransaction });
+  const profileOf = async (uid) => (await backendView(uid)).users;
+  const seedProfile = (uid, fields) => testEnv.withSecurityRulesDisabled((context) =>
+    updateDoc(doc(context.firestore(), 'users', uid), fields));
+  const openProfile = async (db, uid = STUDENT_A.uid) => (await getDoc(doc(db, 'users', uid))).data();
+  const LEGACY_FIELDS = { hasUploadedResults: true, hasCompletedPreparationPlan: false, legacyNote: 'older app field' };
+
+  it('a profile tab opened at step 2 saves a name edit after another tab reached step 5: only the name changes', async () => {
+    await seedProfile(STUDENT_A.uid, LEGACY_FIELDS);
+    const profileTab = dbAs(STUDENT_A);
+    const loaded = await openProfile(profileTab);
+    assert.equal(loaded.currentStep, 2);
+    const otherTab = dbAs(STUDENT_A);                       // the student continues the journey elsewhere
+    for (const [step, fields] of [[JOURNEY_STEP.ASSESSMENT_COMPLETED, {}],
+      [JOURNEY_STEP.RECOMMENDATIONS_VIEWED, { hasViewedRecommendations: true }], [JOURNEY_STEP.PREPARATION_PLAN_OPENED, {}]]) {
+      await assertSucceeds(recordJourneyProgress(journey(otherTab), STUDENT_A.uid, step, fields));
+    }
+    const advanced = await profileOf(STUDENT_A.uid);
+    assert.deepEqual(await assertSucceeds(saveProfileEdits(saving(profileTab), STUDENT_A.uid, loaded,
+      { ...loaded, name: 'Edited Name' })), { name: 'Edited Name' });
+    const after = await profileOf(STUDENT_A.uid);
+    assert.deepEqual(after, { ...advanced, name: 'Edited Name' }, 'only the name changed');
+    assert.equal(after.currentStep, 5);
+    assert.equal(after.hasViewedRecommendations, true);
+    assert.equal(after.hasCompletedPreparationPlan, false, 'legacy flag unchanged (LOGIC-02)');
+    assert.deepEqual(after.chosenInterests, ['Computing & Digital Technology']);
+    assert.equal(after.hasUploadedResults, true);
+    assert.equal(after.legacyNote, 'older app field');
+  });
+
+  it('saving an unchanged profile writes nothing, so newer data (progress or a name saved elsewhere) survives', async () => {
+    const profileTab = dbAs(STUDENT_A);
+    const loaded = await openProfile(profileTab);
+    await assertSucceeds(recordJourneyProgress(journey(dbAs(STUDENT_A)), STUDENT_A.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED));
+    const otherTab = dbAs(STUDENT_A);
+    await assertSucceeds(saveProfileEdits(saving(otherTab), STUDENT_A.uid, await openProfile(otherTab),
+      { name: 'Saved Elsewhere' }));
+    const before = await profileOf(STUDENT_A.uid);
+    assert.deepEqual(await assertSucceeds(saveProfileEdits(saving(profileTab), STUDENT_A.uid, loaded, { ...loaded })), {});
+    assert.deepEqual(await profileOf(STUDENT_A.uid), before);
+  });
+
+  it('two tabs editing the name: the last saved name wins, and nothing else changes', async () => {
+    const [tab1, tab2] = [dbAs(STUDENT_A), dbAs(STUDENT_A)];
+    const [loaded1, loaded2] = [await openProfile(tab1), await openProfile(tab2)];
+    await saveProfileEdits(saving(tab1), STUDENT_A.uid, loaded1, { ...loaded1, name: 'First' });
+    await saveProfileEdits(saving(tab2), STUDENT_A.uid, loaded2, { ...loaded2, name: 'Second' });
+    const after = await profileOf(STUDENT_A.uid);
+    assert.deepEqual(after, { ...loaded1, name: 'Second' });
+  });
+
+  it('a missing profile is never created by the Profile save', async () => {
+    const db = dbAs(NEW_STUDENT);
+    const empty = { name: '', email: '', role: '' };         // the page defaults when no profile exists
+    assert.deepEqual(await saveProfileEdits(saving(db), NEW_STUDENT.uid, empty, { ...empty }), {});
+    await assert.rejects(saveProfileEdits(saving(db), NEW_STUDENT.uid, empty, { ...empty, name: 'Typed' }),
+      (error) => error.code === 'not-found' || error.code === 'permission-denied');
+    assert.equal(await profileOf(NEW_STUDENT.uid), null);
+  });
+
+  it('another student\'s profile cannot be changed, and the rules and account guard still apply', async () => {
+    const otherBefore = await profileOf(STUDENT_B.uid);
+    const loaded = { name: 'x' };
+    await assertFails(saveProfileEdits(saving(dbAs(STUDENT_A)), STUDENT_B.uid, loaded, { name: 'Hijack' }));
+    await assertFails(saveProfileEdits(saving(adminDb()), STUDENT_B.uid, loaded, { name: 'Hijack' }));
+    await assertFails(saveProfileEdits(saving(anonDb()), STUDENT_B.uid, loaded, { name: 'Hijack' }));
+    assert.deepEqual(await profileOf(STUDENT_B.uid), otherBefore);
+    const own = await openProfile(dbAs(STUDENT_A));
+    await assertFails(saveProfileEdits(saving(dbAs(STUDENT_A)), STUDENT_A.uid, own, { name: '' }));
+    await assertFails(saveProfileEdits(saving(dbAs(STUDENT_A)), STUDENT_A.uid, own, { name: 'x'.repeat(101) }));
+    await setAccessRecord(STUDENT_A.uid, { state: 'disabled', version: 2 });
+    await assertFails(saveProfileEdits(saving(dbAs(STUDENT_A)), STUDENT_A.uid, own, { name: 'Disabled Edit' }));
+    assert.deepEqual(await profileOf(STUDENT_A.uid), own, 'nothing changed');
+  });
+
+  it('after a Profile save, LOGIC-01 and LOGIC-02 hold: revisits keep step 5, the legacy flag is untouched', async () => {
+    await seedProfile(STUDENT_A.uid, { currentStep: 5, hasCompletedPreparationPlan: true });
+    const tab = dbAs(STUDENT_A);
+    const loaded = await openProfile(tab);
+    await saveProfileEdits(saving(tab), STUDENT_A.uid, loaded, { ...loaded, name: 'After Save' });
+    await recordJourneyProgress(journey(tab), STUDENT_A.uid, JOURNEY_STEP.RECOMMENDATIONS_VIEWED,
+      { hasViewedRecommendations: true });
+    await recordJourneyProgress(journey(tab), STUDENT_A.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED);
+    const after = await profileOf(STUDENT_A.uid);
+    assert.equal(after.currentStep, 5);
+    assert.equal(after.hasCompletedPreparationPlan, true);
+    assert.equal(after.name, 'After Save');
+  });
+
+  it('limitation: the rules still accept the old whole-document save of allowed fields (why the page fix matters)', async () => {
+    const staleTab = dbAs(STUDENT_A);
+    const stale = await openProfile(staleTab);               // step 2
+    await recordJourneyProgress(journey(dbAs(STUDENT_A)), STUDENT_A.uid, JOURNEY_STEP.PREPARATION_PLAN_OPENED);
+    await assertSucceeds(updateDoc(doc(staleTab, 'users', STUDENT_A.uid), { ...stale, name: 'Old Client' }));
+    assert.equal((await profileOf(STUDENT_A.uid)).currentStep, 2, 'a pre-DATA-01 client can still lower the step');
   });
 });
