@@ -158,6 +158,123 @@ class ApplyTests(unittest.TestCase):
         self.assertEqual(self.provision.call_count, 3)
 
 
+class TargetedTests(unittest.TestCase):
+    """M6-3F LC-1: --only-uid / --expect-email / --expect-create-count. ACCOUNTS has THREE accounts without a record
+    (student-new, student-disabled-new, admin-new): a targeted run must never create the other two."""
+    EMAIL = "r2u-staging-disposable-1@example.test"
+
+    def setUp(self):
+        self.inspect = mock.patch.object(backfill, "inspect").start()
+        self.provision = mock.patch.object(access, "provision_access_record").start()
+        self.get_user = mock.patch.object(backfill.firebase_auth, "get_user").start()
+        self.addCleanup(mock.patch.stopall)
+        before = backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)
+        after = backfill.build_plan(PROJECT, "emulator", ACCOUNTS, {**RECORDS, "student-new": valid("active")}, PROFILES)
+        self.inspect.side_effect = [before, after]
+        self.get_user.side_effect = lambda uid: mock.Mock(uid=uid, email=self.EMAIL.upper() if uid == "student-new"
+                                                          else "someone-else@example.test")
+        self.provision.side_effect = lambda uid: access.ProvisionResult(uid, True, valid("active"), ())
+
+    def apply(self, uid="student-new", email=EMAIL, count=1):
+        return backfill.apply(PROJECT, PROJECT, None, uid, email, count)
+
+    def test_correct_uid_with_a_missing_record_creates_exactly_that_record_and_no_other(self):
+        result = self.apply()
+        self.provision.assert_called_once_with("student-new")
+        self.assertEqual((result["created"], result["already_present"], result["failed"]), (1, 0, 0))
+        self.assertEqual(result["target"]["before"], {"reference": backfill.reference("student-new"),
+                                                      "category": backfill.CREATE, "would_create": True})
+        self.assertEqual(result["target"]["after"]["category"], backfill.OK)
+        self.assertNotIn("student-new", json.dumps(result))
+        self.assertNotIn(self.EMAIL, json.dumps(result).lower())
+
+    def test_unrelated_accounts_without_records_are_never_written(self):
+        self.apply()
+        written = [c.args[0] for c in self.provision.call_args_list]
+        self.assertEqual(written, ["student-new"])
+        self.assertNotIn("student-disabled-new", written)
+        self.assertNotIn("admin-new", written)
+
+    def test_an_unknown_uid_is_refused_before_any_write(self):
+        self.get_user.side_effect = backfill.firebase_auth.UserNotFoundError("no user")
+        with self.assertRaises(backfill.BackfillRefused) as ctx:
+            self.apply(uid="no-such-uid")
+        self.assertIn("names no Firebase Authentication account", str(ctx.exception))
+        self.provision.assert_not_called()
+
+    def test_an_unreadable_target_is_refused_before_any_write(self):
+        self.get_user.side_effect = RuntimeError("network down")
+        with self.assertRaises(backfill.BackfillRefused):
+            self.apply()
+        self.provision.assert_not_called()
+
+    def test_an_email_mismatch_is_refused_before_any_write(self):
+        for uid, email in (("student-new", "r2u-staging-disposable-2@example.test"), ("student-disabled-new", self.EMAIL)):
+            with self.subTest(uid=uid, email=email):
+                self.inspect.side_effect = [backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)]
+                with self.assertRaises(backfill.BackfillRefused) as ctx:
+                    self.apply(uid=uid, email=email)
+                self.assertIn("is not the --expect-email address", str(ctx.exception))
+        self.get_user.side_effect = lambda uid: mock.Mock(uid=uid, email=None)
+        self.inspect.side_effect = [backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)]
+        with self.assertRaises(backfill.BackfillRefused):
+            self.apply()
+        self.provision.assert_not_called()
+
+    def test_an_incorrect_expected_count_is_refused_before_any_write(self):
+        for count in (0, 2, 3):
+            with self.subTest(count=count):
+                self.inspect.side_effect = [backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)]
+                with self.assertRaises(backfill.BackfillRefused) as ctx:
+                    self.apply(count=count)
+                self.assertIn("not --expect-create-count", str(ctx.exception))
+        self.provision.assert_not_called()
+
+    def test_a_target_that_already_has_a_record_is_never_rewritten(self):
+        self.get_user.side_effect = lambda uid: mock.Mock(uid=uid, email=self.EMAIL)
+        plan = backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)
+        self.inspect.side_effect = [plan]
+        with self.assertRaises(backfill.BackfillRefused):
+            self.apply(uid="student-ok", count=1)            # it would create 0, not 1
+        self.inspect.side_effect = [plan, plan]
+        result = self.apply(uid="student-ok", count=0)       # explicit no-op: nothing is written
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["target"]["before"]["category"], backfill.OK)
+        self.provision.assert_not_called()
+
+    def test_incomplete_or_malformed_targeting_is_refused_before_firebase_is_touched(self):
+        cases = [("student-new", None, 1), ("student-new", "no-at-sign", 1), ("student-new", self.EMAIL, None),
+                 (" student-new", self.EMAIL, 1), ("", self.EMAIL, 1), ("student-new", self.EMAIL, -1),
+                 (None, self.EMAIL, None)]
+        for uid, email, count in cases:
+            with self.subTest(uid=uid, email=email, count=count), self.assertRaises(backfill.BackfillRefused):
+                backfill.apply(PROJECT, PROJECT, None, uid, email, count)
+        self.inspect.assert_not_called()
+        self.get_user.assert_not_called()
+        self.provision.assert_not_called()
+
+    def test_expected_count_also_guards_an_untargeted_apply_and_the_general_behaviour_is_unchanged(self):
+        self.inspect.side_effect = [backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)]
+        with self.assertRaises(backfill.BackfillRefused):
+            backfill.apply(PROJECT, PROJECT, None, None, None, 1)
+        self.provision.assert_not_called()
+        plan = backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)
+        self.inspect.side_effect = [plan, plan]
+        result = backfill.apply(PROJECT, PROJECT)              # no new option: every missing record, as before
+        self.assertEqual(result["created"], 3)
+        self.assertNotIn("target", result)
+        self.get_user.assert_not_called()
+
+    def test_a_targeted_apply_outside_the_emulator_still_needs_the_writer_identity(self):
+        from core import firebase as core_firebase
+        with mock.patch.object(core_firebase, "initialized_config",
+                               return_value=mock.Mock(project_id=PROJECT, mode="staging")):
+            with self.assertRaises(backfill.BackfillRefused) as ctx:
+                self.apply()
+        self.assertIn("--expect-service-account", str(ctx.exception))
+        self.provision.assert_not_called()
+
+
 class CommandLineTests(unittest.TestCase):
     def run_main(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -199,6 +316,47 @@ class CommandLineTests(unittest.TestCase):
             self.assertEqual((code, out), (backfill.EXIT_REFUSED, ""))
             self.assertIn("not the --expect-service-account identity", err)
             provision.assert_not_called()
+
+    def test_targeted_dry_run_and_apply_from_the_command_line(self):
+        email = TargetedTests.EMAIL
+        before = backfill.build_plan(PROJECT, "emulator", ACCOUNTS, RECORDS, PROFILES)
+        after = backfill.build_plan(PROJECT, "emulator", ACCOUNTS, {**RECORDS, "student-new": valid("active")}, PROFILES)
+        get_user = lambda uid: mock.Mock(uid=uid, email=email)
+        with mock.patch.object(backfill, "inspect", return_value=before), \
+                mock.patch.object(backfill.firebase_auth, "get_user", side_effect=get_user), \
+                mock.patch.object(access, "provision_access_record") as provision:
+            code, out, _ = self.run_main("--expect-project", PROJECT, "--only-uid", "student-new",
+                                         "--expect-email", email, "--expect-create-count", "1")
+            provision.assert_not_called()
+            report = json.loads(out)
+            self.assertEqual((report["action"], report["planned_creates"]), ("dry_run", 1))
+            self.assertEqual(report["target"]["would_create"], True)
+            self.assertNotIn("student-new", out)
+            self.assertNotIn(email, out)
+            code, out, err = self.run_main("--expect-project", PROJECT, "--only-uid", "student-new",
+                                           "--expect-email", email, "--expect-create-count", "2")
+            self.assertEqual((code, out), (backfill.EXIT_REFUSED, ""))
+            self.assertIn("not --expect-create-count 2", err)
+            code, _, err = self.run_main("--expect-project", PROJECT, "--expect-email", email)
+            self.assertEqual(code, backfill.EXIT_REFUSED)
+            self.assertIn("only valid together with --only-uid", err)
+            provision.assert_not_called()
+        with mock.patch.object(backfill, "inspect", side_effect=[before, after]), \
+                mock.patch.object(backfill.firebase_auth, "get_user", side_effect=get_user), \
+                mock.patch.object(access, "provision_access_record",
+                                  side_effect=lambda uid: access.ProvisionResult(uid, True, valid("active"), ())) as provision:
+            code, out, _ = self.run_main("--expect-project", PROJECT, "--apply", "--confirm-project", PROJECT,
+                                         "--only-uid", "student-new", "--expect-email", email, "--expect-create-count", "1")
+        provision.assert_called_once_with("student-new")
+        self.assertEqual(json.loads(out)["created"], 1)
+        with mock.patch.object(backfill, "inspect") as inspect, \
+                mock.patch.object(access, "provision_access_record") as provision:
+            code, _, err = self.run_main("--expect-project", PROJECT, "--apply", "--confirm-project", PROJECT,
+                                         "--only-uid", "student-new", "--expect-email", email)
+        self.assertEqual(code, backfill.EXIT_REFUSED)
+        self.assertIn("needs --expect-create-count", err)
+        inspect.assert_not_called()
+        provision.assert_not_called()
 
     def test_reports_go_outside_the_repository_and_never_overwrite(self):
         code, _, err = self.run_main("--expect-project", PROJECT, "--report", str(BACKEND_DIR / "report.json"))

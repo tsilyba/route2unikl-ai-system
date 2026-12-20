@@ -49,6 +49,7 @@ REQUIRED_MODULES = (
     "test_production_rehearsal_disposable_emulator",
     "test_admin_authorisation_emulator",
     "test_account_access_backfill_emulator",
+    "test_account_access_backfill_targeted_emulator",
     "test_admin_student_integration_emulator",
     "test_account_access_service",
     "test_account_actions_emulator",

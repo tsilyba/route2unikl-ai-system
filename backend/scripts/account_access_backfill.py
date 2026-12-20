@@ -14,6 +14,12 @@ From backend/, with the Firebase environment of the target project (CLAUDE.md "B
         APPLY: creates ONLY the missing records, one create-only write each, through
         services/account_access_service.provision_access_record (state taken from Firebase Authentication at that
         moment: 'active' for an enabled account, 'disabled' for a disabled one). Then re-reads and reports again.
+    Targeted (M6-3F LC-1): add  --only-uid <uid> --expect-email <email> --expect-create-count <n>  (all three are
+        required together with --apply; a dry run needs --only-uid with --expect-email): ONLY that Firebase
+        Authentication account is considered for a write. Before any write the account must exist and its e-mail must
+        equal --expect-email (case-insensitive), and the number of records the run would create must equal
+        --expect-create-count; otherwise the run is refused and writes nothing. Records of every other account are
+        never created, even when they are missing. --expect-create-count also guards an untargeted apply.
 
 Guarantees:
   * Explicit project identity: the Firebase configuration is validated by core/firebase.py (mode, project, emulator
@@ -191,17 +197,73 @@ def inspect(expect_project: str, expect_service_account: Optional[str] = None) -
                       read_profile_ids(db))
 
 
+def _check_target_arguments(only_uid: Optional[str], expect_email: Optional[str],
+                            expect_create_count: Optional[int], applying: bool) -> None:
+    """Fail closed on an incomplete or malformed targeting request, before Firebase is touched."""
+    if only_uid is None:
+        if expect_email is not None:
+            raise BackfillRefused("--expect-email is only valid together with --only-uid.")
+    else:
+        if not isinstance(only_uid, str) or not only_uid.strip() or only_uid != only_uid.strip():
+            raise BackfillRefused("--only-uid must be a non-empty uid without surrounding spaces.")
+        if not isinstance(expect_email, str) or "@" not in expect_email:
+            raise BackfillRefused("--only-uid needs --expect-email (the approved e-mail of that account).")
+        if applying and expect_create_count is None:
+            raise BackfillRefused("A targeted --apply needs --expect-create-count.")
+    if expect_create_count is not None and (type(expect_create_count) is not int or expect_create_count < 0):
+        raise BackfillRefused("--expect-create-count must be a whole number of 0 or more.")
+
+
+def _verify_target(only_uid: str, expect_email: str) -> None:
+    """Read-only: the target exists in Firebase Authentication and carries the approved e-mail."""
+    try:
+        user = firebase_auth.get_user(only_uid)
+    except firebase_auth.UserNotFoundError:
+        raise BackfillRefused("--only-uid names no Firebase Authentication account.") from None
+    except Exception as exc:
+        raise BackfillRefused(f"The --only-uid account could not be read ({type(exc).__name__}).") from None
+    if not isinstance(user.email, str) or user.email.strip().lower() != expect_email.strip().lower():
+        raise BackfillRefused("The --only-uid account's e-mail is not the --expect-email address.")
+
+
+def planned_creates(plan: Plan, only_uid: Optional[str]) -> List[str]:
+    """The uids this run may write: every missing record, or only the target's when --only-uid is given."""
+    return list(plan.to_create) if only_uid is None else [uid for uid in plan.to_create if uid == only_uid]
+
+
+def target_summary(plan: Plan, only_uid: str) -> Dict[str, Any]:
+    ref = reference(only_uid)
+    category = next((name for name, refs in sorted(plan.by_category.items()) if ref in refs), None)
+    return {"reference": ref, "category": category, "would_create": only_uid in plan.to_create}
+
+
+def _guarded_plan(plan: Plan, only_uid: Optional[str], expect_email: Optional[str],
+                  expect_create_count: Optional[int]) -> List[str]:
+    """Verify the target (if any) and the expected count; return the uids to create. Raises BackfillRefused."""
+    if only_uid is not None:
+        _verify_target(only_uid, expect_email)
+    planned = planned_creates(plan, only_uid)
+    if expect_create_count is not None and len(planned) != expect_create_count:
+        raise BackfillRefused(f"The run would create {len(planned)} record(s), not --expect-create-count "
+                              f"{expect_create_count}.")
+    return planned
+
+
 def apply(expect_project: str, confirm_project: Optional[str],
-          expect_service_account: Optional[str] = None) -> Dict[str, Any]:
-    """Create the missing records (create-only). Returns {created, already_present, failed, before, after}."""
+          expect_service_account: Optional[str] = None, only_uid: Optional[str] = None,
+          expect_email: Optional[str] = None, expect_create_count: Optional[int] = None) -> Dict[str, Any]:
+    """Create the missing records (create-only). Returns {created, already_present, failed, before, after}.
+    With only_uid, only that account's record can be created (see the module docstring)."""
     if confirm_project != expect_project:
         raise BackfillRefused("--apply needs --confirm-project equal to --expect-project.")
+    _check_target_arguments(only_uid, expect_email, expect_create_count, applying=True)
     before = inspect(expect_project, expect_service_account)
     config = core_firebase.initialized_config()
     if config is not None and config.mode != core_firebase.EMULATOR_MODE and not expect_service_account:
         raise BackfillRefused("--apply outside emulator mode needs --expect-service-account (the writer identity).")
+    planned = _guarded_plan(before, only_uid, expect_email, expect_create_count)
     created, already_present, failed = 0, 0, 0
-    for uid in before.to_create:
+    for uid in planned:
         try:
             result = access.provision_access_record(uid)
         except access.AccountAccessError as exc:
@@ -213,8 +275,11 @@ def apply(expect_project: str, confirm_project: Optional[str],
         else:
             already_present += 1           # created concurrently by another writer: left unchanged
     after = inspect(expect_project, expect_service_account)
-    return {"created": created, "already_present": already_present, "failed": failed,
-            "before": before.summary(), "after": after.summary()}
+    result = {"created": created, "already_present": already_present, "failed": failed,
+              "before": before.summary(), "after": after.summary()}
+    if only_uid is not None:
+        result["target"] = {"before": target_summary(before, only_uid), "after": target_summary(after, only_uid)}
+    return result
 
 
 def _write_report(path: Optional[str], report: Dict[str, Any]) -> None:
@@ -235,6 +300,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--confirm-project")
     parser.add_argument("--report")
     parser.add_argument("--expect-service-account")
+    parser.add_argument("--only-uid")
+    parser.add_argument("--expect-email")
+    parser.add_argument("--expect-create-count", type=int)
     args = parser.parse_args(argv)
     try:
         if args.report:
@@ -242,12 +310,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             if REPOSITORY_DIR.resolve() in _write_report_check.parents or _write_report_check.exists():
                 raise BackfillRefused("--report must be a new file outside the Route2UniKL repository.")
         if args.apply:
-            result = apply(args.expect_project, args.confirm_project, args.expect_service_account)
+            result = apply(args.expect_project, args.confirm_project, args.expect_service_account,
+                           args.only_uid, args.expect_email, args.expect_create_count)
             report = {"action": "apply", **result}
             ready = result["after"]["ready_for_hardened_rules"] and result["failed"] == 0
         else:
+            _check_target_arguments(args.only_uid, args.expect_email, args.expect_create_count, applying=False)
             plan = inspect(args.expect_project, args.expect_service_account)
-            report = {"action": "dry_run", **plan.summary()}
+            planned = _guarded_plan(plan, args.only_uid, args.expect_email, args.expect_create_count)
+            report = {"action": "dry_run", **plan.summary(), "planned_creates": len(planned)}
+            if args.only_uid is not None:
+                report["target"] = target_summary(plan, args.only_uid)
             ready = plan.ready
         _write_report(args.report, report)
     except BackfillRefused as exc:
