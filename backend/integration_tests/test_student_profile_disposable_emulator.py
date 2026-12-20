@@ -177,6 +177,10 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
         self.assertIsInstance(profile["updatedAt"], datetime.datetime)          # real server timestamp
         self.assertEqual((doc["userId"], doc["email"], doc["status"]), (STUDENT_UID, "student@example.test",
                                                                         "manual_entry"))
+        # M6-4 DATA-03: an SPM leaver's mirror is labelled as self-reported SPM results, never predicted grades.
+        self.assertEqual((doc["recordType"], doc["verificationMethod"]), ("SELF_REPORTED_SPM_RESULTS", "MANUAL_ENTRY"))
+        self.assertEqual(set(doc) - {"academicProfile"}, {"userId", "email", "results", "updatedAt", "status",
+                                                          "recordType", "verificationMethod"})
         self.assertEqual(doc["results"][0], {"subject": "BAHASA MELAYU", "grade": "A"})
         self.assertIsNone(stored(OTHER_STUDENT_UID))
         # The legacy recommender still reads the mirrored fields.
@@ -288,6 +292,9 @@ class StudentProfileDisposableEmulatorTests(unittest.TestCase):
                          ("not_listed", True))
         self.assertEqual(stored(SCHOOL_UID)["academicProfile"]["evidenceType"], "current_school_grades")
         self.assertEqual(stored(STUDENT_UID)["academicProfile"]["evidenceType"], "actual_spm")
+        # M6-4 DATA-03: school grades keep the predicted-grades label.
+        self.assertEqual((stored(SCHOOL_UID)["recordType"], stored(SCHOOL_UID)["verificationMethod"]),
+                         ("PREDICTED_GRADES", "MANUAL_ENTRY"))
         self.assertEqual(self.client.post(f"{URL}/ocr-draft/simulate", headers=SCHOOL).status_code, 422)
 
     def test_09_ocr_consent_and_reading_with_a_mocked_permitted_provider(self):

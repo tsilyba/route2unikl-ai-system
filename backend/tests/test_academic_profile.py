@@ -278,8 +278,9 @@ class SaveTests(ProfileTestCase):
         self.assertEqual((profile["schemaVersion"], profile["revision"], profile["source"], profile["intendedIntake"]),
                          (1, 1, "manual_entry", "2027-JUL"))
         self.assertIsInstance(profile["updatedAt"], datetime.datetime)
+        # M6-4 DATA-03: an SPM leaver's results are self-reported actual SPM results, never predicted grades.
         self.assertEqual((stored["status"], stored["recordType"], stored["verificationMethod"]),
-                         ("manual_entry", "PREDICTED_GRADES", "MANUAL_ENTRY"))
+                         ("manual_entry", "SELF_REPORTED_SPM_RESULTS", "MANUAL_ENTRY"))
         self.assertEqual(stored["results"][0], {"subject": "BAHASA MELAYU", "grade": "A"})
         # The current (legacy) recommender reads the mirrored list unchanged.
         self.assertEqual(legacy.resolve_results(stored["results"]),
@@ -493,6 +494,90 @@ class EvidenceClassificationTests(ProfileTestCase):
         self.db.seed_user(STUDENT_UID, "form_4_5")
         readiness = self.get()["readiness"]
         self.assertEqual((readiness["state"], readiness["assessment"]["allowed"]), ("needs_correction", False))
+
+
+class LegacyMirrorRecordTypeTests(ProfileTestCase):
+    """M6-4 DATA-03: the legacy mirror's recordType follows academicProfile.evidenceType; status and
+    verificationMethod stay the self-reported manual-entry values; the seven-field mirror shape is unchanged."""
+    MIRROR_FIELDS = {"userId", "email", "results", "updatedAt", "status", "recordType", "verificationMethod"}
+    OFFICIAL = {"userId": STUDENT_UID, "email": "student@example.test", "status": "verified",
+                "recordType": "OFFICIAL_SPM_CERT", "verificationMethod": "AI_OCR_GEMINI",
+                "results": [{"subject": "BAHASA MELAYU", "grade": "A"}],
+                "updatedAt": datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)}
+
+    def mirror(self, stored):
+        return (stored["status"], stored["recordType"], stored["verificationMethod"])
+
+    def test_actual_spm_manual_entry_is_self_reported_spm_results(self):
+        self.assertEqual(self.save().status_code, 200)
+        stored = self.db.doc()
+        self.assertEqual(stored["academicProfile"]["evidenceType"], "actual_spm", "canonical value unchanged")
+        self.assertEqual(self.mirror(stored), ("manual_entry", "SELF_REPORTED_SPM_RESULTS", "MANUAL_ENTRY"))
+        self.assertNotEqual(stored["recordType"], "PREDICTED_GRADES")
+        self.assertEqual(set(stored), self.MIRROR_FIELDS | {"academicProfile"}, "the seven mirror fields, nothing else")
+
+    def test_form_4_5_school_grades_remain_predicted_grades(self):
+        self.db.seed_user(STUDENT_UID, "form_4_5")
+        self.assertEqual(self.save(exam_year=2027, intended_intake=profiles.INTAKE_NOT_LISTED).status_code, 200)
+        stored = self.db.doc()
+        self.assertEqual(stored["academicProfile"]["evidenceType"], "current_school_grades")
+        self.assertEqual(self.mirror(stored), ("manual_entry", "PREDICTED_GRADES", "MANUAL_ENTRY"))
+        self.assertEqual(set(stored), self.MIRROR_FIELDS | {"academicProfile"})
+
+    def test_the_mirror_is_built_from_the_evidence_type_only(self):
+        cleaned = profiles.validate_submission(payload(), "actual_spm")
+        self.assertEqual(profiles._legacy_mirror(STUDENT_UID, "s@example.test", cleaned)["recordType"],
+                         "SELF_REPORTED_SPM_RESULTS")
+        school = profiles.validate_submission(payload(exam_year=2027, intended_intake=None), "current_school_grades")
+        self.assertEqual(profiles._legacy_mirror(STUDENT_UID, "s@example.test", school)["recordType"], "PREDICTED_GRADES")
+        self.assertEqual(profiles.RECORD_TYPE_BY_EVIDENCE, {"actual_spm": "SELF_REPORTED_SPM_RESULTS",
+                                                            "current_school_grades": "PREDICTED_GRADES"})
+
+    def test_an_unsupported_evidence_type_is_refused_never_defaulted_to_predicted_grades(self):
+        for evidence in (None, "", "other", "ACTUAL_SPM", "official_spm"):
+            with self.subTest(evidence=evidence):
+                cleaned = {**profiles.validate_submission(payload(), "actual_spm"), "evidenceType": evidence}
+                with self.assertRaises(profiles.AcademicProfileError) as ctx:
+                    profiles._legacy_mirror(STUDENT_UID, "s@example.test", cleaned)
+                self.assertEqual(ctx.exception.code, profiles.STUDENT_TYPE_UNKNOWN)
+        original = profiles.validate_submission
+        with mock.patch.object(profiles, "validate_submission",
+                               side_effect=lambda p, e: {**original(p, e), "evidenceType": "other"}):
+            response = self.save()
+        self.assertEqual((response.status_code, response.json()["detail"]["code"]), (409, "STUDENT_TYPE_UNKNOWN"))
+        self.assertEqual(self.db.writes, [], "refused before anything was written")
+
+    def test_official_certificate_legacy_labels_are_archived_verbatim_and_never_reused(self):
+        self.db.seed(STUDENT_UID, self.OFFICIAL)
+        self.assertIsNone(self.get()["profile"])
+        self.assertEqual(self.db.doc(), self.OFFICIAL, "reading never relabels a legacy record")
+        self.assertEqual(self.save().status_code, 200)
+        archived = self.db.docs[("legacy_archive", STUDENT_UID)]["records"][0]["data"]
+        self.assertEqual(self.mirror(archived), ("verified", "OFFICIAL_SPM_CERT", "AI_OCR_GEMINI"), "kept verbatim")
+        self.assertEqual(self.mirror(self.db.doc()), ("manual_entry", "SELF_REPORTED_SPM_RESULTS", "MANUAL_ENTRY"),
+                         "the confirmed profile never claims official verification")
+
+    def test_a_later_save_keeps_the_archive_revision_and_concurrency_rules(self):
+        self.db.seed(STUDENT_UID, self.OFFICIAL)
+        self.assertEqual(self.save().status_code, 200)
+        archive = copy.deepcopy(self.db.docs[("legacy_archive", STUDENT_UID)])
+        self.assertEqual(self.save(expected_revision=0).status_code, 409, "a stale revision is refused")
+        writes = list(self.db.writes)
+        self.assertEqual(self.save(expected_revision=1).status_code, 200)
+        stored = self.db.doc()
+        self.assertEqual((stored["academicProfile"]["revision"], stored["recordType"]), (2, "SELF_REPORTED_SPM_RESULTS"))
+        self.assertEqual(self.db.docs[("legacy_archive", STUDENT_UID)], archive, "the archive is never rewritten")
+        self.assertEqual(self.db.writes[len(writes):], [("update", "results", STUDENT_UID)])
+        self.assertEqual([r["grade"] for r in stored["academicProfile"]["results"]],
+                         [r["grade"] for r in payload()["results"]], "academic data preserved unchanged")
+
+    def test_a_confirmed_result_slip_reading_is_self_reported_spm_results_too(self):
+        self.client.post(f"{URL}/ocr-draft/simulate", headers=STUDENT)
+        self.client.post(f"{URL}/ocr-draft/confirm", headers=STUDENT, json=payload())
+        stored = self.db.doc()
+        self.assertEqual(stored["academicProfile"]["source"], "ocr_confirmed")
+        self.assertEqual(self.mirror(stored), ("manual_entry", "SELF_REPORTED_SPM_RESULTS", "MANUAL_ENTRY"),
+                         "verificationMethod unchanged: OCR behaviour is not altered by DATA-03")
 
 
 class SchoolGradesTests(ProfileTestCase):

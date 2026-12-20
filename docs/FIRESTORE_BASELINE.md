@@ -110,6 +110,27 @@ deployed rule still allows the owner's delete (see W1 below; PROJECT_STATUS.md s
   `MANUAL_ENTRY`) or (`verified`, `OFFICIAL_SPM_CERT`, `AI_OCR_GEMINI`).
 - The contents of each entry in `results` are not validated.
 
+> **Backend-written mirror labels (M6-4 DATA-03, local code fix; NOT a rules change).** The bullets above validate
+> legacy BROWSER writes under the deployed rules only; the repository rules deny every browser write to `results`, and
+> the backend (Admin SDK, `services/academic_profile_service.py`) is the only writer of new records. With every
+> academic-profile save the backend writes the same seven mirror fields, with `status: manual_entry` and
+> `verificationMethod: MANUAL_ENTRY` always, and `recordType` derived from `academicProfile.evidenceType`:
+> `actual_spm` → `SELF_REPORTED_SPM_RESULTS`; `current_school_grades` → `PREDICTED_GRADES`; any other evidence type is
+> refused before anything is written. Neither label means independent verification; `OFFICIAL_SPM_CERT` /
+> `AI_OCR_GEMINI` remain old self-asserted values (kept verbatim in `legacy_archive`) and are never written by the
+> backend. Status: local code fix done; the existing staging record `results/<s4>` still carries `PREDICTED_GRADES`
+> (correction pending separate approval); production compatibility and migration pending.
+>
+> Remaining considerations:
+> - **OCR-confirmed results.** A confirmed result-slip reading (`academicProfile.source: ocr_confirmed`) of SPM results
+>   currently receives `recordType: SELF_REPORTED_SPM_RESULTS` and `verificationMethod: MANUAL_ENTRY`. OCR is currently
+>   disabled. The student's confirmation of a reading is not independent official verification. Whether OCR-confirmed
+>   records need their own `recordType` remains an open design decision.
+> - **Deployed production rules.** The rules currently deployed to production still validate browser writes to
+>   `results` with the legacy two-value convention above. Backend (Admin SDK) writes are not governed by Firestore
+>   Security Rules, and the repository rules deny every browser write to `results`. The production rules must be
+>   reviewed and reconciled with the approved schema before the production cutover (no rules deployment in M6-4).
+
 > **Pending change, NOT deployed (Student Batch 1, 4 Dec 2026; PROJECT_STATUS.md section 8 AQ).** The repository's
 > `firestore.rules` (and the experimental rules) now allow the owner only `get` on `results/{uid}`; every browser
 > create, update and delete is refused, and the backend (`services/academic_profile_service.py`) is the only writer.

@@ -15,8 +15,11 @@ module (Admin SDK); firestore.rules let the owner read it and deny every browser
                       removed by the next manual save
     legacy mirror     userId, email, results [{subject, grade}], updatedAt, status, recordType, verificationMethod —
                       written with every profile save so the current consumers (recommendations, AI assessment,
-                      admin summary) keep working during the transition. Values are the existing manual-entry ones:
-                      results stay self-reported and are never labelled as verified.
+                      admin summary) keep working during the transition. status 'manual_entry' and verificationMethod
+                      'MANUAL_ENTRY' always (results stay self-reported and are never labelled as verified);
+                      recordType follows academicProfile.evidenceType (M6-4 DATA-03): actual_spm ->
+                      'SELF_REPORTED_SPM_RESULTS', current_school_grades -> 'PREDICTED_GRADES'. Any other evidence type
+                      is refused before anything is written (never defaulted to predicted grades).
 
 Rules:
   * Identity only from the verified token (the caller's uid); no route accepts a user ID.
@@ -83,6 +86,10 @@ USERS_COLLECTION = "users"
 # Academic evidence classification (server-side, from the account's student type).
 EVIDENCE_SPM, EVIDENCE_SCHOOL = "actual_spm", "current_school_grades"
 EVIDENCE_BY_STUDENT_TYPE = {"spm_leaver": EVIDENCE_SPM, "form_4_5": EVIDENCE_SCHOOL}
+# Legacy-mirror recordType per evidence type (M6-4 DATA-03). Self-reported labels only: neither implies independent
+# verification ('OFFICIAL_SPM_CERT' belongs to old self-asserted records and is never written here).
+RECORD_TYPE_SELF_REPORTED_SPM, RECORD_TYPE_PREDICTED = "SELF_REPORTED_SPM_RESULTS", "PREDICTED_GRADES"
+RECORD_TYPE_BY_EVIDENCE = {EVIDENCE_SPM: RECORD_TYPE_SELF_REPORTED_SPM, EVIDENCE_SCHOOL: RECORD_TYPE_PREDICTED}
 
 # Intake feasibility (separate from completeness).
 INTAKE_NOT_LISTED = "NOT_YET_LISTED"
@@ -481,12 +488,15 @@ def load_confirmed_profile(uid: str) -> Dict[str, Any]:
 
 # ------------------------------------------------------------------------------------------------ writes
 def _legacy_mirror(uid: str, email: Optional[str], cleaned: Dict[str, Any]) -> Dict[str, Any]:
+    record_type = RECORD_TYPE_BY_EVIDENCE.get(cleaned.get("evidenceType"))
+    if record_type is None:                   # never silently defaulted; nothing has been written yet
+        raise AcademicProfileError(STUDENT_TYPE_UNKNOWN)
     catalogue = _catalogue()
     return {
         "userId": uid, "email": email,
         "results": [{"subject": catalogue.subjects[r["subjectId"]]["name_ms"].upper(), "grade": r["grade"]}
                     for r in cleaned["results"]],
-        "updatedAt": SERVER_TIMESTAMP, "status": "manual_entry", "recordType": "PREDICTED_GRADES",
+        "updatedAt": SERVER_TIMESTAMP, "status": "manual_entry", "recordType": record_type,
         "verificationMethod": "MANUAL_ENTRY",
     }
 
