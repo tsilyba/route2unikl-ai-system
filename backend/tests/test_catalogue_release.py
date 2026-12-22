@@ -122,6 +122,21 @@ def emulator_target():
     return release.check_target("emulator", PROJECT, "(default)", None, EMULATOR_ENV)
 
 
+# M6-4 P0B: a synthetic production release authorisation (never committed; patched in for one test at a time).
+WRITER = "catalogue-migrator@route2unikl.iam.gserviceaccount.com"
+OTHER_WRITER = "route2unikl-runtime@route2unikl.iam.gserviceaccount.com"
+RELEASE_ID = "M6-4-P1-TEST"
+NOW = datetime.datetime(2026, 12, 23, 1, 0, tzinfo=datetime.timezone.utc)
+REMOVE = object()
+
+
+def authorisation(plan_fingerprint, **changes):
+    value = {"id": RELEASE_ID, "plan_fingerprint": plan_fingerprint, "writer_service_account": WRITER,
+             "expires_at": "2026-12-24T12:00:00Z"}                     # 35 hours after NOW
+    value.update(changes)
+    return {name: item for name, item in value.items() if item is not REMOVE}
+
+
 class TemporaryDirectoryCase(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp(prefix="m62-release-"))
@@ -408,12 +423,241 @@ class PlanAndApplyTests(TemporaryDirectoryCase):
         with self.assertRaises(release.Refused) as ctx:
             self.apply(client, target, plan, release_id="anything")
         self.assertIn("LOCKED", " ".join(ctx.exception.reasons))
-        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION",
-                               {"id": "REL-1", "plan_fingerprint": "f" * 64, "backup_sha256": "0" * 64}):
-            with self.assertRaises(release.Refused):
-                self.apply(client, target, plan, release_id="REL-1")        # names another plan
+        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation("f" * 64)):
+            with self.assertRaises(release.Refused) as ctx:
+                self.apply(client, target, plan, release_id=RELEASE_ID, writer=WRITER, now=NOW)   # names another plan
+            self.assertIn("not the one named", " ".join(ctx.exception.reasons))
         self.assertEqual(client.commits, 0)
         self.assertIsNone(release.PRODUCTION_RELEASE_AUTHORISATION)
+
+
+class ProductionAuthorisationTests(TemporaryDirectoryCase):
+    """M6-4 P0B: strict, writer-bound, expiring production authorisation and plan-bound production rollback.
+    Every production client here is the in-memory fake; the committed constant stays None (patched per test)."""
+
+    def production(self):
+        key = self.dir / "key.json"
+        key.write_text("{}", encoding="utf-8")
+        target = release.check_target("production", "route2unikl", "(default)", str(key), {})
+        client = source_client(project="route2unikl", emulator_host=None)
+        target, plan = self.planned(client, target)
+        return target, client, plan
+
+    def authorised_apply(self, target, client, plan):
+        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation(plan["plan_fingerprint"])):
+            result = self.apply(client, target, plan, release_id=RELEASE_ID, writer=WRITER, now=NOW)
+        self.assertEqual(result["outcome"], release.COMMITTED_VERIFIED, result)
+        return Path(result["backup_path"]), result["backup_sha256"], plan["plan_fingerprint"]
+
+    def rollback(self, target, client, path, sha, **kwargs):
+        args = dict(release_id=RELEASE_ID, writer=WRITER, now=NOW)
+        args.update(kwargs)
+        return release.run_rollback(target, path, sha, target.project, target.database, client, TRANSFORMATION, **args)
+
+    def refused(self, call, text):
+        with self.assertRaises(release.Refused) as ctx:
+            call()
+        self.assertIn(text, " ".join(ctx.exception.reasons))
+
+    def test_the_committed_constant_is_none_and_production_writes_are_refused_by_default(self):
+        self.assertIsNone(release.PRODUCTION_RELEASE_AUTHORISATION)
+        target, client, plan = self.production()
+        self.refused(lambda: self.apply(client, target, plan, release_id=RELEASE_ID, writer=WRITER, now=NOW), "LOCKED")
+        path, sha, _ = self.authorised_apply(target, client, plan)           # a patched authorisation only
+        commits = client.commits
+        self.refused(lambda: self.rollback(target, client, path, sha), "LOCKED")    # constant back to None
+        self.assertEqual(client.commits, commits)
+        self.assertEqual(client.contents(), TRANSFORMATION.expected_post)
+
+    def test_the_authorisation_shape_is_strict(self):
+        fp = "a" * 64
+        self.assertEqual(release.validate_authorisation(authorisation(fp), NOW), [])
+        self.assertEqual(release.validate_authorisation(authorisation(fp, expires_at="2026-12-25T01:00:00Z"), NOW), [],
+                         "exactly 48 hours ahead is accepted")
+        bad = {
+            "must be a dictionary": [None, [], "M6-4-P1-TEST", ()],
+            "missing fields": [authorisation(fp, expires_at=REMOVE), authorisation(fp, writer_service_account=REMOVE), {}],
+            "unknown fields": [{**authorisation(fp), "backup_sha256": "0" * 64}, {**authorisation(fp), "scope": "*"}],
+            "id must be a release ID": [authorisation(fp, id=""), authorisation(fp, id="a b"), authorisation(fp, id=7),
+                   authorisation(fp, id="x" * 65), authorisation(fp, id="-leading")],
+            "plan_fingerprint": [authorisation("A" * 64), authorisation("a" * 63), authorisation("a" * 65),
+                                 authorisation("g" * 64), authorisation(None), authorisation("a" * 64 + "\n")],
+            "writer_service_account": [
+                authorisation(fp, writer_service_account="m@route2unikl-staging.iam.gserviceaccount.com"),
+                authorisation(fp, writer_service_account="migrator@example.com"),
+                authorisation(fp, writer_service_account="migrator@route2unikl.iam.gserviceaccount.com.evil.example"),
+                authorisation(fp, writer_service_account="migrator@route2unikl.iam.gserviceaccount.com\n"),
+                authorisation(fp, writer_service_account="Migrator@route2unikl.iam.gserviceaccount.com"),
+                authorisation(fp, writer_service_account="*@route2unikl.iam.gserviceaccount.com"),
+                authorisation(fp, writer_service_account="123456-compute@developer.gserviceaccount.com")],
+            "expires_at must be": [authorisation(fp, expires_at="2026-12-24T12:00:00"),
+                                   authorisation(fp, expires_at="2026-12-24T12:00:00+00:00"),
+                                   authorisation(fp, expires_at="2026-13-24T12:00:00Z"),
+                                   authorisation(fp, expires_at="2026-12-24 12:00:00Z"),
+                                   authorisation(fp, expires_at=1798110000)],
+            "expired": [authorisation(fp, expires_at="2026-12-23T01:00:00Z"),
+                        authorisation(fp, expires_at="2026-12-22T00:00:00Z")],
+            "more than 48 hours": [authorisation(fp, expires_at="2026-12-25T01:00:01Z"),
+                                   authorisation(fp, expires_at="2099-01-01T00:00:00Z")],
+        }
+        for text, values in bad.items():
+            for value in values:
+                problems = release.validate_authorisation(value, NOW)
+                self.assertTrue(problems and text in " ".join(problems), (text, value, problems))
+        self.assertIn("timezone-aware", " ".join(release.validate_authorisation(authorisation(fp), NOW.replace(tzinfo=None))))
+
+    def test_production_apply_needs_the_exact_release_writer_plan_and_an_unexpired_authorisation(self):
+        target, client, plan = self.production()
+        fp = plan["plan_fingerprint"]
+        cases = (
+            (authorisation(fp), dict(release_id="M6-4-P1-OTHER"), "does not name the committed release"),
+            (authorisation(fp), dict(release_id=None), "does not name the committed release"),
+            (authorisation(fp), dict(writer=None), "writer identity"),
+            (authorisation(fp), dict(writer=OTHER_WRITER), "writer identity"),
+            (authorisation(fp, writer_service_account=OTHER_WRITER), dict(), "writer identity"),
+            (authorisation("b" * 64), dict(), "not the one named"),
+            (authorisation(fp), dict(now=datetime.datetime(2026, 12, 24, 12, 0, tzinfo=datetime.timezone.utc)), "expired"),
+            (authorisation(fp, expires_at="2027-01-30T00:00:00Z"), dict(), "more than 48 hours"),
+            ({**authorisation(fp), "backup_sha256": "0" * 64}, dict(), "unknown fields"),
+            (authorisation(fp, writer_service_account="m@route2unikl-staging.iam.gserviceaccount.com"), dict(), "invalid"),
+        )
+        for value, overrides, text in cases:
+            kwargs = dict(release_id=RELEASE_ID, writer=WRITER, now=NOW)
+            kwargs.update(overrides)
+            with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", value):
+                self.refused(lambda: self.apply(client, target, plan, **kwargs), text)
+        self.assertEqual(client.commits, 0)
+        self.assertEqual(client.contents(), TRANSFORMATION.source)
+        self.assertEqual(list(self.dir.glob("catalogue-release-backup-*")), [], "refused before any backup")
+        self.authorised_apply(target, client, plan)
+        self.assertEqual(client.contents(), TRANSFORMATION.expected_post)
+
+    def test_a_production_authorisation_never_applies_to_another_project(self):
+        other = release.Target(release.MODE_PRODUCTION, "route2unikl-staging", "(default)", None, "x")
+        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation("a" * 64)):
+            self.refused(lambda: release._production_lock(other, RELEASE_ID, WRITER, "a" * 64, NOW),
+                         "applies only to route2unikl")
+        self.assertIn("exactly route2unikl", " ".join(
+            self._refusal(lambda: release.check_target("production", "route2unikl-staging", "(default)",
+                                                       str(self.dir / "key.json"), {}))))
+
+    def _refusal(self, call):
+        with self.assertRaises(release.Refused) as ctx:
+            call()
+        return ctx.exception.reasons
+
+    def test_plan_bound_production_rollback_restores_the_source(self):
+        target, client, plan = self.production()
+        path, sha, fp = self.authorised_apply(target, client, plan)
+        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation(fp)):
+            result = self.rollback(target, client, path, sha)
+        self.assertEqual(result["outcome"], release.ROLLED_BACK_VERIFIED, result)
+        self.assertEqual(client.contents(), TRANSFORMATION.source)
+
+    def test_production_rollback_refusals(self):
+        target, client, plan = self.production()
+        path, sha, fp = self.authorised_apply(target, client, plan)
+        commits = client.commits
+        record = path.with_name(path.stem + "-apply-record.json")
+        original_record = record.read_text(encoding="utf-8")
+        import hashlib
+
+        def copy_backup(name, **changes):
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data.update(changes)
+            copied = self.dir / name
+            copied.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
+            return copied, hashlib.sha256(copied.read_bytes()).hexdigest()
+
+        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation(fp)):
+            self.refused(lambda: self.rollback(target, client, path, "0" * 64), "SHA-256")          # wrong hash
+            self.refused(lambda: self.rollback(target, client, path, sha, writer=OTHER_WRITER), "writer identity")
+            self.refused(lambda: self.rollback(target, client, path, sha, release_id="M6-4-P1-OTHER"), "committed release")
+            self.refused(lambda: self.rollback(target, client, path, sha, now=datetime.datetime(
+                2026, 12, 25, 0, 0, tzinfo=datetime.timezone.utc)), "expired")
+            # A backup claiming another plan (hash recomputed): not the authorised plan.
+            other, other_sha = copy_backup("other-plan.json", plan_fingerprint="c" * 64)
+            self.refused(lambda: self.rollback(target, client, other, other_sha), "not the one named")
+            # Provenance: the apply record must show a verified apply of this plan with this backup and hash.
+            record.unlink()
+            self.refused(lambda: self.rollback(target, client, path, sha), "apply record")
+            for change in ({"plan_fingerprint": "d" * 64}, {"backup_sha256": "e" * 64}, {"outcome": "outcome_unknown"},
+                           {"backup": "another-backup.json"}):
+                record.write_text(json.dumps({**json.loads(original_record), **change}), encoding="utf-8")
+                self.refused(lambda: self.rollback(target, client, path, sha), "apply record")
+            record.write_text(original_record, encoding="utf-8")
+            # An internally inconsistent backup (recorded fingerprint altered, hash recomputed, record matching it).
+            bad, bad_sha = copy_backup("inconsistent.json", content_fingerprint="f" * 64)
+            bad.with_name(bad.stem + "-apply-record.json").write_text(json.dumps(
+                {**json.loads(original_record), "backup": bad.name, "backup_sha256": bad_sha}), encoding="utf-8")
+            self.refused(lambda: self.rollback(target, client, bad, bad_sha), "content fingerprint")
+        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation("c" * 64)):
+            self.refused(lambda: self.rollback(target, client, path, sha), "not the one named")    # another plan named
+        self.assertEqual(client.commits, commits, "no rollback was committed")
+        self.assertEqual(client.contents(), TRANSFORMATION.expected_post)
+
+    def test_production_rollback_of_an_edited_catalogue_is_refused_and_writes_nothing(self):
+        target, client, plan = self.production()
+        path, sha, fp = self.authorised_apply(target, client, plan)
+        first = sorted(client.docs)[0]
+        edited = {**client.docs[first][0], "short_description": "Edited after the migration"}
+        client.put(first, edited)
+        commits = client.commits
+        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation(fp)):
+            with self.assertRaises(release.Refused) as ctx:
+                self.rollback(target, client, path, sha)
+        self.assertEqual(ctx.exception.outcome, release.DIVERGENT)
+        self.assertEqual(client.commits, commits)
+        self.assertEqual(client.docs[first][0], edited)
+
+    def test_staging_and_emulator_refuse_a_release_authorisation_and_are_otherwise_unchanged(self):
+        client = source_client()
+        target, plan = self.planned(client)
+        self.refused(lambda: self.apply(client, target, plan, release_id=RELEASE_ID), "only in production mode")
+        self.assertEqual(client.commits, 0)
+        with mock.patch.object(release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation(plan["plan_fingerprint"])):
+            result = self.apply(client, target, plan)                  # emulator: the authorisation plays no part
+        self.assertEqual(result["outcome"], release.COMMITTED_VERIFIED, result)
+        key = self.dir / "key.json"
+        key.write_text("{}", encoding="utf-8")
+
+        def never_connect(**kwargs):
+            raise AssertionError("no client may be created")
+        loader = lambda path, scopes: (SimpleNamespace(service_account_email=WRITER), None)  # noqa: E731
+        base = ["--mode", "staging", "--project", "route2unikl-staging", "--database", "(default)", "--credentials",
+                str(key), "--confirm-project", "route2unikl-staging", "--confirm-database", "(default)",
+                "--expect-service-account", "staging-migrator@route2unikl-staging.iam.gserviceaccount.com",
+                "--release-authorisation", RELEASE_ID]
+        with mock.patch.dict("os.environ", {}, clear=True):
+            for command in (["apply", "--plan", "p.json", "--approve-plan-fingerprint", "0" * 64, "--backup-dir",
+                             str(self.dir)], ["rollback", "--backup", "b.json", "--approve-backup-sha256", "0" * 64]):
+                code, result = release.run([command[0], *base, *command[1:]], client_factory=never_connect, loader=loader)
+                self.assertEqual((code, result["outcome"]), (1, release.REFUSED), result)
+                self.assertIn("only in production mode", " ".join(result["reasons"]))
+
+    def test_cli_production_apply_binds_the_writer_identity(self):
+        target, client, plan = self.production()
+        key = self.dir / "key.json"
+        identity = {"email": OTHER_WRITER}
+        loader = lambda path, scopes: (SimpleNamespace(service_account_email=identity["email"]), None)  # noqa: E731
+        expires = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        args = ["apply", "--mode", "production", "--project", "route2unikl", "--database", "(default)", "--credentials",
+                str(key), "--plan", str(self.dir / "plan.json"), "--approve-plan-fingerprint", plan["plan_fingerprint"],
+                "--confirm-project", "route2unikl", "--confirm-database", "(default)", "--backup-dir", str(self.dir),
+                "--release-authorisation", RELEASE_ID]
+        with mock.patch.dict("os.environ", {}, clear=True), mock.patch.object(
+                release, "PRODUCTION_RELEASE_AUTHORISATION", authorisation(plan["plan_fingerprint"], expires_at=expires)):
+            # Credentials that really are another account of the project, named as the expected identity: refused.
+            code, result = release.run(args + ["--expect-service-account", OTHER_WRITER],
+                                       client_factory=lambda **kw: client, loader=loader)
+            self.assertEqual((code, result["outcome"]), (1, release.REFUSED), result)
+            self.assertIn("writer identity", " ".join(result["reasons"]))
+            self.assertEqual(client.commits, 0)
+            identity["email"] = WRITER
+            code, result = release.run(args + ["--expect-service-account", WRITER],
+                                       client_factory=lambda **kw: client, loader=loader)
+        self.assertEqual((code, result["outcome"]), (0, release.COMMITTED_VERIFIED), result)
+        self.assertEqual(client.contents(), TRANSFORMATION.expected_post)
 
 
 class RollbackTests(TemporaryDirectoryCase):

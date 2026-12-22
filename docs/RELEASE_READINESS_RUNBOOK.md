@@ -313,7 +313,7 @@ database is **upgraded in place**: it is never replaced by, or rebuilt from, an 
 |---|---|---|
 | `route2unikl-readonly-inspector@…` (M6-1) | read-only inventory and re-inspection | Firebase Authentication Viewer, Cloud Datastore Viewer. **It cannot back up, migrate, write, deploy rules or change IAM** (all 35 write permissions denied, M6-1); never grant it more. |
 | Owner account | exports, rules deploy, App Check / hosting configuration, IAM | Owner / Editor (the owner's own session; never stored in the repository) |
-| A separate migration service account (to be created by the owner, release window only) | `catalogue_2027_release.py apply`, `account_access_backfill.py --apply` | Cloud Datastore User (Firestore read/write) and Firebase Authentication Viewer (the backfill reads Auth); no IAM, rules or export roles. Credentials via impersonation (no key file) or a key stored outside the repository and deleted after the release. |
+| A separate migration service account (to be created by the owner, release window only) | `catalogue_2027_release.py apply`, `account_access_backfill.py --apply` | Cloud Datastore User (Firestore read/write) and Firebase Authentication Viewer (the backfill reads Auth); no IAM, rules or export roles. Credentials via impersonation (no key file) or a key stored outside the repository and deleted after the release. M6-4 P0B: the catalogue release accepts only the identity named as `writer_service_account` in the committed authorisation (section 10.8). For the FYP release (gate P1-ID): impersonation only, no key file; the grant is removed after P1. |
 | Backend runtime service account | the deployed FastAPI | Cloud Datastore User, Firebase Authentication Admin (account workflows), App Check token verification |
 
 ### 10.2 Billing and managed export
@@ -370,8 +370,18 @@ database is **upgraded in place**: it is never replaced by, or rebuilt from, an 
 ### 10.8 Catalogue migration and verification
 
 - `PRODUCTION_RELEASE_AUTHORISATION` in `backend/scripts/catalogue_2027_release.py` is `None`: production apply and
-  rollback are refused. The release change sets it, in a reviewed commit, to `{"id": <release ID>,
-  "plan_fingerprint": <the reviewed production plan>, "backup_sha256": <filled after the apply, for a rollback>}`.
+  rollback are refused. The release change sets it, in a reviewed commit, to EXACTLY (M6-4 P0B, tool `M6-4.1`;
+  anything else keeps the lock closed) `{"id": <release ID>, "plan_fingerprint": <64-hex fingerprint of the reviewed
+  production plan>, "writer_service_account": <the migration identity, @route2unikl.iam.gserviceaccount.com>,
+  "expires_at": <YYYY-MM-DDTHH:MM:SSZ, 48 hours after the authorisation commit>}`.
+  - The authorisation works only before `expires_at` and at most 48 hours ahead of it.
+  - `--expect-service-account` and the credential file must be exactly `writer_service_account`.
+  - `--release-authorisation` must repeat `id`, and the plan's fingerprint must be `plan_fingerprint`.
+  - Production rollback is plan-bound: the same authorisation must name the plan recorded in the backup, the
+    `--approve-backup-sha256` value is still required, and the backup's apply record must show a verified apply of
+    that plan with that backup.
+  - A separate re-lock commit (back to `None`) follows immediately after the release.
+  - Emulator and staging modes refuse `--release-authorisation`.
 - Apply (migration identity): `apply --mode production --project route2unikl --database "(default)" --credentials
   <file> --expect-service-account <migration identity> --plan <plan> --approve-plan-fingerprint <fp> --confirm-project route2unikl --confirm-database "(default)"
   --backup-dir <restricted directory outside the repository> --release-authorisation <release ID>`.
@@ -412,7 +422,7 @@ notice; `/register` refuses to submit) instead of creating an account.*
 
 | Step | Rollback |
 |---|---|
-| Catalogue migration | `catalogue_2027_release.py rollback` with the apply backup and its SHA-256 (production: with the release authorisation): only while the catalogue is still exactly the migrated one; restores each changed field (added fields removed, M101 title restored). After later edits: a reviewed, targeted correction instead. Last resort: `gcloud firestore import --collection-ids=programs` of the pre-release export — it overwrites every programme document, so any later catalogue edit is lost; owner decision only. |
+| Catalogue migration | `catalogue_2027_release.py rollback` with the apply backup and its SHA-256 (production: with the valid, unexpired release authorisation naming the backup's plan, the writer identity and the backup's apply record; M6-4 P0B): only while the catalogue is still exactly the migrated one; restores each changed field (added fields removed, M101 title restored). After later edits: a reviewed, targeted correction instead. Last resort: `gcloud firestore import --collection-ids=programs` of the pre-release export — it overwrites every programme document, so any later catalogue edit is lost; owner decision only. |
 | Backfill | additive: leave the records, or delete exactly the records listed as created in the apply report. |
 | Rules | republish the saved previous ruleset (10.4). |
 | Backend / frontend | redeploy the previous versions; order: frontend, rules, backend. |
@@ -1176,6 +1186,16 @@ CLAUDE.md still applies.
    10.8). Its production apply stays LOCKED in code; unlocking it is its own reviewed and approved gate. Until then
    production `programs` holds the legacy pre-2027 catalogue, no programme has established requirements, and
    recommendations come back empty (`requirements_not_established`).
+   *M6-4 P0B (22 Dec 2026, uncommitted):* the authorisation is now strict, bound to the writer identity, and expires
+   after at most 48 hours; production rollback is plan-bound (section 10.8). The lock is still `None`. The later gates
+   are below; each needs the owner's separate approval, and none has started:
+   - **P1-ID:** the owner creates the migration identity (Cloud Datastore User, impersonation only, no key file).
+   - **P1a:** read-only production dry run with the read-only inspector; the plan is reviewed.
+   - **P1b:** authorisation commit (plan fingerprint, writer identity, `expires_at` 48 hours ahead).
+   - **P1c:** apply.
+   - **P1d:** independent read-only verification (`b2c34399…`, 34 active / 1 archived, the other collections
+     unchanged).
+   - **P1e:** re-lock commit, and removal of the writer grant.
 2. **Production `account_access` backfill.** Dry run, owner review, apply with `--expect-service-account`, then a second
    dry run reporting `ready_for_hardened_rules: true` (sections 3 and 10.9). It must cover every account, the administrator
    included.

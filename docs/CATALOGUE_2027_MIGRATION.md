@@ -990,6 +990,38 @@ the production-shaped source (the retired JSON, no `status`; PROJECT_STATUS.md s
   concurrent write rejected atomically, stale plan, apply, idempotent rerun, rollback and re-migration, refused rollback
   after an edit. Procedure: RELEASE_READINESS_RUNBOOK.md section 10.8.
 
+### 4.17 M6-4 P0B production authorisation hardening (22 Dec 2026 MYT; implemented and tested offline; uncommitted)
+
+Tool version `M6-4.1`. **Production apply and rollback stay LOCKED:** `PRODUCTION_RELEASE_AUTHORISATION` is still
+`None`, and P0B adds no bypass, override, environment variable or wildcard. Only a separately approved, committed change
+can set it (P1b), and a separate re-lock commit sets it back to `None` immediately after the release (P1e). The
+transformation, plan binding, backup, batch checks and the emulator and staging procedures are unchanged.
+
+- **Strict authorisation** (`validate_authorisation`; anything else keeps the lock closed): exactly the four strings
+  `id` (release ID), `plan_fingerprint` (64 lowercase hex), `writer_service_account`
+  (`<account>@route2unikl.iam.gserviceaccount.com` only) and `expires_at` (`YYYY-MM-DDTHH:MM:SSZ`, UTC). It is valid
+  only while the current time is before `expires_at` and at most 48 hours before it. Missing, extra, malformed and
+  wrong-domain values are refused.
+- **Writer identity:** `--expect-service-account` must equal `writer_service_account`. The existing check that the
+  loaded credentials are exactly that account is unchanged, so the committed authorisation, the option and the
+  credential file must all name the same route2unikl service account.
+- **Apply:** `--release-authorisation` must repeat `id`, and the reviewed plan's fingerprint must equal
+  `plan_fingerprint`; the check runs before any read, backup or write.
+- **Plan-bound production rollback:** the valid, unexpired authorisation must name the plan recorded in the backup
+  (no backup SHA-256 in the commit any more). The approved `--approve-backup-sha256`, the backup's target and its exact
+  legacy-source content are still required. New: the backup's recorded content fingerprint and update times must
+  match its content, and its apply record (written next to it) must show `committed_verified` for that plan, backup
+  name and SHA-256. The catalogue must still be exactly the migrated one, and the update-time preconditions are
+  unchanged. There is no retry, and only the 35 `programs` documents are touched.
+- **Other modes:** `--release-authorisation` is refused in emulator and staging mode; nothing else changes there.
+- Tests: `tests/test_catalogue_release.py` 33 (24 existing + 9 new: default refusals, strict shape, writer, release,
+  plan, expiry and 48-hour cap, wrong project, plan-bound rollback and its refusals, divergent rollback,
+  staging/emulator refusal, CLI writer binding). All seven in-memory mutations of the lock were detected.
+- Later gates (each separately approved by the owner; none has started): **P1-ID** writer identity (owner IAM) →
+  **P1a** read-only production dry run → **P1b** authorisation commit → **P1c** apply → **P1d** independent read-only
+  verification → **P1e** re-lock commit and removal of the writer grant (RELEASE_READINESS_RUNBOOK.md sections 10.8
+  and 19).
+
 ### 4.8 Keeping the old and new views consistent
 
 The JSON catalogue is still read by the student frontend (`PreparationPlan.jsx`, `Recommendation.jsx` fallback),

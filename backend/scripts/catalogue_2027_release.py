@@ -19,8 +19,12 @@ Modes and isolation (checked before any client is created; no default project, d
   staging     a real, separate project (never route2unikl, never demo-); --credentials: an explicit service-account
               or impersonated credential file, absolute, outside the repository, belonging to that project.
   production  project exactly route2unikl, explicit credentials as for staging. APPLY AND ROLLBACK ARE LOCKED: they
-              need PRODUCTION_RELEASE_AUTHORISATION (None in this repository) to name the plan or backup, which can
-              only be set by a separately approved release change, plus --release-authorisation with the same ID.
+              need PRODUCTION_RELEASE_AUTHORISATION (None in this repository), which only a separately approved and
+              committed release change can set (M6-4 P0B: strictly validated, fail closed): exactly
+              {id, plan_fingerprint, writer_service_account, expires_at}; the writer must be a route2unikl service
+              account and equal --expect-service-account; expires_at is UTC, in the future and at most 48 hours
+              ahead; --release-authorisation must repeat the id. Outside production mode --release-authorisation is
+              refused. A separate re-lock commit (back to None) follows the production release.
   Every mode refuses GOOGLE_APPLICATION_CREDENTIALS (no implicit credentials), emulator variables outside emulator
   mode, an unconfirmed project or database, and a client that does not target exactly the checked endpoint.
 
@@ -43,6 +47,9 @@ Commands (from backend/):
       Only when the collection is EXACTLY the migrated catalogue (no later edits): one atomic batch restoring each
       changed field (added fields removed, M101's title restored) with update-time preconditions, verified against
       the backup's content. Restored documents get new update times (content is identical).
+      Production rollback is PLAN-BOUND (M6-4 P0B): the valid, unexpired committed authorisation must name the plan
+      recorded in the backup, and the backup's provenance is checked (its own content fingerprint and update times,
+      and the apply record written next to it: committed_verified, the same plan, backup name and SHA-256).
 
 Outcomes (JSON on stdout; apply and rollback also keep a never-overwritten record next to the backup):
   planned, already_migrated, refused, stale_plan, divergent, backup_failed, commit_rejected, committed_verified,
@@ -71,7 +78,7 @@ from services import eligibility_schema as schema  # noqa: E402
 from services import firestore_storage as storage  # noqa: E402
 from services import program_repository as repository  # noqa: E402
 
-TOOL_VERSION = "M6-2.1"
+TOOL_VERSION = "M6-4.1"          # M6-4 P0B: strict production authorisation (writer, expiry), plan-bound rollback
 PLAN_FORMAT = "route2unikl-catalogue-release-plan/1"
 BACKUP_FORMAT = "route2unikl-catalogue-release-backup/1"
 RECORD_FORMAT = "route2unikl-catalogue-release-record/1"
@@ -97,8 +104,19 @@ M101_ID = executor.M101_ID
 RELEASE_FIELDS = planner.UPDATE_FIELDS + ("status",)
 
 # LOCKED. A production apply or rollback needs this to be set, in a separately approved and committed release
-# change, to {"id": <release ID>, "plan_fingerprint": <reviewed production plan>, "backup_sha256": <for rollback>}.
+# change (M6-4 P1b), to EXACTLY these four strings (anything else keeps the lock closed; validate_authorisation):
+#   {"id": "<release ID>", "plan_fingerprint": "<64 hex: the reviewed production plan>",
+#    "writer_service_account": "<account>@route2unikl.iam.gserviceaccount.com",
+#    "expires_at": "<YYYY-MM-DDTHH:MM:SSZ, UTC, at most 48 hours after the authorisation commit>"}
+# A separate re-lock commit sets it back to None immediately after the release (M6-4 P1e). Never set it through an
+# environment variable, a command-line option or a file: only this committed constant is read.
 PRODUCTION_RELEASE_AUTHORISATION: Optional[Dict[str, str]] = None
+AUTHORISATION_FIELDS = frozenset({"id", "plan_fingerprint", "writer_service_account", "expires_at"})
+RELEASE_ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{2,63}")
+FINGERPRINT_RE = re.compile(r"[0-9a-f]{64}")
+WRITER_RE = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]@" + re.escape(PRODUCTION_PROJECT) + r"\.iam\.gserviceaccount\.com")
+EXPIRES_AT_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+MAX_AUTHORISATION_WINDOW = datetime.timedelta(hours=48)
 
 PLANNED, ALREADY_MIGRATED, REFUSED, STALE_PLAN, DIVERGENT = "planned", "already_migrated", "refused", "stale_plan", "divergent"
 BACKUP_FAILED, COMMIT_REJECTED, COMMITTED_VERIFIED = "backup_failed", "commit_rejected", "committed_verified"
@@ -426,15 +444,92 @@ def load_plan(path: Path, approve: str, target: Target, transformation: Transfor
     return plan
 
 
-def _production_lock(target: Target, release_id: Optional[str], key: str, value: str) -> None:
+def validate_authorisation(authorisation: Any, now: Optional[datetime.datetime]) -> List[str]:
+    """Problems with a production release authorisation (M6-4 P0B); an empty list means it is well-formed and valid
+    at `now` (a timezone-aware time). Every deviation is a problem: the lock stays closed (fail closed)."""
+    if not isinstance(authorisation, dict):
+        return ["it must be a dictionary"]
+    reasons: List[str] = []
+    missing, extra = sorted(AUTHORISATION_FIELDS - set(authorisation)), sorted(map(str, set(authorisation) - AUTHORISATION_FIELDS))
+    if missing:
+        reasons.append("missing fields: " + ", ".join(missing))
+    if extra:
+        reasons.append("unknown fields: " + ", ".join(extra))
+    value = lambda name: authorisation.get(name) if isinstance(authorisation.get(name), str) else None  # noqa: E731
+    if not value("id") or not RELEASE_ID_RE.fullmatch(value("id")):
+        reasons.append("id must be a release ID (3-64 letters, digits, '.', '_' or '-')")
+    if not value("plan_fingerprint") or not FINGERPRINT_RE.fullmatch(value("plan_fingerprint")):
+        reasons.append("plan_fingerprint must be 64 lowercase hexadecimal characters")
+    if not value("writer_service_account") or not WRITER_RE.fullmatch(value("writer_service_account")):
+        reasons.append(f"writer_service_account must be a service account of {PRODUCTION_PROJECT}")
+    expires = None
+    if value("expires_at") and EXPIRES_AT_RE.fullmatch(value("expires_at")):
+        try:
+            expires = datetime.datetime.strptime(value("expires_at"), "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=datetime.timezone.utc)
+        except ValueError:
+            expires = None
+    if expires is None:
+        reasons.append("expires_at must be a UTC time written YYYY-MM-DDTHH:MM:SSZ")
+    elif not isinstance(now, datetime.datetime) or now.tzinfo is None or now.utcoffset() is None:
+        reasons.append("the current time is not timezone-aware: expiry cannot be checked")
+    elif now >= expires:
+        reasons.append("it has expired")
+    elif expires - now > MAX_AUTHORISATION_WINDOW:
+        reasons.append("expires_at is more than 48 hours ahead")
+    return reasons
+
+
+def _production_lock(target: Target, release_id: Optional[str], writer: Optional[str], plan_fingerprint: Any,
+                     now: Optional[datetime.datetime]) -> None:
+    """Production apply and rollback: the committed authorisation must be valid now and name exactly this release,
+    writer identity and plan. Other modes: nothing is checked, but a release authorisation is refused there."""
     if target.mode != MODE_PRODUCTION:
+        if release_id is not None:
+            raise Refused(REFUSED, ["--release-authorisation is used only in production mode"])
         return
+    if target.project != PRODUCTION_PROJECT:
+        raise Refused(REFUSED, [f"a production release authorisation applies only to {PRODUCTION_PROJECT}"])
     authorisation = PRODUCTION_RELEASE_AUTHORISATION
-    if not authorisation:
+    if authorisation is None:
         raise Refused(REFUSED, ["production apply and rollback are LOCKED: no production release authorisation exists "
                                 "(PRODUCTION_RELEASE_AUTHORISATION is None; it needs a separately approved release)"])
-    if release_id != authorisation.get("id") or authorisation.get(key) != value:
-        raise Refused(REFUSED, ["the production release authorisation does not name this release and plan/backup"])
+    problems = validate_authorisation(authorisation, now)
+    if problems:
+        raise Refused(REFUSED, ["the production release authorisation is invalid, so the lock stays closed: "
+                                + "; ".join(problems)])
+    reasons = []
+    if release_id != authorisation["id"]:
+        reasons.append("--release-authorisation does not name the committed release")
+    if writer is None or writer != authorisation["writer_service_account"]:
+        reasons.append("--expect-service-account is not the writer identity named by the committed release authorisation")
+    if plan_fingerprint != authorisation["plan_fingerprint"]:
+        reasons.append("the plan is not the one named by the committed release authorisation")
+    if reasons:
+        raise Refused(REFUSED, reasons)
+
+
+def check_backup_provenance(backup_path: Path, document: Dict[str, Any], sha: str, restored: Dict[str, Any]) -> None:
+    """Production rollback (M6-4 P0B): the backup must be internally consistent and be the one recorded by a verified
+    apply of its plan (the apply record written next to it). Raises Refused(REFUSED)."""
+    reasons = []
+    if document.get("content_fingerprint") != _content(restored) \
+            or document.get("content_fingerprint") != LEGACY_SOURCE_CONTENT_FINGERPRINT:
+        reasons.append("the backup's recorded content fingerprint is not its content (the inspected legacy source)")
+    if set((document.get("update_times") or {})) != set(restored) or len(restored) != EXPECTED_DOCUMENTS:
+        reasons.append("the backup's update times do not cover exactly its 35 documents")
+    record_path = backup_path.with_name(backup_path.stem + "-apply-record.json")
+    try:
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise Refused(REFUSED, reasons + [f"the apply record of this backup cannot be read ({type(exc).__name__})"]) from None
+    expected = {"record_format": RECORD_FORMAT, "operation": "apply", "outcome": COMMITTED_VERIFIED,
+                "plan_fingerprint": document.get("plan_fingerprint"), "backup": backup_path.name,
+                "backup_sha256": sha, "target": document.get("target")}
+    if not isinstance(record, dict) or any(record.get(key) != value for key, value in expected.items()):
+        reasons.append("the apply record does not show a verified apply of this backup's plan with this backup")
+    if reasons:
+        raise Refused(REFUSED, reasons)
 
 
 def backup_document(target: Target, fresh: Dict[str, Fresh], plan_fingerprint: str, created_at: str) -> Dict[str, Any]:
@@ -536,11 +631,12 @@ def run_plan(target: Target, out: Path, client: Any, transformation: Transformat
 
 def run_apply(target: Target, plan_path: Path, approve: str, confirm_project: str, confirm_database: str,
               backup_dir: Path, client: Any, transformation: Transformation, release_id: Optional[str] = None,
-              now: Optional[datetime.datetime] = None, before_commit: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
+              now: Optional[datetime.datetime] = None, before_commit: Optional[Callable[[], None]] = None,
+              writer: Optional[str] = None) -> Dict[str, Any]:
     if (confirm_project, confirm_database) != (target.project, target.database):
         raise Refused(REFUSED, ["--confirm-project and --confirm-database must repeat the target exactly"])
     plan = load_plan(plan_path, approve, target, transformation)
-    _production_lock(target, release_id, "plan_fingerprint", plan["plan_fingerprint"])
+    _production_lock(target, release_id, writer, plan["plan_fingerprint"], now or _clock())
     _require_outside(backup_dir, "--backup-dir")
     fresh = read_programs(client)
     state, reasons = classify(fresh, transformation)
@@ -578,7 +674,8 @@ def run_apply(target: Target, plan_path: Path, approve: str, confirm_project: st
 
 def run_rollback(target: Target, backup_path: Path, approve_sha: str, confirm_project: str, confirm_database: str,
                  client: Any, transformation: Transformation, release_id: Optional[str] = None,
-                 before_commit: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
+                 before_commit: Optional[Callable[[], None]] = None, writer: Optional[str] = None,
+                 now: Optional[datetime.datetime] = None) -> Dict[str, Any]:
     if (confirm_project, confirm_database) != (target.project, target.database):
         raise Refused(REFUSED, ["--confirm-project and --confirm-database must repeat the target exactly"])
     try:
@@ -595,7 +692,11 @@ def run_rollback(target: Target, backup_path: Path, approve_sha: str, confirm_pr
         raise Refused(REFUSED, ["the backup belongs to another mode, project or database"])
     if restored != transformation.source or _content(restored) != LEGACY_SOURCE_CONTENT_FINGERPRINT:
         raise Refused(REFUSED, ["the backup is not the inspected legacy source"])
-    _production_lock(target, release_id, "backup_sha256", sha)
+    # Production: plan-bound (M6-4 P0B) — the committed authorisation must name the plan recorded in this backup, and
+    # the backup's provenance is checked; the SHA-256 approved at run time was already checked above.
+    _production_lock(target, release_id, writer, document.get("plan_fingerprint"), now or _clock())
+    if target.mode == MODE_PRODUCTION:
+        check_backup_provenance(backup_path, document, sha, restored)
     fresh = read_programs(client)
     state, reasons = classify(fresh, transformation)
     if state == STATE_SOURCE:
@@ -672,16 +773,19 @@ def run(argv: Optional[Sequence[str]] = None, client_factory: Optional[Callable]
             if target.mode != MODE_EMULATOR and not expected:
                 raise Refused(REFUSED, [f"{args.command} in {target.mode} mode needs --expect-service-account "
                                         "(the exact writer identity)"])
+            if target.mode != MODE_PRODUCTION and args.release_authorisation is not None:
+                raise Refused(REFUSED, ["--release-authorisation is used only in production mode"])
         client = connect(target, client_factory, loader, expected)
         if args.command == "plan":
             result = run_plan(target, Path(args.plan_out), client, transformation)
         elif args.command == "apply":
             result = run_apply(target, Path(args.plan), args.approve_plan_fingerprint, args.confirm_project,
                                args.confirm_database, Path(args.backup_dir), client, transformation,
-                               args.release_authorisation)
+                               args.release_authorisation, writer=expected)
         else:
             result = run_rollback(target, Path(args.backup), args.approve_backup_sha256, args.confirm_project,
-                                  args.confirm_database, client, transformation, args.release_authorisation)
+                                  args.confirm_database, client, transformation, args.release_authorisation,
+                                  writer=expected)
     except Refused as exc:
         result = {"outcome": exc.outcome, "reasons": exc.reasons}
     return EXIT_BY_OUTCOME.get(result["outcome"], EXIT_MANUAL), result
