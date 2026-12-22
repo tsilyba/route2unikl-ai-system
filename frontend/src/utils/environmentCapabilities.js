@@ -58,11 +58,14 @@ const CAPABILITIES_BY_ENVIRONMENT = Object.freeze({
     adminAccountActions: true,
     ocrSimulation: false,
   }),
-  // Production: only the existing browser registration, unchanged.
+  // Production (M6-4 P0A, FYP demonstration): NO registration path. Browser registration creates no account-access
+  // record, so a new account could not use the backend or, under the hardened rules, create its profile; backend
+  // registration (App Check, rate limits) is a separate future release. The login access probe reports a missing,
+  // disabled or deleted account-access record at sign-in (the same probe as staging and the emulators).
   [PRODUCTION_ENVIRONMENT]: Object.freeze({
     backendRegistration: false,
-    browserRegistration: true,
-    loginAccessProbe: false,
+    browserRegistration: false,
+    loginAccessProbe: true,
     studentSelfDeletion: false,
     adminAccountActions: false,
     ocrSimulation: false,
@@ -81,7 +84,8 @@ export const REGISTRATION_PLANS = Object.freeze({
   unavailable: 'unavailable',
 });
 
-export const REGISTRATION_UNAVAILABLE_MESSAGE = 'Registration is not available in this environment.';
+export const REGISTRATION_UNAVAILABLE_MESSAGE =
+  'New account registration is temporarily unavailable. Existing accounts can still sign in.';
 
 /**
  * Exactly one registration path, or 'unavailable'. Both registration capabilities must be real booleans and

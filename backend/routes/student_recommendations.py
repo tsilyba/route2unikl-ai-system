@@ -2,9 +2,14 @@
 """
 Structured student recommendations and the personalised preparation plan (Student Batches 2 and 3).
 
-Both endpoints answer 404 STRUCTURED_RECOMMENDATIONS_DISABLED unless BOTH hold:
+Both endpoints answer 404 STRUCTURED_RECOMMENDATIONS_DISABLED unless BOTH hold (core/environment_policy.py):
   * ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS is exactly "enabled" (server environment), and
-  * the backend runs in Firebase emulator mode (staging and production cannot enable it yet).
+  * the configured Firebase mode allows the structured_recommendations capability:
+      emulator    always;
+      staging     only when ROUTE2UNIKL_STAGING_CAPABILITIES lists structured_recommendations;
+      production  only when ROUTE2UNIKL_PRODUCTION_CAPABILITIES lists structured_recommendations (M6-4 P0A; the only
+                  capability production may enable; nothing by default);
+      a missing or invalid mode: never.
 They are the ONLY recommendation path: the legacy /api/assessment/recommend endpoint is retired (410) and nothing
 falls back to it or to bundled JSON.
 

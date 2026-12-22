@@ -36,6 +36,9 @@ export const LOCAL_STAGING_VARIABLE = 'VITE_ROUTE2UNIKL_LOCAL_STAGING';
 // secret of the developer's machine: kept outside Git (a local untracked script), never in a build or a hosted site.
 export const LOCAL_STAGING_DEBUG_TOKEN_VARIABLE = 'VITE_LOCAL_STAGING_APP_CHECK_DEBUG_TOKEN';
 export const APP_CHECK_DEBUG_TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// M6-4 P0A: LOCAL PRODUCTION — the Vite dev server (never a build, never a hosted site) against the REAL production
+// project with the backend on a loopback address (FYP demonstration). Only the API address rule changes.
+export const LOCAL_PRODUCTION_VARIABLE = 'VITE_ROUTE2UNIKL_LOCAL_PRODUCTION';
 
 export const EMULATOR_ENVIRONMENT = 'emulator';
 export const STAGING_ENVIRONMENT = 'staging';
@@ -70,6 +73,13 @@ export const STAGING_OPTIONAL_VARIABLES = Object.freeze([
   STAGING_APP_CHECK_SITE_KEY_VARIABLE, LOCAL_STAGING_VARIABLE, LOCAL_STAGING_DEBUG_TOKEN_VARIABLE,
 ]);
 
+// Optional production variables (M6-4 P0A); emulator and staging modes refuse them.
+export const PRODUCTION_OPTIONAL_VARIABLES = Object.freeze([LOCAL_PRODUCTION_VARIABLE]);
+
+/** True for a local production configuration in the dev server (validated by resolveFirebaseEnvironment). */
+export const isLocalProduction = (env) => env?.[ENVIRONMENT_VARIABLE] === PRODUCTION_ENVIRONMENT
+  && env?.[LOCAL_PRODUCTION_VARIABLE] === 'true' && env?.DEV === true;
+
 /** True for a local staging configuration in the dev server (validated by resolveFirebaseEnvironment). */
 export const isLocalStaging = (env) => env?.[ENVIRONMENT_VARIABLE] === STAGING_ENVIRONMENT
   && env?.[LOCAL_STAGING_VARIABLE] === 'true' && env?.DEV === true;
@@ -82,6 +92,7 @@ export const ENVIRONMENT_VARIABLE_NAMES = Object.freeze([
   ...Object.values(PRODUCTION_CONFIG_VARIABLES),
   ...STAGING_ONLY_VARIABLES,
   ...STAGING_OPTIONAL_VARIABLES,
+  ...PRODUCTION_OPTIONAL_VARIABLES,
 ]);
 
 // Firebase / Google Cloud project ID shape (same rule as the backend's core/firebase.py).
@@ -165,7 +176,8 @@ const resolveEmulator = (env) => {
   if (flag !== undefined && flag !== 'true') {
     fail(`${LEGACY_EMULATOR_FLAG} contradicts ${ENVIRONMENT_VARIABLE}=emulator: unset it or set it to exactly 'true'.`);
   }
-  refuseVariables(env, [...STAGING_ONLY_VARIABLES, ...STAGING_OPTIONAL_VARIABLES], EMULATOR_ENVIRONMENT);
+  refuseVariables(env, [...STAGING_ONLY_VARIABLES, ...STAGING_OPTIONAL_VARIABLES, ...PRODUCTION_OPTIONAL_VARIABLES],
+    EMULATOR_ENVIRONMENT);
 
   // Fixed demo configuration: no production or staging value is ever read in emulator mode.
   const config = emulatorFirebaseConfig();
@@ -187,6 +199,7 @@ const resolveEmulator = (env) => {
 
 const resolveStaging = (env) => {
   refuseLegacyFlag(env, STAGING_ENVIRONMENT);
+  refuseVariables(env, PRODUCTION_OPTIONAL_VARIABLES, STAGING_ENVIRONMENT);
 
   const intendedProjectId = requireValue(env, STAGING_PROJECT_VARIABLE, STAGING_ENVIRONMENT);
   checkStagingProjectId(intendedProjectId, STAGING_PROJECT_VARIABLE);
@@ -259,6 +272,14 @@ const resolveProduction = (env) => {
     fail(`${PRODUCTION_CONFIG_VARIABLES.projectId} must be the production project '${PRODUCTION_PROJECT_ID}' in production mode.`);
   }
   checkProjectConsistency(config, PRODUCTION_PROJECT_ID, PRODUCTION_CONFIG_VARIABLES, PRODUCTION_ENVIRONMENT);
+  // M6-4 P0A local production: dev server only (a build or hosted site refuses it).
+  const local = env[LOCAL_PRODUCTION_VARIABLE];
+  if (local !== undefined) {
+    if (local !== 'true') fail(`${LOCAL_PRODUCTION_VARIABLE} must be exactly 'true' when set.`);
+    if (env.DEV !== true) {
+      fail(`${LOCAL_PRODUCTION_VARIABLE} is available only in the Vite dev server, never in a build or a hosted site.`);
+    }
+  }
   return { environment: PRODUCTION_ENVIRONMENT, useEmulators: false, projectId: PRODUCTION_PROJECT_ID, config, emulators: null };
 };
 

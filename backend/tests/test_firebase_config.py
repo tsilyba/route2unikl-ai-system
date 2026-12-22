@@ -66,6 +66,8 @@ FIREBASE_ENV_NAMES = (
     core_firebase.EMULATOR_PROJECT_ENV,
     *core_firebase.EMULATOR_HOST_ENVS,
     *core_firebase.STAGING_ONLY_ENVS,
+    *core_firebase.PRODUCTION_ONLY_ENVS,          # M6-4 P0A
+    *core_firebase.HOSTED_RUNTIME_ENVS,           # M6-4 P0A
     *core_firebase.GOOGLE_PROJECT_ENVS,
     core_firebase.GOOGLE_CREDENTIALS_ENV,
 )

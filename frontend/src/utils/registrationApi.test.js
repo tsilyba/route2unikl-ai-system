@@ -371,9 +371,9 @@ describe('registerWithPlan: emulator (backend plan)', () => {
   });
 });
 
-describe('registerWithPlan: production (browser plan, unchanged; mocks only, never real Firebase)', () => {
-  test('production capabilities select the browser plan', () => {
-    assert.equal(registrationPlan(capabilitiesFor('production')), REGISTRATION_PLANS.browser);
+describe('registerWithPlan: the browser plan (implementation kept; production no longer selects it, M6-4 P0A; mocks only)', () => {
+  test('production capabilities select NO registration plan (M6-4 P0A)', () => {
+    assert.equal(registrationPlan(capabilitiesFor('production')), REGISTRATION_PLANS.unavailable);
   });
 
   test('creates the account, then writes users/{uid} with the same fields as before, and never calls the backend', async () => {

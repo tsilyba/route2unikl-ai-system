@@ -297,5 +297,122 @@ class LocalStagingTests(unittest.TestCase):
                     core_firebase._environment_config()
 
 
+class ProductionDemonstrationPolicyTests(unittest.TestCase):
+    """M6-4 P0A: production may enable ONLY structured_recommendations, explicitly (allowlist + flag); local production
+    allows exact loopback origins only, never on a hosted runtime; emulator and staging refuse both settings."""
+
+    CAPS = core_firebase.PRODUCTION_CAPABILITIES_ENV
+    LOCAL = core_firebase.LOCAL_PRODUCTION_ENV
+    ON = {core_firebase.PRODUCTION_CAPABILITIES_ENV: "structured_recommendations", policy.STRUCTURED_FLAG_ENV: "enabled"}
+
+    def enabled(self):
+        return {name for name, gate in GATES.items() if gate()}
+
+    def test_production_default_enables_nothing(self):
+        for extra in ({}, {policy.STRUCTURED_FLAG_ENV: "enabled"}, {self.CAPS: "structured_recommendations"}):
+            with self.subTest(extra=sorted(extra)), environment(PRODUCTION_ENV, **extra):
+                self.assertEqual(self.enabled(), set(), "both the allowlist and the flag are required")
+                self.assertEqual(policy.enabled_capabilities(), ())
+
+    def test_explicit_production_configuration_enables_structured_recommendations_only(self):
+        with environment(PRODUCTION_ENV, **self.ON):
+            self.assertEqual(self.enabled(), {policy.STRUCTURED_RECOMMENDATIONS})
+            self.assertEqual(policy.enabled_capabilities(), (policy.STRUCTURED_RECOMMENDATIONS,))
+            for other in (policy.ADMIN_CATALOGUE_WRITES, policy.ACCOUNT_ACTIONS, policy.REGISTRATION,
+                          policy.SELF_DELETION, policy.OCR_SIMULATION):
+                self.assertFalse(policy.capability_enabled(other), other)
+
+    def test_any_other_or_malformed_production_list_fails_closed(self):
+        for value in ("registration", "structured_recommendations,registration", "account_actions",
+                      "admin_catalogue_writes", "self_deletion", "ocr_simulation", "*", "everything",
+                      "structured_recommendations,structured_recommendations", "Structured_Recommendations",
+                      ",", "structured_recommendations,", " "):
+            with self.subTest(value=value), environment(PRODUCTION_ENV, **{**self.ON, self.CAPS: value}):
+                self.assertEqual(self.enabled(), set(), value)
+                if value.strip():
+                    with self.assertRaises(policy.PolicyError) as caught:
+                        policy.production_capabilities()
+                    self.assertNotIn("registration", str(caught.exception).replace("structured_recommendations", "")
+                                     .replace(self.CAPS, ""))
+        for value in ("Enabled", "true", "1"):
+            with self.subTest(flag=value), environment(PRODUCTION_ENV, **{**self.ON, policy.STRUCTURED_FLAG_ENV: value}):
+                self.assertEqual(self.enabled(), set())
+
+    def test_production_settings_are_refused_in_emulator_and_staging(self):
+        for base in (VALID_EMULATOR_ENV, VALID_STAGING_ENV):
+            for extra in ({self.CAPS: "structured_recommendations"}, {self.LOCAL: "enabled"}):
+                env = {**base, **extra}
+                with self.subTest(mode=base["ROUTE2UNIKL_FIREBASE_MODE"], extra=sorted(extra)), firebase_env(env):
+                    with self.assertRaises(core_firebase.FirebaseConfigError):
+                        core_firebase._environment_config()
+                    self.assertFalse(core_firebase.local_production_enabled())
+
+    def test_local_production_allows_exact_listed_loopback_origins_only(self):
+        listed = "http://localhost:5175,http://127.0.0.1:5175"
+        with environment(PRODUCTION_ENV, **{self.LOCAL: "enabled", policy.CORS_ORIGINS_ENV: listed}):
+            self.assertTrue(core_firebase.local_production_enabled())
+            self.assertEqual(policy.cors_configuration(), (("http://localhost:5175", "http://127.0.0.1:5175"), []))
+            self.assertIn("LOCAL PRODUCTION", " ".join(policy.startup_report()))
+        for origins in ("http://localhost", "http://192.168.1.20:5175", "http://10.0.0.5:5175", "http://0.0.0.0:5175",
+                        "http://example.com:5175", "https://route2unikl.web.app", "*", "http://localhost:5175/x",
+                        "http://localhost:5175,https://route2unikl.web.app", "http://*.localhost:5175"):
+            with self.subTest(origins=origins), environment(PRODUCTION_ENV, **{self.LOCAL: "enabled",
+                                                                                policy.CORS_ORIGINS_ENV: origins}):
+                allowed, problems = policy.cors_configuration()
+                self.assertEqual(allowed, (), origins)
+                self.assertTrue(problems)
+        with environment(PRODUCTION_ENV, **{self.LOCAL: "enabled"}):
+            self.assertEqual(policy.cors_origins(), (), "still required: no default origin")
+
+    def test_unlisted_ports_and_other_origins_are_refused_by_the_running_app(self):
+        from fastapi import FastAPI
+        from fastapi.middleware.cors import CORSMiddleware
+        from fastapi.testclient import TestClient
+        with environment(PRODUCTION_ENV, **{self.LOCAL: "enabled", policy.CORS_ORIGINS_ENV: "http://127.0.0.1:5175"}):
+            app = FastAPI()
+            app.add_middleware(CORSMiddleware, allow_origins=list(policy.cors_origins()), allow_methods=["GET"],
+                               allow_headers=["Authorization"])
+            app.get("/x")(lambda: {"ok": True})
+            client = TestClient(app)
+            ok = client.get("/x", headers={"Origin": "http://127.0.0.1:5175"})
+            self.assertEqual(ok.headers.get("access-control-allow-origin"), "http://127.0.0.1:5175")
+            for origin in ("http://127.0.0.1:5176", "http://localhost:5175", "http://192.168.1.20:5175", "https://evil.example"):
+                r = client.get("/x", headers={"Origin": origin})
+                self.assertIsNone(r.headers.get("access-control-allow-origin"), origin)
+                self.assertNotEqual(r.headers.get("access-control-allow-origin"), "*")
+
+    def test_production_without_the_local_flag_still_requires_https_public_origins(self):
+        for origins in ("http://localhost:5175", "http://127.0.0.1:5175"):
+            with self.subTest(origins=origins), environment(PRODUCTION_ENV, **{policy.CORS_ORIGINS_ENV: origins}):
+                self.assertFalse(core_firebase.local_production_enabled())
+                self.assertEqual(policy.cors_origins(), ())
+        with environment(PRODUCTION_ENV, **{policy.CORS_ORIGINS_ENV: "https://app.example.edu.my"}):
+            self.assertEqual(policy.cors_origins(), ("https://app.example.edu.my",))
+
+    def test_local_production_is_refused_on_hosted_runtimes_and_with_other_values(self):
+        for extra in ({"K_SERVICE": "route2unikl-api"}, {"K_REVISION": "r1"}, {"FUNCTION_TARGET": "x"},
+                      {"GAE_SERVICE": "default"}, {"CLOUD_RUN_JOB": "j"}):
+            env = {**PRODUCTION_ENV, self.LOCAL: "enabled", **extra}
+            with self.subTest(extra=sorted(extra)), environment(env, **{policy.CORS_ORIGINS_ENV: "http://127.0.0.1:5175"}):
+                with self.assertRaises(core_firebase.FirebaseConfigError):
+                    core_firebase._environment_config()
+                self.assertFalse(core_firebase.local_production_enabled())
+                self.assertEqual(policy.cors_origins(), ())
+        for value in ("true", "Enabled", "1", ""):
+            with self.subTest(value=value), environment({**PRODUCTION_ENV, self.LOCAL: value},
+                                                        **{policy.CORS_ORIGINS_ENV: "http://127.0.0.1:5175"}):
+                with self.assertRaises(core_firebase.FirebaseConfigError):
+                    core_firebase._environment_config()
+                self.assertEqual(policy.cors_origins(), ())
+
+    def test_staging_and_emulator_behaviour_is_unchanged(self):
+        with environment(VALID_EMULATOR_ENV):
+            self.assertEqual(policy.cors_origins(), policy.DEFAULT_EMULATOR_ORIGINS)
+        with staging("registration"):
+            self.assertEqual(self.enabled(), {policy.REGISTRATION})
+        with staging(**{policy.CORS_ORIGINS_ENV: "https://app.example.edu.my"}):
+            self.assertEqual(policy.cors_origins(), ("https://app.example.edu.my",))
+
+
 if __name__ == "__main__":
     unittest.main()

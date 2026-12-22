@@ -39,10 +39,10 @@ const EXPECTED = Object.freeze({
     adminAccountActions: true,
     ocrSimulation: false,
   },
-  production: {
+  production: {                       // M6-4 P0A: no registration path; the login access probe on
     backendRegistration: false,
-    browserRegistration: true,
-    loginAccessProbe: false,
+    browserRegistration: false,
+    loginAccessProbe: true,
     studentSelfDeletion: false,
     adminAccountActions: false,
     ocrSimulation: false,
@@ -72,9 +72,9 @@ describe('capabilitiesFor: the capability matrix', () => {
     }
   });
 
-  test('production enables no account-lifecycle capability; staging never the browser registration or OCR simulation', () => {
+  test('production enables no account-lifecycle capability and no registration; staging never the browser registration or OCR simulation', () => {
     const production = capabilitiesFor('production');
-    for (const name of ['backendRegistration', 'loginAccessProbe', 'studentSelfDeletion', 'adminAccountActions', 'ocrSimulation']) {
+    for (const name of ['backendRegistration', 'browserRegistration', 'studentSelfDeletion', 'adminAccountActions', 'ocrSimulation']) {
       assert.equal(production[name], false, `production.${name}`);
     }
     assert.equal(capabilitiesFor('staging').browserRegistration, false, 'staging creates no account in the browser');
@@ -122,9 +122,9 @@ describe('capabilitiesFor: immutability', () => {
 
 // ---------------------------------------------------------------------------------------------
 describe('registrationPlan', () => {
-  test('one plan per environment: backend (emulator, staging), browser (production)', () => {
+  test('one plan per environment: backend (emulator, staging), none in production (M6-4 P0A)', () => {
     assert.equal(registrationPlan(capabilitiesFor('emulator')), REGISTRATION_PLANS.backend);
-    assert.equal(registrationPlan(capabilitiesFor('production')), REGISTRATION_PLANS.browser);
+    assert.equal(registrationPlan(capabilitiesFor('production')), REGISTRATION_PLANS.unavailable);
     assert.equal(registrationPlan(capabilitiesFor('staging')), REGISTRATION_PLANS.backend);
     assert.equal(registrationPlan(NO_CAPABILITIES), REGISTRATION_PLANS.unavailable);
   });
@@ -149,20 +149,21 @@ describe('registrationPlan', () => {
 
   test('the plans and the unavailable message are fixed', () => {
     assert.deepEqual({ ...REGISTRATION_PLANS }, { backend: 'backend', browser: 'browser', unavailable: 'unavailable' });
-    assert.equal(REGISTRATION_UNAVAILABLE_MESSAGE, 'Registration is not available in this environment.');
+    assert.equal(REGISTRATION_UNAVAILABLE_MESSAGE,
+      'New account registration is temporarily unavailable. Existing accounts can still sign in.');
   });
 });
 
 describe('shouldProbeAccountAccess', () => {
-  test('emulator and staging students are probed, never administrators', () => {
-    for (const environment of ['emulator', 'staging']) {
+  test('emulator, staging and (M6-4 P0A) production students are probed, never administrators', () => {
+    for (const environment of ['emulator', 'staging', 'production']) {
       assert.equal(shouldProbeAccountAccess(capabilitiesFor(environment), false), true);
       assert.equal(shouldProbeAccountAccess(capabilitiesFor(environment), true), false);
     }
   });
 
-  test('production and invalid environments never probe', () => {
-    for (const environment of ['production', 'unknown', null]) {
+  test('invalid environments never probe', () => {
+    for (const environment of ['unknown', null]) {
       for (const isAdmin of [false, true, undefined]) {
         assert.equal(shouldProbeAccountAccess(capabilitiesFor(environment), isAdmin), false, `${environment}/${isAdmin}`);
       }

@@ -132,7 +132,8 @@ describe('source: Vite exposes nothing by itself and no module reads VITE_* from
     assert.match(config, /define: browserEnvironmentDefines\(selection\)/);
     assert.match(config, /if \(build\) throw new Error\(`Route2UniKL build refused/);
     // M6-3F: the local-staging dev server never shares the emulator dev server's dependency cache.
-    assert.match(config, /cacheDir: localStaging \? 'node_modules\/\.vite-local-staging' : 'node_modules\/\.vite'/);
+    // M6-4 P0A: the local-production dev server has its own cache as well.
+    assert.match(config, /cacheDir: localStaging \? 'node_modules\/\.vite-local-staging'\s*: localProduction \? 'node_modules\/\.vite-local-production' : 'node_modules\/\.vite'/);
     assert.ok(!BROWSER_ENV_PREFIX.startsWith('VITE_') && BROWSER_ENV_PREFIX.length > 0);
   });
 

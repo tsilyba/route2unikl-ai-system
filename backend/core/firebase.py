@@ -82,6 +82,15 @@ LOCAL_STAGING_ENV = "ROUTE2UNIKL_LOCAL_STAGING"
 LOCAL_STAGING_VALUE = "enabled"
 STAGING_ONLY_ENVS = (STAGING_PROJECT_ENV, SERVICE_ACCOUNT_PATH_ENV, STAGING_CAPABILITIES_ENV,
                      STAGING_CREDENTIAL_SOURCE_ENV, STAGING_RUNTIME_ACCOUNT_ENV, LOCAL_STAGING_ENV)
+# M6-4 P0A (production FYP demonstration): an explicit production capability allowlist (core/environment_policy.py;
+# structured_recommendations only) and LOCAL production (the owner's machine, local servers: the CORS allowlist must
+# then name loopback origins). Both are production-only settings; emulator and staging modes refuse them. Local
+# production is refused on a hosted runtime (its platform variables present).
+PRODUCTION_CAPABILITIES_ENV = "ROUTE2UNIKL_PRODUCTION_CAPABILITIES"
+LOCAL_PRODUCTION_ENV = "ROUTE2UNIKL_LOCAL_PRODUCTION"
+LOCAL_PRODUCTION_VALUE = "enabled"
+PRODUCTION_ONLY_ENVS = (PRODUCTION_CAPABILITIES_ENV, LOCAL_PRODUCTION_ENV)
+HOSTED_RUNTIME_ENVS = ("K_SERVICE", "K_REVISION", "K_CONFIGURATION", "CLOUD_RUN_JOB", "FUNCTION_TARGET", "GAE_SERVICE")
 AUTH_EMULATOR_ENV = "FIREBASE_AUTH_EMULATOR_HOST"
 FIRESTORE_EMULATOR_ENV = "FIRESTORE_EMULATOR_HOST"
 EMULATOR_HOST_ENVS = (AUTH_EMULATOR_ENV, FIRESTORE_EMULATOR_ENV)
@@ -291,7 +300,32 @@ def emulator_project_id() -> str:
         if name in os.environ and os.environ[name] != project_id:
             raise FirebaseConfigError(f"{name} conflicts with {EMULATOR_PROJECT_ENV}.")
     _refuse_present(STAGING_ONLY_ENVS, EMULATOR_MODE, "They are used only in staging mode.")
+    _refuse_present(PRODUCTION_ONLY_ENVS, EMULATOR_MODE, "They are used only in production mode.")
     return project_id
+
+
+def _validate_local_production() -> None:
+    """ROUTE2UNIKL_LOCAL_PRODUCTION (production mode only): exactly 'enabled', and never on a hosted runtime."""
+    if LOCAL_PRODUCTION_ENV not in os.environ:
+        return
+    if os.environ[LOCAL_PRODUCTION_ENV] != LOCAL_PRODUCTION_VALUE:
+        raise FirebaseConfigError(f"{LOCAL_PRODUCTION_ENV} must be exactly '{LOCAL_PRODUCTION_VALUE}' when set.")
+    hosted = [name for name in HOSTED_RUNTIME_ENVS if name in os.environ]
+    if hosted:
+        raise FirebaseConfigError(
+            f"{LOCAL_PRODUCTION_ENV} is for a backend on the owner's machine, never a hosted runtime "
+            f"({', '.join(hosted)} present).")
+
+
+def local_production_enabled() -> bool:
+    """True only for a valid local production configuration (production mode, exact value, not hosted)."""
+    try:
+        if firebase_mode() != PRODUCTION_MODE:
+            return False
+        _environment_config()
+        return os.environ.get(LOCAL_PRODUCTION_ENV) == LOCAL_PRODUCTION_VALUE
+    except FirebaseConfigError:
+        return False
 
 
 def _refuse_emulator_settings_in_production():
@@ -322,6 +356,7 @@ def staging_project_id() -> str:
     if project_id.startswith("demo-"):
         raise FirebaseConfigError(f"{STAGING_PROJECT_ENV} must not be a demo- (emulator) project.")
     _refuse_conflicting_google_project(project_id, STAGING_PROJECT_ENV)
+    _refuse_present(PRODUCTION_ONLY_ENVS, STAGING_MODE, "They are used only in production mode.")
     if staging_credential_source() == CREDENTIAL_SOURCE_ATTACHED:
         if LOCAL_STAGING_ENV in os.environ:
             raise FirebaseConfigError(
@@ -412,6 +447,7 @@ def _environment_config() -> FirebaseConfig:
     _refuse_present(STAGING_ONLY_ENVS, PRODUCTION_MODE,
                     f"They are used only with {MODE_ENV}={STAGING_MODE}.")
     _refuse_conflicting_google_project(PRODUCTION_PROJECT_ID, "the production project")
+    _validate_local_production()
     return FirebaseConfig(PRODUCTION_MODE, PRODUCTION_PROJECT_ID, None, None, SERVICE_ACCOUNT_CREDENTIAL)
 
 

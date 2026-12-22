@@ -132,6 +132,40 @@ class ProductionModeTests(RecommendationRouteTestCase):
                 self.assertFalse(routes.structured_recommendations_enabled())
 
 
+class ProductionDemonstrationTests(RecommendationRouteTestCase):
+    """M6-4 P0A: in production the endpoint exists only with the explicit allowlist AND the flag; the account-access
+    guard still applies; programmes without eligibility objects (the legacy production catalogue) never recommend."""
+    mode = "production"
+
+    def allow(self):
+        patcher = mock.patch.dict("os.environ", {"ROUTE2UNIKL_PRODUCTION_CAPABILITIES": "structured_recommendations"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_flag_alone_is_not_enough_and_the_allowlist_enables_it(self):
+        self.assertEqual(self.get().status_code, 404)
+        self.allow()
+        self.assertTrue(routes.structured_recommendations_enabled())
+        self.assertEqual(self.get().status_code, 200)
+
+    def test_authentication_and_account_access_still_apply(self):
+        self.allow()
+        self.assertEqual(self.client.get(URL).status_code, 401)
+        from services import account_access_service as access
+        with mock.patch("core.student_access.read_record_or_refuse", return_value=access.RecordLookup("missing")):
+            response = self.get()
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn(("results", STUDENT_UID), {c[1:] for c in self.db.calls}, "nothing read when refused")
+
+    def test_programmes_without_eligibility_never_recommend(self):
+        self.allow()
+        from tests.test_structured_recommendation import programme
+        self.programs = [programme(IT), programme(MULTIMEDIA), programme(ANIMATION)]      # legacy shape: no eligibility
+        body = self.body()
+        self.assertEqual(body["recommendations"], [])
+        self.assertEqual({e["program_id"] for e in body["requirements_not_established"]}, {IT, MULTIMEDIA, ANIMATION})
+
+
 class EndpointTests(RecommendationRouteTestCase):
     def test_reads_the_confirmed_profile_interests_and_programmes_of_the_caller(self):
         body = self.body(uid=OTHER_STUDENT_UID)                  # a client-supplied uid is ignored

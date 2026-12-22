@@ -4,6 +4,11 @@ Status (16 Dec 2026): **accepted and committed (M5-2); prepared and verified loc
 Production Firebase was contacted once, strictly read-only, for the M6-1 inspection on 16 Dec 2026 (section 9). M6-2 (16 Dec 2026, uncommitted): legacy compatibility, the cloud-capable catalogue release tool (production apply locked), registration protection and the cutover procedure (sections 10-13) are prepared and rehearsed on a disposable emulator only; no cloud contact. M6-2 completion patch (16 Dec 2026, committed as `213dcf9` with M6-2): strict frontend environment isolation (section 1), a reliable disposable integration runner (section 14), the legacy-archive review (section 15) and the minimal staging checklist (section 13). M6-3B/M6-3C (17 Dec 2026 MYT, uncommitted): the owner created `route2unikl-staging` and three impersonated identities; a read-only, owner-authorised staging preflight verified it empty and least-privileged; the staging seeder and credential compatibility fixes were tested on a disposable emulator; and the owner-approved fictional seed was applied to staging and verified (section 16.9). No migration, backfill or rules deploy. M6-3C committed as `2d6f32c`. M6-3D (17 Dec 2026 MYT, uncommitted): hosting preparation — Cloud Run container, keyless attached runtime identity, Firebase Hosting configuration with a deploy guard, frontend App Check, cost assessment and the safe staging deployment sequence (section 17); nothing provisioned or deployed. Conditionally accepted after a targeted review (two fixes, including the Cloud Build source-upload allowlist; section 17.13); next manual step: billing (17.14). Every step below that touches a cloud project needs the
 owner's explicit approval at the time (CLAUDE.md, "Actions that require explicit owner approval").
 
+**M6-4 P0A (22 Dec 2026 MYT; implemented and verified locally; UNCOMMITTED; nothing deployed or migrated):** the
+immediate FYP demonstration release keeps production registration CLOSED and may enable only structured
+recommendations in production. Its dependencies and order are in **section 19**, which takes precedence over the
+production registration steps of sections 2, 4, 9.2, 9.3, 10.10, 10.11 and 11 for that release only.
+
 ## 1. Environments
 
 | | Emulator (development) | Staging (`route2unikl-staging`, M6-3B) | Production (`route2unikl`) |
@@ -12,10 +17,10 @@ owner's explicit approval at the time (CLAUDE.md, "Actions that require explicit
 | Firebase project | `demo-route2unikl` (demo-) | `ROUTE2UNIKL_STAGING_PROJECT_ID` — never `route2unikl`, never `demo-…` | exactly `route2unikl` (checked against the key) |
 | Credentials | none (emulator) | `ROUTE2UNIKL_SERVICE_ACCOUNT_PATH`, absolute, outside the repository: a staging key, or (M6-3C) an impersonated-service-account ADC file of the staging project (no delegation chain, no foreign quota project); hosted (M6-3D): the Cloud Run service's ATTACHED runtime account, verified through the metadata server (`ROUTE2UNIKL_STAGING_CREDENTIAL_SOURCE=attached`) | `backend/serviceAccountKey.json` (not committed; a key only) |
 | Emulator settings | required (loopback) | refused | refused |
-| CORS (`ROUTE2UNIKL_CORS_ORIGINS`) | optional; default `http://localhost:5173`, `http://127.0.0.1:5173` | **required**, exact `https://` origins | **required**, exact `https://` origins |
-| Gated workflows | all (recommendations also need `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled`) | **none** unless listed in `ROUTE2UNIKL_STAGING_CAPABILITIES` | **none** (blocked pending an authorised release) |
-| Frontend `VITE_ROUTE2UNIKL_ENV` | `emulator` (dev server only; builds refused) | `staging` (`--mode staging` build) | `production` build |
-| Frontend API (`VITE_ROUTE2UNIKL_API_BASE_URL`) | optional; default `http://localhost:8000` | **required** `https://` origin | **required** `https://` origin |
+| CORS (`ROUTE2UNIKL_CORS_ORIGINS`) | optional; default `http://localhost:5173`, `http://127.0.0.1:5173` | **required**, exact `https://` origins | **required**, exact `https://` origins; local production (M6-4 P0A, `ROUTE2UNIKL_LOCAL_PRODUCTION=enabled`): exact loopback origins with a port |
+| Gated workflows | all (recommendations also need `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled`) | **none** unless listed in `ROUTE2UNIKL_STAGING_CAPABILITIES` | **none** by default; M6-4 P0A: only `structured_recommendations`, when listed in `ROUTE2UNIKL_PRODUCTION_CAPABILITIES` AND the flag is `enabled` |
+| Frontend `VITE_ROUTE2UNIKL_ENV` | `emulator` (dev server only; builds refused) | `staging` (`--mode staging` build) | `production` build; local production (M6-4 P0A): dev server only with `VITE_ROUTE2UNIKL_LOCAL_PRODUCTION=true` (builds refused) |
+| Frontend API (`VITE_ROUTE2UNIKL_API_BASE_URL`) | optional; default `http://localhost:8000` | **required** `https://` origin | **required** `https://` origin; local production: a loopback origin with a port (`http://127.0.0.1:8002`) |
 | Frontend Firebase config | fixed demo config | the six `VITE_STAGING_FIREBASE_*` + `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID` | the six `VITE_FIREBASE_*` (from `frontend/.env`) |
 
 **Strict frontend isolation (M6-2 completion; `frontend/src/utils/browserEnvironment.js`).** Vite loads `frontend/.env`
@@ -28,7 +33,7 @@ the selected environment's variables through one compile-time constant:
 |---|---|---|
 | `emulator` (dev server) | `VITE_ROUTE2UNIKL_ENV`, `VITE_USE_FIREBASE_EMULATORS`, optional loopback `VITE_ROUTE2UNIKL_API_BASE_URL` | any Firebase value (the demo configuration is fixed in code) |
 | `staging` | the selector, the API address, `VITE_ROUTE2UNIKL_STAGING_PROJECT_ID`, the six `VITE_STAGING_FIREBASE_*` | any `VITE_FIREBASE_*` (production) value |
-| `production` | the selector, the API address, the six `VITE_FIREBASE_*` | any staging or emulator variable |
+| `production` | the selector, the API address, the six `VITE_FIREBASE_*`, and (dev server only, M6-4 P0A) `VITE_ROUTE2UNIKL_LOCAL_PRODUCTION` | any staging or emulator variable |
 
 Production is now checked for project consistency like staging (own auth domain and bucket, web app ID of the same
 project number). A refused configuration fails the build; in the dev server it exposes no variable and the browser shows
@@ -54,6 +59,11 @@ variable is refused by emulator and production modes. Every enabled capability a
 initialised in the same mode (`firebase_ready_for`). The backend prints the mode, the enabled capabilities, the number
 of allowed origins and every configuration problem at startup (names only, never values).
 
+**Production (M6-4 P0A, uncommitted):** `ROUTE2UNIKL_PRODUCTION_CAPABILITIES` may list ONLY `structured_recommendations`
+(which also needs `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled`); any other, unknown, empty or duplicated entry
+disables the whole list. Admin catalogue writes, account actions, registration, self-deletion and the development tools
+can never be enabled in production. Emulator and staging modes refuse the variable.
+
 ## 2. Security rules (F-1, F-2, F-3) — prepared, not deployed
 
 `firestore.rules` now contains the account-access guard (`isActiveOwner`: an active, well-formed
@@ -71,6 +81,11 @@ first `users` document from the browser; under the guard that create needs an ac
 backend can provision. The production release must therefore switch production to the backend registration (enable
 the `registration` capability for production in a reviewed policy change) in the SAME release as the rules, or new
 registrations will fail.
+
+*M6-4 (22 Dec 2026):* the FYP demonstration release resolves this coupling differently: P0A removes browser
+registration from production and enables no backend registration, so production registration is CLOSED and the rules
+cannot break a registration path. Backend registration in production belongs to the future real-student release
+(section 19).
 
 ## 3. Account-access backfill (`backend/scripts/account_access_backfill.py`)
 
@@ -119,6 +134,8 @@ student and administrator; readiness after the downgrade-only reconciliation.
    backfill dry run, review, apply, verify → backend with the production policy change (production registration on
    the backend) → rules deploy → frontend production build → smoke tests → FIRESTORE_BASELINE.md evidence.
    Rollback order: frontend, rules (previous version), backend; the backfill records may stay.
+   *M6-4: for the FYP demonstration release, production registration stays closed (no "production registration on the
+   backend" step); use the order in section 19.*
 
 ## 5. Prerequisites for a read-only inspection of a cloud Firebase project
 
@@ -224,7 +241,8 @@ from production's own Authentication accounts. Production is never replaced with
    (orphaned `ai_assessments`, `assessment_sessions`, `spm_results`).
 3. **Staging project, hosting, HTTPS and monitoring.**
 4. **Production registration safeguards**, and the reviewed policy change that moves production registration to the
-   backend in the same release as the rules (section 2).
+   backend in the same release as the rules (section 2). *M6-4: not a blocker for the FYP demonstration release, which
+   keeps production registration closed; it remains a blocker for the real-student release (section 19).*
 5. **Backup prerequisites:** billing plan for exports, an export bucket, and decisions on PITR and delete protection.
 6. **Catalogue verification:** T101, MIMET-2 and provisional rules stay as they are and are shown with their state.
 7. **Live assessment provider and RAG** unverified; device testing outstanding.
@@ -261,6 +279,8 @@ hosting/HTTPS/monitoring, App Check enablement, backup prerequisites, catalogue 
    8. FIRESTORE_BASELINE.md evidence;
    9. read-only re-inspection (M6-1 scripts) to confirm the expected counts.
    Capability activation in production stays blocked until steps 1–9 and the registration safeguards are verified.
+   *M6-4: the FYP demonstration release replaces step 4 with a backend that keeps registration closed and may enable
+   only structured recommendations; its order is in section 19.*
 
 ### 9.4 Backup and rollback
 
@@ -376,6 +396,8 @@ the backend, App Check required, rate limits set; section 11), HTTPS, `ROUTE2UNI
 dry run first); (3) frontend production build (`backendRegistration` replaces browser registration in the production
 capabilities, in the same reviewed change) and hosting. Production capabilities stay blocked by policy until this
 release is approved.
+*M6-4: in the FYP demonstration release no registration is moved to the backend (production registration stays closed),
+no hosting is used (local servers on `127.0.0.1`), and the order is the one in section 19.*
 
 ### 10.11 Smoke tests (owner's accounts and one fictional test account created for the purpose, deleted after)
 
@@ -383,6 +405,8 @@ Sign-in (administrator and a student), student data pages, a profile-less accoun
 student reconfirming results, the dashboard statistics (legacy counts visible, nothing counted as completed that is
 legacy), programme listing (34), recommendations and preparation plan, disable / enable of the test account,
 registration (rate limit and App Check), sign-out. Record the evidence (FIRESTORE_BASELINE.md).
+*M6-4: in the FYP demonstration release the registration smoke test checks that registration is CLOSED (login page
+notice; `/register` refuses to submit) instead of creating an account.*
 
 ### 10.12 Targeted rollback (per step; never a whole-database import)
 
@@ -422,7 +446,8 @@ reconciled by hand (owner decision).
   usage beyond it; reCAPTCHA v3 is free), register the site key, and decide enforcement. **M6-3D:** the frontend now
   initialises App Check (reCAPTCHA Enterprise) lazily for these two requests in staging (`VITE_STAGING_APP_CHECK_SITE_KEY`)
   and refuses to send them without a token; the backend CORS configuration now allows `X-Firebase-AppCheck` (section
-  17.6). Production has no App Check key yet (production registration stays on its existing path).
+  17.6). Production has no App Check key yet (production registration stays on its existing path; since M6-4 P0A,
+  uncommitted, that path is CLOSED: production offers no registration, section 19).
 - Profile completion: `GET /api/account/profile-status`, `POST /api/account/complete-profile` (same capability as
   backend registration; authenticated; active access record; 5 attempts per account per hour; administrators refused;
   the email comes from Firebase Authentication). Frontend: Dashboard prompt and `/complete-profile`.
@@ -1116,3 +1141,82 @@ identity can be pinned with a credential file (`ROUTE2UNIKL_STAGING_RUNTIME_SERV
 `apply` and `rollback` require `--expect-service-account` outside emulator mode (finding: any writing account of the
 project, e.g. the runtime account, was accepted). The staging identities cannot read Firestore rules (tested): the rules are
 inspected by the owner in the console (plan section 5).
+
+## 19. M6-4 FYP demonstration release (production `route2unikl`; 22 Dec 2026 MYT)
+
+Status: **P0A code implemented and verified locally, UNCOMMITTED; nothing deployed, migrated or written; production and
+staging Firebase not contacted by P0A or this documentation update.** Every step below needs the owner's explicit
+approval at the time. Every existing rollback, verification, approval and deployment restriction of this runbook and of
+CLAUDE.md still applies.
+
+### 19.1 Three different things
+
+- **Immediate FYP demonstration release:** production registration is **CLOSED**: no browser and no backend
+  registration; the login page says new registration is unavailable and `/register` refuses to submit. Local servers on
+  the owner's machine (no hosting). The backend may enable only `structured_recommendations` (both
+  `ROUTE2UNIKL_PRODUCTION_CAPABILITIES=structured_recommendations` and `ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled`).
+  No AI assessment provider, OCR, account actions, self-deletion or catalogue writes.
+- **Existing fictional production accounts** (11 Auth accounts including 1 administrator, M6-1): sign-in is permitted
+  only under the applicable access checks. Students pass the login access probe, and every backend student-data route
+  requires an active `account_access/{uid}` record. Administrators pass `require_admin` (enabled account, live
+  `admin: true` claim, active access record). Without the backfill (19.2 step 2) the backend refuses all of them,
+  administrators included.
+- **Future real-student release (separate; not approved):** backend registration with App Check, rate limiting (shared
+  limiter decision, section 11), consent and age-policy controls (students may be under 18; no AI provider is approved
+  for them) and a security acceptance, each a separate requirement and approval. Hosting (section 17) belongs there too.
+- **Limitation:** registration is closed in the APPLICATION only. Firebase Authentication's own sign-up API stays enabled
+  at project level and P0A does not change it. An account created through it receives no access record: the backend
+  refuses it, and so do the hardened rules once deployed; under the deployed M1.5B rules it could still create its own
+  profile documents. Disabling sign-up in Firebase Authentication is a separate, owner-approved production configuration
+  change.
+
+### 19.2 Production deployment dependencies (in this order; each a separately approved gate)
+
+1. **Production 2027 catalogue readiness.** The 2027 catalogue release (`backend/scripts/catalogue_2027_release.py`, section
+   10.8). Its production apply stays LOCKED in code; unlocking it is its own reviewed and approved gate. Until then
+   production `programs` holds the legacy pre-2027 catalogue, no programme has established requirements, and
+   recommendations come back empty (`requirements_not_established`).
+2. **Production `account_access` backfill.** Dry run, owner review, apply with `--expect-service-account`, then a second
+   dry run reporting `ready_for_hardened_rules: true` (sections 3 and 10.9). It must cover every account, the administrator
+   included.
+3. **Backend/frontend compatibility.** The P0A backend and frontend (local servers, 19.4) against production data and the
+   currently deployed M1.5B rules: sign-in, the student pages and the administrator pages must work before and after the
+   hardened rules. Open item: the deployed rules still use the legacy two-value `recordType` convention for browser
+   writes (PROJECT_STATUS.md section 5, S2; FIRESTORE_BASELINE.md); reconcile it before cutover.
+4. **Hardened-rules deployment.** Only after step 2 is verified (19.3). Dry run first, from outside the repository with
+   `--config` (CLAUDE.md). The preserved copy of the deployed M1.5B rules (owner-held, outside Git) is the rollback.
+5. **Browser smoke tests and UAT.** Registration closed (login notice; `/register` refuses to submit); student and
+   administrator sign-in; recommendations and preparation plan if enabled; sign-out. Evidence outside Git.
+
+The 2027 catalogue tools and every production Firebase write (catalogue, backfill, rules) remain LOCKED until their own
+separately approved gates.
+
+### 19.3 Preventing a lock-out
+
+- The hardened rules refuse every account without an active access record. Deploy them only after the backfill is
+  verified `ready_for_hardened_rules: true` for every account, and re-run the backfill dry run immediately before the
+  rules deploy: an account created since (for example through the Auth sign-up API) would otherwise be locked out and
+  needs an owner decision first.
+- The P0A backend refuses student data to accounts without a record in every mode. Do not offer the local production
+  servers to users before step 2 (the refusal is a 403, not data loss).
+- No application registration path exists in production, so the application cannot create an account without a record.
+- Rollback: republish the preserved M1.5B rules (section 10.4; FIRESTORE_BASELINE.md section 6); stop the local servers.
+  The backfill records can stay (they have no effect under the M1.5B rules).
+
+### 19.4 Local production servers (not run yet; owner approval for every run)
+
+Backend `127.0.0.1:8002` and frontend `127.0.0.1:5175`, as in CLAUDE.md ("Local production") and
+`docs/config-examples/backend-production.example.ps1`:
+
+- Backend from `backend/`: `ROUTE2UNIKL_FIREBASE_MODE=production`, `ROUTE2UNIKL_LOCAL_PRODUCTION=enabled`,
+  `ROUTE2UNIKL_CORS_ORIGINS=http://localhost:5175,http://127.0.0.1:5175`, then
+  `.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8002`.
+- Frontend from `frontend/`: `VITE_ROUTE2UNIKL_ENV=production`, `VITE_ROUTE2UNIKL_LOCAL_PRODUCTION=true`,
+  `VITE_ROUTE2UNIKL_API_BASE_URL=http://127.0.0.1:8002`, then
+  `node .\node_modules\vite\bin\vite.js --host=127.0.0.1 --port=5175 --strictPort` (dev server only; a build refuses
+  the flag).
+- Bind EXACTLY `127.0.0.1`: never `0.0.0.0`, a LAN or a public interface. CORS limits browser origins, not network
+  reachability. Never use `backend/Dockerfile` for this: it binds `0.0.0.0`, and a locally run container does not
+  guarantee the hosted-runtime guard.
+- `ROUTE2UNIKL_ASSESSMENT_PROVIDER` must be unset both in the window and in `backend/.env` (read without overriding the
+  shell). Check the variable name only; never print the file.

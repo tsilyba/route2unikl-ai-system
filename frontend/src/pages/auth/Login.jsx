@@ -6,7 +6,12 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth, db, capabilities } from '../../firebase';
 import { hasAdminClaim, ADMIN_HOME, STUDENT_HOME } from '../../utils/adminClaims';
 import { ACCOUNT_ACCESS_DENIED_MESSAGE, probeAccountAccess } from '../../utils/accountAccess';
-import { shouldProbeAccountAccess } from '../../utils/environmentCapabilities';
+import {
+  REGISTRATION_PLANS, REGISTRATION_UNAVAILABLE_MESSAGE, registrationPlan, shouldProbeAccountAccess,
+} from '../../utils/environmentCapabilities';
+
+// No registration path in this environment (production since M6-4 P0A): no link to the registration page.
+const REGISTRATION_OFFERED = registrationPlan(capabilities) !== REGISTRATION_PLANS.unavailable;
 
 // Reads the `admin` claim from a freshly issued ID token, retrying once so a
 // momentary network blip does not fail the login. Throws if both attempts fail.
@@ -161,12 +166,16 @@ const Login = () => {
         </form>
 
         <div className="mt-6 text-center text-gray-600">
-          <p className="text-sm">
-            Don't have an account?{' '}
-            <Link to="/register" className="text-blue-600 hover:underline font-semibold">
-              Register here
-            </Link>
-          </p>
+          {REGISTRATION_OFFERED ? (
+            <p className="text-sm">
+              Don't have an account?{' '}
+              <Link to="/register" className="text-blue-600 hover:underline font-semibold">
+                Register here
+              </Link>
+            </p>
+          ) : (
+            <p className="text-sm" role="status">{REGISTRATION_UNAVAILABLE_MESSAGE}</p>
+          )}
         </div>
       </div>
     </div>

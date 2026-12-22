@@ -22,8 +22,10 @@ Policy:
               whole list: fail closed), and structured_recommendations also needs the flag above. Development tools
               (ocr_simulation; the synthetic assessment provider and the OCR demonstration, which their services gate
               to emulator mode themselves) are never available in staging.
-  production  NOTHING. Production writes and feature activation stay blocked until a separately authorised
-              migration and release changes this policy.
+  production  NOTHING by default. M6-4 P0A (FYP demonstration): ROUTE2UNIKL_PRODUCTION_CAPABILITIES may list ONLY
+              structured_recommendations (any other, unknown, empty or duplicated entry disables the whole list:
+              fail closed), and it also needs ROUTE2UNIKL_STRUCTURED_RECOMMENDATIONS=enabled. Every other capability
+              (catalogue writes, account actions, registration, self-deletion, development tools) stays off.
   invalid     NOTHING (a missing or invalid mode never enables anything).
 
 ROUTE2UNIKL_STAGING_CAPABILITIES is a staging-only setting: core/firebase.py refuses to initialise emulator or
@@ -34,6 +36,10 @@ CORS (ROUTE2UNIKL_CORS_ORIGINS, comma-separated exact origins; never a wildcard)
               every origin must be http(s) on a loopback host with an explicit port.
   staging,    REQUIRED; every origin must be https://<host>[:port] with no path, query, fragment or credentials,
   production  and never a loopback host. Missing or any invalid origin -> no origin is allowed (fail closed).
+  local       (ROUTE2UNIKL_LOCAL_STAGING=enabled in staging, M6-3F; ROUTE2UNIKL_LOCAL_PRODUCTION=enabled in production,
+  staging /   M6-4 P0A; core/firebase.py refuses the latter on a hosted runtime) REQUIRED; every origin must be an exact
+  production  loopback origin WITH a port (http(s)://127.0.0.1:<port>, http(s)://localhost:<port>); only the listed
+              origins are allowed (no other port, no LAN or public host, never a wildcard).
 """
 import os
 import re
@@ -55,6 +61,8 @@ SELF_DELETION = "self_deletion"
 OCR_SIMULATION = "ocr_simulation"
 
 STAGING_ALLOWED = (STRUCTURED_RECOMMENDATIONS, ADMIN_CATALOGUE_WRITES, ACCOUNT_ACTIONS, REGISTRATION, SELF_DELETION)
+PRODUCTION_CAPABILITIES_ENV = core_firebase.PRODUCTION_CAPABILITIES_ENV
+PRODUCTION_ALLOWED = (STRUCTURED_RECOMMENDATIONS,)                  # M6-4 P0A: nothing else may be enabled in production
 DEVELOPMENT_ONLY = (OCR_SIMULATION,)
 CAPABILITIES = STAGING_ALLOWED + DEVELOPMENT_ONLY
 
@@ -92,6 +100,22 @@ def staging_capabilities() -> frozenset:
     return frozenset(names)
 
 
+def production_capabilities() -> frozenset:
+    """The capabilities listed in ROUTE2UNIKL_PRODUCTION_CAPABILITIES (M6-4 P0A). Only PRODUCTION_ALLOWED
+    (structured_recommendations); any other, empty or duplicated entry raises PolicyError (the whole list is refused)."""
+    value = os.environ.get(PRODUCTION_CAPABILITIES_ENV)
+    if value is None or value == "":
+        return frozenset()
+    names = [part.strip() for part in value.split(",")]
+    if any(not name for name in names):
+        raise PolicyError(f"{PRODUCTION_CAPABILITIES_ENV} contains an empty entry.")
+    if len(set(names)) != len(names):
+        raise PolicyError(f"{PRODUCTION_CAPABILITIES_ENV} lists a capability more than once.")
+    if any(name not in PRODUCTION_ALLOWED for name in names):
+        raise PolicyError(f"{PRODUCTION_CAPABILITIES_ENV} may list only: {', '.join(PRODUCTION_ALLOWED)}.")
+    return frozenset(names)
+
+
 def capability_enabled(name: str) -> bool:
     """Whether a capability is available in the configured mode (environment only; Firebase is not touched)."""
     if name not in CAPABILITIES:
@@ -108,7 +132,15 @@ def capability_enabled(name: str) -> bool:
         except PolicyError:
             return False
         return listed and (structured_flag if name == STRUCTURED_RECOMMENDATIONS else True)
-    return False          # production and invalid modes: nothing
+    if mode == core_firebase.PRODUCTION_MODE:
+        if name not in PRODUCTION_ALLOWED:
+            return False
+        try:
+            listed = name in production_capabilities()
+        except PolicyError:
+            return False
+        return listed and structured_flag          # the only production capability is structured_recommendations
+    return False          # invalid modes: nothing
 
 
 def enabled_capabilities() -> Tuple[str, ...]:
@@ -174,15 +206,20 @@ def cors_configuration() -> Tuple[Tuple[str, ...], List[str]]:
         return (), ["The Firebase mode is not configured, so no browser origin is allowed."]
     value = os.environ.get(CORS_ORIGINS_ENV)
     cloud = mode != core_firebase.EMULATOR_MODE
-    # M6-3F local staging (real staging Firebase, local servers): loopback origins with a port ONLY, still required.
-    local = mode == core_firebase.STAGING_MODE and core_firebase.local_staging_enabled()
+    # M6-3F local staging / M6-4 P0A local production (real Firebase, local servers): loopback origins with a port
+    # ONLY, still required. Hosted runtimes cannot enable local production (core/firebase.py).
+    local_label = None
+    if mode == core_firebase.STAGING_MODE and core_firebase.local_staging_enabled():
+        local_label = "local staging"
+    elif mode == core_firebase.PRODUCTION_MODE and core_firebase.local_production_enabled():
+        local_label = "local production"
     if value is None or not value.strip():
         if cloud:
             return (), [f"{CORS_ORIGINS_ENV} is required in {mode} mode; no browser origin is allowed."]
         return DEFAULT_EMULATOR_ORIGINS, []
     try:
-        if local:
-            return _parse_origins(value, False, "local staging"), []
+        if local_label:
+            return _parse_origins(value, False, local_label), []
         return _parse_origins(value, cloud), []
     except PolicyError as exc:
         return (), [f"{exc} No browser origin is allowed."]
@@ -200,12 +237,19 @@ def startup_report() -> List[str]:
     mode = _mode()
     lines.append(f"Route2UniKL backend mode: {mode or 'NOT CONFIGURED (nothing is enabled)'}"
                  + (" (LOCAL STAGING: real staging Firebase, loopback browser origins only)"
-                    if mode == core_firebase.STAGING_MODE and core_firebase.local_staging_enabled() else ""))
+                    if mode == core_firebase.STAGING_MODE and core_firebase.local_staging_enabled() else "")
+                 + (" (LOCAL PRODUCTION: real production Firebase, loopback browser origins only)"
+                    if mode == core_firebase.PRODUCTION_MODE and core_firebase.local_production_enabled() else ""))
     if mode == core_firebase.STAGING_MODE:
         try:
             staging_capabilities()
         except PolicyError as exc:
             lines.append(f"CONFIGURATION PROBLEM: {exc} No staging capability is enabled.")
+    if mode == core_firebase.PRODUCTION_MODE:
+        try:
+            production_capabilities()
+        except PolicyError as exc:
+            lines.append(f"CONFIGURATION PROBLEM: {exc} No production capability is enabled.")
     origins, problems = cors_configuration()
     lines.append(f"Allowed browser origins: {len(origins)}")
     lines.extend(f"CONFIGURATION PROBLEM: {problem}" for problem in problems)
