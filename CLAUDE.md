@@ -227,9 +227,14 @@ Git rules:
 ## Preserve unrelated work
 
 Never modify, stage, revert or delete: local changes to `.gitignore`, `backend/chroma_db/`,
-`backend/.cache/`, `scripts/node_modules/`, any `.env` file, or service-account keys.
-`backend/chroma_db/`, `backend/.cache/` and `scripts/node_modules/` are listed in `.gitignore`
-but already tracked, so Git still reports their changes. Leave them unstaged.
+`backend/.cache/`, any `.env` file, or service-account keys. Never modify or delete the local `scripts/node_modules/`
+directory or its contents.
+`backend/chroma_db/` and `backend/.cache/` are listed in `.gitignore` but already tracked, so Git still reports
+their changes. Leave them unstaged. `scripts/node_modules/` was intentionally removed from the Git index by the
+owner-approved cleanup C2A (`git rm -r --cached`, local files kept); it is now untracked and ignored, so it must not be
+added back. It can be reinstalled with `npm ci` in `scripts/` from the tracked `scripts/package.json` and
+`scripts/package-lock.json` (its scripts are disabled legacy seeders; running any of them still needs the owner's
+approval).
 
 ## Windows environment notes
 
