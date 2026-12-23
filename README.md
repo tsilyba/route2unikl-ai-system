@@ -4,7 +4,9 @@ A major-selection support system for UniKL foundation programmes: students enter
 interests, take an assessment and receive programme recommendations and a preparation plan. An admin module manages
 the programme catalogue and accounts.
 
-> **UI/UX teammate? Start here: [UIUX_START_HERE.md](UIUX_START_HERE.md)**
+> **UI/UX teammate? Start here: [UIUX_START_HERE.md](UIUX_START_HERE.md)** — full staging setup (website + backend,
+> student and admin). The Firebase Emulator and Docker are **not** needed for that; the emulator commands in CLAUDE.md
+> are for isolated developer tests only.
 
 | Folder | What it is |
 |---|---|

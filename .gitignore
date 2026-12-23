@@ -12,6 +12,7 @@ backend/.env
 
 # 2. Python & Backend Environment
 backend/venv/
+backend/.venv/
 backend/chroma_db/
 backend/.cache/
 __pycache__/
