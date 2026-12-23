@@ -1,0 +1,58 @@
+[
+  {
+    "id": "aviator",
+    "label": "The Aviator",
+    "shortLabel": "Aviation",
+    "file": "aviator.jpeg",
+    "description": "Curious explorer driven by aerospace systems, flight operations, and global engineering."
+  },
+  {
+    "id": "digital_creator",
+    "label": "The Digital Creator",
+    "shortLabel": "Multimedia",
+    "file": "digital_creator.jpeg",
+    "description": "Creative storyteller blending UI/UX, animation, and interactive media."
+  },
+  {
+    "id": "engineer",
+    "label": "The Engineer",
+    "shortLabel": "Engineering",
+    "file": "engineer.jpeg",
+    "description": "Hands-on problem solver designing machines, electronics, and practical innovations."
+  },
+  {
+    "id": "future_medic",
+    "label": "The Future Medic",
+    "shortLabel": "Health Sci",
+    "file": "future_medic.jpeg",
+    "description": "Compassionate thinker focused on healthcare, biomedical technology, and well-being."
+  },
+  {
+    "id": "lab_scientist",
+    "label": "The Lab Scientist",
+    "shortLabel": "Science",
+    "file": "lab_scientist.jpeg",
+    "description": "Detail-oriented researcher passionate about chemistry, experiments, and discovery."
+  },
+  {
+    "id": "mariner",
+    "label": "The Mariner",
+    "shortLabel": "Maritime",
+    "file": "mariner.jpeg",
+    "description": "Resilient navigator drawn to marine engineering, logistics, and ocean technology."
+  },
+  {
+    "id": "strategist",
+    "label": "The Strategist",
+    "shortLabel": "Business",
+    "file": "strategist.jpeg",
+    "description": "Analytical planner connecting data, management, and smart business decisions."
+  },
+  {
+    "id": "tech_builder",
+    "label": "The Tech Builder",
+    "shortLabel": "Software",
+    "file": "tech_builder.jpeg",
+    "description": "Logical builder creating software, intelligent systems, and scalable tech solutions."
+  }
+]
