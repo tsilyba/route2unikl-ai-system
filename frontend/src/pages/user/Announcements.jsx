@@ -54,43 +54,50 @@ const Announcements = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
-      <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-4 sm:p-6 md:p-10 border border-gray-100">
-        <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900">Announcements</h1>
-        <p className="text-sm text-gray-500 mt-1 mb-6">News from Route2UniKL, newest first.</p>
-        {state.status === 'loading' && <p className="text-sm text-gray-500" role="status">Loading announcements…</p>}
-        {state.status === 'unavailable' && (
-          <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="alert">
-            Announcements are not available right now. Please try again later.
-          </p>
-        )}
-        {state.status === 'ready' && state.items.length === 0 && (
-          <p className="text-sm text-gray-600">There are no announcements at the moment.</p>
-        )}
-        {state.status === 'ready' && state.items.length > 0 && (
-          <>
-            <ul className="space-y-3" aria-label="Published announcements">
-              {state.items.map((item) => <AnnouncementItem key={item.id} item={item} />)}
-            </ul>
-            {state.total !== null && (
-              <p className="text-xs text-gray-500 mt-4" role="status">Showing {state.items.length} of {state.total}</p>
-            )}
-            {state.moreError && (
-              <p className="text-sm text-amber-900 mt-3" role="alert">More announcements could not be loaded. Please try again.</p>
-            )}
-            {state.nextOffset !== null && (
-              <button type="button" onClick={loadMore} disabled={loadingMore}
-                className={`mt-4 w-full sm:w-auto px-5 py-2.5 rounded-xl border-2 border-blue-600 text-blue-700 bg-white hover:bg-blue-50 font-bold text-sm disabled:opacity-50 ${FOCUS}`}>
-                {loadingMore ? 'Loading…' : 'Load more'}
-              </button>
-            )}
-          </>
-        )}
-        <div className="mt-8 pt-6 border-t border-gray-100">
-          <button type="button" onClick={() => navigate('/dashboard')}
-            className={`w-full sm:w-auto px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-2xl ${FOCUS}`}>
-            ← Back to dashboard
+    <div className="min-h-screen bg-[#f4f8ff] py-6 sm:py-10 px-3 sm:px-4">
+      <div className="max-w-3xl mx-auto">
+        <div className="mb-4 flex items-center">
+          <button
+            type="button"
+            onClick={() => navigate('/dashboard')}
+            className={`self-start inline-flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-blue-600 rounded-lg px-2 py-1 -ml-2 transition cursor-pointer ${FOCUS}`}
+          >
+            <span aria-hidden="true">←</span>
+            <span>Back to dashboard</span>
           </button>
+        </div>
+
+        <div className="bg-white rounded-3xl shadow-sm p-4 sm:p-6 md:p-10 border border-blue-100/70">
+          <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-gray-900">Announcements</h1>
+          <p className="text-sm text-gray-500 mt-1 mb-6">News from Route2UniKL, newest first.</p>
+          {state.status === 'loading' && <p className="text-sm text-gray-500" role="status">Loading announcements…</p>}
+          {state.status === 'unavailable' && (
+            <p className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="alert">
+              Announcements are not available right now. Please try again later.
+            </p>
+          )}
+          {state.status === 'ready' && state.items.length === 0 && (
+            <p className="text-sm text-gray-600">There are no announcements at the moment.</p>
+          )}
+          {state.status === 'ready' && state.items.length > 0 && (
+            <>
+              <ul className="space-y-3" aria-label="Published announcements">
+                {state.items.map((item) => <AnnouncementItem key={item.id} item={item} />)}
+              </ul>
+              {state.total !== null && (
+                <p className="text-xs text-gray-500 mt-4" role="status">Showing {state.items.length} of {state.total}</p>
+              )}
+              {state.moreError && (
+                <p className="text-sm text-amber-900 mt-3" role="alert">More announcements could not be loaded. Please try again.</p>
+              )}
+              {state.nextOffset !== null && (
+                <button type="button" onClick={loadMore} disabled={loadingMore}
+                  className={`mt-4 w-full sm:w-auto px-5 py-2.5 rounded-xl border-2 border-blue-600 text-blue-700 bg-white hover:bg-blue-50 font-bold text-sm disabled:opacity-50 ${FOCUS}`}>
+                  {loadingMore ? 'Loading…' : 'Load more'}
+                </button>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>
