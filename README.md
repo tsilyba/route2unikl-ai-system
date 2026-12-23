@@ -4,9 +4,9 @@ A major-selection support system for UniKL foundation programmes: students enter
 interests, take an assessment and receive programme recommendations and a preparation plan. An admin module manages
 the programme catalogue and accounts.
 
-> **UI/UX teammate? Start here: [UIUX_START_HERE.md](UIUX_START_HERE.md)** — full staging setup (website + backend,
-> student and admin). The Firebase Emulator and Docker are **not** needed for that; the emulator commands in CLAUDE.md
-> are for isolated developer tests only.
+> **UI/UX teammate? Start here: [UIUX_START_HERE.md](UIUX_START_HERE.md)** — Mode A: the real staging project (student
+> journeys, admin view only); Mode B: the local Firebase emulator kit in `tools/uiux-emulator/` (full admin testing with
+> fictional local data). Docker is not needed.
 
 | Folder | What it is |
 |---|---|
@@ -15,6 +15,7 @@ the programme catalogue and accounts.
 | `firestore.rules`, `firestore-tests/` | Firestore security rules and their tests |
 | `docs/` | Project status, runbooks and design records |
 | `scripts/` | Legacy data tools (disabled seeders, catalogue-build inputs) |
+| `tools/uiux-emulator/` | Local emulator kit for UI/UX admin testing (fictional data, emulator only) |
 
 Developer guidance (environments, security rules, commands, milestone workflow): [CLAUDE.md](CLAUDE.md).
 Current project status: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
