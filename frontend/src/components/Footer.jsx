@@ -2,9 +2,9 @@
 
 const Footer = () => {
   return (
-    <footer className="bg-white border-t border-gray-100 py-6 text-center mt-auto">
-      <p className="text-gray-500 text-sm">
-        Made with ❤️ by Amirah & Iffah
+    <footer className="bg-[#fcfaf5] border-t-2 border-slate-900 py-5 px-4 text-center mt-auto">
+      <p className="text-slate-700 text-sm font-semibold">
+        Made with ❤️ by Amirah &amp; Iffah
       </p>
     </footer>
   );

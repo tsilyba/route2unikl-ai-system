@@ -54,7 +54,7 @@ const Announcements = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f8ff] py-6 sm:py-10 px-3 sm:px-4">
+    <div className="min-h-screen bg-[#fcfaf5] py-6 sm:py-10 px-3 sm:px-4">
       <div className="max-w-3xl mx-auto">
         <div className="mb-4 flex items-center">
           <button

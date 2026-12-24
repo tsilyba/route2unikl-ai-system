@@ -12,7 +12,7 @@ const ROLE_LABELS = {
   form_4_5: 'Upper Secondary Student',
 };
 
-const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2';
+const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2';
 
 const Dashboard = () => {
   const [programs, setPrograms] = useState([]);
@@ -89,8 +89,8 @@ const Dashboard = () => {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-[#f4f8ff] py-12 px-4">
-        <div className="max-w-4xl mx-auto rounded-2xl border border-red-200 bg-red-50 p-6 text-red-700 font-medium" role="alert">
+      <div className="min-h-screen bg-[#fcfaf5] py-12 px-4">
+        <div className="max-w-4xl mx-auto border-2 border-red-700 bg-red-50 p-6 text-red-800 font-semibold shadow-[4px_4px_0_#991b1b]" role="alert">
           Error: {error}
         </div>
       </div>
@@ -99,10 +99,10 @@ const Dashboard = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f4f8ff] py-12 px-4">
-        <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-sm border border-blue-100/70 p-12 text-center">
-          <div className="mx-auto mb-4 h-10 w-10 rounded-full border-4 border-blue-100 border-t-blue-600 animate-spin" aria-hidden="true" />
-          <p className="text-sm font-bold text-blue-600" role="status">Loading...</p>
+      <div className="min-h-screen bg-[#fcfaf5] py-12 px-4">
+        <div className="max-w-6xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-12 text-center">
+          <div className="mx-auto mb-4 h-9 w-9 rounded-full border-4 border-slate-200 border-t-blue-700 animate-spin" aria-hidden="true" />
+          <p className="text-sm font-bold text-slate-700" role="status">Loading...</p>
         </div>
       </div>
     );
@@ -184,63 +184,69 @@ const Dashboard = () => {
 
   const completedCount = steps.filter((s) => s.completed).length;
   const overallPercent = Math.round((completedCount / steps.length) * 100);
+  const filledBlocks = Math.round(overallPercent / 10);
   const firstCurrentNum = steps.find((s) => !s.completed && s.unlocked)?.num ?? null;
   const firstName = userProfile?.name?.trim().split(/\s+/)[0] || '';
   const allComplete = completedCount === steps.length;
   const recommendationsReady = step4Done;
 
   return (
-    <div className="min-h-screen bg-[#f4f8ff] py-6 sm:py-8 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#fcfaf5] py-6 sm:py-8 px-4 sm:px-6 text-slate-900">
       <div className="mx-auto w-full max-w-6xl space-y-6">
 
         {/* Incomplete Profile Alert (TC006.2) */}
         {profileMissing && (
           <div
-            className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900 text-sm sm:text-base shadow-sm"
+            className="border-2 border-slate-900 bg-[#fef3c7] p-4 text-slate-900 text-sm sm:text-base shadow-[3px_3px_0_#0f172a]"
             role="status"
           >
             Your account does not have a student profile yet.{' '}
-            <Link to="/complete-profile" className="font-bold underline hover:text-amber-950">
+            <Link to="/complete-profile" className="font-extrabold underline hover:text-blue-800">
               Complete your profile
             </Link>{' '}
             to continue.
           </div>
         )}
 
-        {/* Hero Welcome Banner */}
-        <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-[#172554] via-[#1e3a8a] to-[#312e81] px-6 sm:px-10 py-8 sm:py-10 text-white shadow-[0_14px_40px_rgba(23,37,84,0.18)]">
-          {/* Subtle decorative glow */}
-          <div
-            className="pointer-events-none absolute -right-16 -top-16 h-64 w-64 rounded-full bg-sky-400/15 blur-3xl"
-            aria-hidden="true"
-          />
-          <div
-            className="pointer-events-none absolute right-24 -bottom-20 h-56 w-56 rounded-full bg-indigo-400/20 blur-3xl"
-            aria-hidden="true"
-          />
-
-          <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+        {/* Compact Hero Banner */}
+        <section className="bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-6 sm:p-8">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
             <div className="max-w-2xl">
-              <div className="flex flex-wrap items-center gap-2 mb-4">
+              <div className="flex flex-wrap items-center gap-2 mb-3.5">
                 {userRole && ROLE_LABELS[userRole] && (
-                  <span className="inline-flex items-center px-3 py-1 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200 text-xs font-bold">
+                  <span className="font-pixel-tag inline-flex items-center px-3 py-1 bg-[#fef3c7] border border-slate-900 text-slate-900 text-[11px] font-bold uppercase tracking-wide">
                     {ROLE_LABELS[userRole]}
                   </span>
                 )}
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 text-blue-100 text-xs font-semibold">
+                <span className="font-pixel-tag inline-flex items-center px-3 py-1 bg-[#fcfaf5] border border-slate-900 text-slate-700 text-[11px] font-normal uppercase tracking-wide">
                   {completedCount} of 5 Steps Completed
-                  {allComplete ? ' • Pathway Unlocked' : ''}
+                  {allComplete ? ' · Pathway Unlocked' : ''}
                 </span>
               </div>
 
-              <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight">
-                {recommendationsReady
-                  ? `Welcome back${firstName ? `, ${firstName}` : ''}! 
-                   Your roadmap is ready.`
-                  : completedCount > 0
-                    ? `Welcome back${firstName ? `, ${firstName}` : ''}! Keep going.`
-                    : 'Ready to discover your ?'}
+              <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight text-slate-950">
+                {recommendationsReady ? (
+                  <>
+                    Welcome back, <span className="text-blue-700">{firstName || 'Student'}</span>!
+                    <br />
+                    Your roadmap is ready.
+                  </>
+                ) : completedCount > 0 ? (
+                  <>
+                    Welcome back, <span className="text-blue-700">{firstName || 'Student'}</span>!
+                    <br />
+                    Keep going.
+                  </>
+                ) : (
+                  'Ready to discover your best path?'
+                )}
               </h1>
+
+              {!recommendationsReady && (
+                <p className="mt-2.5 text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
+                  Your journey to UniKL starts here. Follow the 5 steps below to get personalised programme recommendations and learning resources.
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -249,14 +255,15 @@ const Dashboard = () => {
                   <button
                     type="button"
                     onClick={() => navigate('/recommendation')}
-                    className={`inline-flex items-center px-6 py-3 rounded-full text-sm font-extrabold text-slate-950 bg-amber-400 hover:bg-amber-300 shadow-lg transition cursor-pointer ${FOCUS}`}
+                    className={`inline-flex items-center gap-2 px-5 py-3 text-sm font-extrabold text-slate-950 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] hover:bg-[#facc15] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] transition cursor-pointer ${FOCUS}`}
                   >
-                    View My Recommendations
+                    <span>View My Recommendations</span>
+                    <span aria-hidden="true">→</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => navigate('/ai-assessment')}
-                    className={`inline-flex items-center px-5 py-3 rounded-full text-sm font-bold text-white bg-white/10 border border-white/25 hover:bg-white/20 transition cursor-pointer ${FOCUS}`}
+                    className={`inline-flex items-center px-5 py-3 text-sm font-bold text-slate-900 bg-white border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] hover:bg-[#fcfaf5] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] transition cursor-pointer ${FOCUS}`}
                   >
                     Retake Assessment
                   </button>
@@ -265,7 +272,7 @@ const Dashboard = () => {
                 <button
                   type="button"
                   onClick={handleStartAssessment}
-                  className={`inline-flex items-center gap-2 px-7 py-3.5 rounded-full text-sm sm:text-base font-extrabold text-slate-950 bg-amber-400 hover:bg-amber-300 shadow-lg transition cursor-pointer ${FOCUS}`}
+                  className={`inline-flex items-center gap-2 px-6 py-3.5 text-sm sm:text-base font-extrabold text-slate-950 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] hover:bg-[#facc15] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] transition cursor-pointer ${FOCUS}`}
                 >
                   <span>Start Assessment</span>
                   <span aria-hidden="true">→</span>
@@ -276,34 +283,44 @@ const Dashboard = () => {
         </section>
 
         {/* 5-Step Journey Roadmap */}
-        <section className="bg-white rounded-3xl border border-blue-100/70 shadow-sm p-6 sm:p-8">
+        <section className="bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-6 sm:p-8">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
             <div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+              <h2 className="text-lg sm:text-xl font-black text-slate-950 tracking-tight">
                 Your 5-Step Roadmap
               </h2>
-          
+              <p className="text-sm text-slate-600 mt-0.5">
+                Track your academic matching milestones from verification to intake readiness.
+              </p>
             </div>
 
-            {/* Overall progress pill */}
-            <div className="flex items-center gap-3 self-start sm:self-center bg-slate-50 border border-slate-200/80 rounded-full px-4 py-2 shrink-0">
-              <span className="text-xs font-semibold text-slate-500">Overall Progress</span>
-              <div
-                className="w-20 sm:w-24 h-2 rounded-full bg-slate-200 overflow-hidden"
-                role="progressbar"
-                aria-valuenow={overallPercent}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-label="Overall journey progress"
-              >
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    allComplete ? 'bg-emerald-500' : 'bg-blue-600'
-                  }`}
-                  style={{ width: `${overallPercent}%` }}
-                />
+            {/* Segmented 10-block progress indicator */}
+            <div
+              className="flex items-center gap-3 self-start sm:self-center bg-[#fcfaf5] border-2 border-slate-900 px-3.5 py-2 shrink-0"
+              role="progressbar"
+              aria-valuenow={overallPercent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Overall journey progress"
+            >
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                Overall Progress
+              </span>
+              <div className="flex items-center gap-1" aria-hidden="true">
+                {Array.from({ length: 10 }, (_, idx) => (
+                  <span
+                    key={idx}
+                    className={`h-3.5 w-2.5 border border-slate-900 ${
+                      idx < filledBlocks
+                        ? allComplete
+                          ? 'bg-emerald-500'
+                          : 'bg-blue-600'
+                        : 'bg-white'
+                    }`}
+                  />
+                ))}
               </div>
-              <span className={`text-xs font-extrabold ${allComplete ? 'text-emerald-700' : 'text-blue-700'}`}>
+              <span className={`text-xs font-black tabular-nums ${allComplete ? 'text-emerald-700' : 'text-blue-700'}`}>
                 {overallPercent}%
               </span>
             </div>
@@ -315,80 +332,83 @@ const Dashboard = () => {
               const isLocked = !step.unlocked && !step.completed;
 
               const cardStyle = step.completed
-                ? 'border-emerald-200 bg-emerald-50/30 hover:border-emerald-300 hover:bg-emerald-50/50'
+                ? 'border-emerald-700 bg-emerald-50/40 shadow-[3px_3px_0_#047857]'
                 : isCurrent
-                  ? 'border-blue-300 bg-blue-50/40 ring-2 ring-blue-500/15 hover:border-blue-400'
+                  ? 'border-blue-700 bg-blue-50/50 shadow-[3px_3px_0_#1d4ed8]'
                   : isLocked
-                    ? 'border-slate-200/80 bg-slate-50/70 opacity-75'
-                    : 'border-slate-200 bg-white hover:border-blue-200';
+                    ? 'border-slate-300 bg-slate-50/80 opacity-80'
+                    : 'border-slate-900 bg-white shadow-[3px_3px_0_#0f172a]';
 
-              const stepPillStyle = step.completed
-                ? 'bg-emerald-100 text-emerald-700'
+              const stepLabelStyle = step.completed
+                ? 'text-emerald-700'
                 : isCurrent
-                  ? 'bg-blue-100 text-blue-700'
-                  : 'bg-slate-100 text-slate-500';
+                  ? 'text-blue-700'
+                  : 'text-slate-500';
 
               const statusBadgeStyle = step.completed
-                ? 'bg-emerald-100/80 text-emerald-800'
+                ? 'bg-white border border-emerald-700 text-emerald-800'
                 : isCurrent
-                  ? 'bg-blue-100/80 text-blue-800'
-                  : 'bg-slate-100 text-slate-500';
+                  ? 'bg-white border border-blue-700 text-blue-800'
+                  : 'bg-slate-100 border border-slate-300 text-slate-500';
 
               const actionStyle = step.completed
-                ? 'text-emerald-700 hover:text-emerald-800'
+                ? 'text-emerald-800 hover:text-emerald-950'
                 : isCurrent
-                  ? 'text-blue-700 hover:text-blue-800'
+                  ? 'text-blue-800 hover:text-blue-950'
                   : 'text-slate-400';
 
               return (
                 <div
                   key={step.num}
-                  className={`flex flex-col justify-between rounded-2xl border p-4 transition ${cardStyle}`}
+                  className={`flex flex-col justify-between border-2 p-4 transition ${cardStyle}`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold tracking-wider uppercase ${stepPillStyle}`}>
+                      <span className={`text-[11px] font-extrabold tracking-wider uppercase ${stepLabelStyle}`}>
                         Step {step.num}
                       </span>
                       {step.completed ? (
                         <span
-                          className="h-5 w-5 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-bold"
+                          className="h-5 w-5 bg-emerald-700 text-white flex items-center justify-center text-xs font-black"
                           aria-label="Completed"
                         >
                           ✓
                         </span>
                       ) : isLocked ? (
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
                           Locked
                         </span>
                       ) : (
-                        <span className="h-2.5 w-2.5 rounded-full bg-blue-500" aria-label="In progress" />
+                        <span
+                          className="h-3.5 w-3.5 bg-blue-600 border border-slate-900"
+                          aria-label="In progress"
+                        />
                       )}
                     </div>
 
-                    <p className={`font-extrabold text-sm leading-tight ${isLocked ? 'text-slate-500' : 'text-slate-900'}`}>
+                    <p className={`font-black text-sm leading-tight ${isLocked ? 'text-slate-500' : 'text-slate-950'}`}>
                       {step.title}
                     </p>
 
-                    <span className={`mt-2.5 inline-block max-w-full truncate px-2.5 py-1 rounded-full text-xs font-semibold ${statusBadgeStyle}`}>
+                    <span className={`mt-2.5 inline-block max-w-full truncate px-2.5 py-0.5 text-xs font-bold ${statusBadgeStyle}`}>
                       {step.badge}
                     </span>
 
-                    <p className="mt-2 text-xs text-slate-500 leading-relaxed min-h-[2rem]">
+                    <p className="mt-2.5 text-xs text-slate-600 leading-relaxed min-h-[2rem]">
                       {step.subtitle}
                     </p>
                   </div>
 
-                  <div className="mt-3 pt-2.5 border-t border-slate-200/60">
+                  <div className="mt-3 pt-2.5 border-t border-slate-200/80">
                     {isLocked ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400">
+                      <span className="inline-flex items-center text-xs font-semibold text-slate-400">
                         Locked
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={() => navigate(step.path)}
-                        className={`w-full flex items-center justify-between text-xs font-bold rounded cursor-pointer transition ${actionStyle} ${FOCUS}`}
+                        className={`w-full flex items-center justify-between text-xs font-extrabold cursor-pointer transition ${actionStyle} ${FOCUS}`}
                       >
                         <span>{step.actionLabel}</span>
                         <span aria-hidden="true">›</span>
@@ -402,21 +422,21 @@ const Dashboard = () => {
         </section>
 
         {/* M5-2 / UC_021: Published announcements (public API; drafts and archived never shown) */}
-        <div className="bg-white rounded-3xl border border-blue-100/70 shadow-sm overflow-hidden">
+        <div className="bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] overflow-hidden">
           <StudentAnnouncements />
         </div>
 
         {/* Programs Offered Section */}
-        <section className="bg-white rounded-3xl border border-blue-100/70 shadow-sm p-6 sm:p-8">
+        <section className="bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-6 sm:p-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-6">
             <div>
-              <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900">Programs Available at UniKL</h3>
-              <p className="text-slate-500 text-sm">Explore programs across our 12 campuses</p>
+              <h3 className="text-xl sm:text-2xl font-black text-slate-950 tracking-tight">Programs Available at UniKL</h3>
+              <p className="text-slate-600 text-sm">Explore programs across our 12 campuses</p>
             </div>
             <button
               type="button"
               onClick={() => navigate('/all-programs')}
-              className={`self-start sm:self-auto text-sm font-bold text-blue-600 hover:text-blue-700 hover:underline rounded cursor-pointer ${FOCUS}`}
+              className={`self-start sm:self-auto text-sm font-extrabold text-blue-700 hover:text-blue-900 hover:underline cursor-pointer ${FOCUS}`}
             >
               View all {programs.length} programs →
             </button>
@@ -431,19 +451,19 @@ const Dashboard = () => {
                 {programs.slice(0, 6).map((program) => (
                   <div
                     key={program.id}
-                    className="snap-start min-w-[285px] max-w-[285px] p-5 bg-[#f4f8ff] rounded-2xl border border-blue-100 flex flex-col justify-between hover:border-blue-300 hover:shadow-sm transition"
+                    className="snap-start min-w-[285px] max-w-[285px] p-5 bg-[#fcfaf5] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] flex flex-col justify-between hover:bg-white transition"
                   >
                     <div>
-                      <h4 className="text-base font-extrabold text-slate-900 leading-snug mb-2">{program.title}</h4>
+                      <h4 className="text-base font-black text-slate-950 leading-snug mb-2">{program.title}</h4>
                       <p className="text-slate-600 text-sm mb-4 line-clamp-3">{program.short_description}</p>
-                      <p className="text-[11px] font-bold text-blue-600 uppercase tracking-wider">Specialisation</p>
-                      <p className="text-sm text-slate-700 font-medium">{program.specialisation}</p>
+                      <p className="text-[11px] font-extrabold text-blue-700 uppercase tracking-wider">Specialisation</p>
+                      <p className="text-sm text-slate-800 font-semibold">{program.specialisation}</p>
                     </div>
                     <a
                       href={program.link}
                       target="_blank"
                       rel="noreferrer"
-                      className={`mt-5 inline-flex items-center gap-1 text-blue-600 font-bold text-sm hover:text-blue-700 hover:underline rounded ${FOCUS}`}
+                      className={`mt-5 inline-flex items-center gap-1 text-blue-700 font-extrabold text-sm hover:text-blue-900 hover:underline ${FOCUS}`}
                     >
                       <span>Learn More</span>
                       <span aria-hidden="true">→</span>
@@ -455,13 +475,11 @@ const Dashboard = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/all-programs')}
-                  className={`snap-start min-w-[190px] max-w-[190px] flex flex-col items-center justify-center bg-white border-2 border-dashed border-blue-200 rounded-2xl cursor-pointer hover:bg-blue-50/70 hover:border-blue-300 transition group p-4 ${FOCUS}`}
+                  className={`snap-start min-w-[190px] max-w-[190px] flex flex-col items-center justify-center bg-[#fef3c7] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] cursor-pointer hover:bg-[#fde68a] transition p-4 ${FOCUS}`}
                 >
-                  <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
-                    <span className="text-blue-600 text-2xl" aria-hidden="true">→</span>
-                  </div>
-                  <p className="font-bold text-blue-600">View All</p>
-                  <p className="text-xs text-slate-500 mt-0.5">{programs.length} Programs</p>
+                  <span className="text-2xl font-black text-slate-950 mb-1" aria-hidden="true">→</span>
+                  <p className="font-black text-slate-950">View All</p>
+                  <p className="text-xs font-semibold text-slate-700 mt-0.5">{programs.length} Programs</p>
                 </button>
               </>
             )}

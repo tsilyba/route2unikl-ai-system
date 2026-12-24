@@ -219,7 +219,7 @@ const Profile = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#f4f8ff] py-12 px-4">
+      <div className="min-h-screen bg-[#fcfaf5] py-12 px-4">
         <div className="max-w-4xl mx-auto bg-white rounded-3xl shadow-sm border border-blue-100/70 p-10 text-center">
           <div className="mx-auto mb-4 h-10 w-10 rounded-full border-4 border-blue-100 border-t-blue-600 animate-spin" aria-hidden="true" />
           <p className="text-sm font-medium text-slate-600" role="status">Loading Profile...</p>
@@ -229,7 +229,7 @@ const Profile = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[#f4f8ff] pb-14">
+    <div className="min-h-screen bg-[#fcfaf5] pb-14">
       {/* Top bar with back link */}
       <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 pb-4 flex items-center">
         <button
