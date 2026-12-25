@@ -49,8 +49,49 @@ const BADGE_TONES = {
 };
 
 const Badge = ({ tone, children }) => (
-  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${BADGE_TONES[tone]}`}>
+  <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset ${BADGE_TONES[tone]}`}>
     {children}
+  </span>
+);
+
+const StatusDot = ({ disabled }) => (
+  <span className={`inline-flex items-center gap-1.5 text-xs font-semibold ${disabled ? 'text-red-700' : 'text-emerald-700'}`}>
+    <span className={`h-2 w-2 rounded-full ${disabled ? 'bg-red-500' : 'bg-emerald-500'}`} aria-hidden="true" />
+    {disabled ? 'Disabled' : 'Active'}
+  </span>
+);
+
+const getUserInitials = (user) => {
+  const source = (user.name || user.email || '').trim();
+  if (!source) return '?';
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return source.slice(0, 2).toUpperCase();
+};
+
+const AccountAvatar = ({ user }) => {
+  const missing = !user.is_admin && user.profile_status === 'missing';
+  const tone = user.is_admin
+    ? 'bg-blue-50 text-blue-700 ring-blue-200'
+    : missing
+      ? 'bg-amber-50 text-amber-700 ring-amber-200'
+      : 'bg-slate-100 text-slate-700 ring-slate-200';
+  return (
+    <span
+      aria-hidden="true"
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold ring-1 ring-inset ${tone}`}
+    >
+      {getUserInitials(user)}
+    </span>
+  );
+};
+
+// Account type and profile badges (used in the Executive table).
+const AccountTypeBadges = ({ user, profileMissing }) => (
+  <span className="flex flex-wrap gap-1.5">
+    {user.is_admin && <Badge tone="admin">Administrator</Badge>}
+    {!user.is_admin && user.student_type && <Badge tone="student">{getStudentTypeLabel(user.student_type)}</Badge>}
+    {!user.is_admin && profileMissing && <Badge tone="warning">Profile missing</Badge>}
   </span>
 );
 
@@ -143,18 +184,30 @@ export const LoadingBlock = ({ label }) => (
 
 const SelectFilter = ({ id, label, value, options, allLabel, onChange }) => (
   <div>
-    <label htmlFor={id} className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</label>
+    <label htmlFor={id} className="sr-only">{label}</label>
     <select
       id={id}
       value={value}
       onChange={(event) => onChange(event.target.value)}
-      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+      className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 transition hover:border-slate-300 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
     >
       <option value="">{allLabel}</option>
       {options.map((option) => (
         <option key={option.value} value={option.value}>{option.label}</option>
       ))}
     </select>
+  </div>
+);
+
+const KpiCard = ({ label, value, subtitle, accent = 'text-slate-900', highlighted = false }) => (
+  <div
+    className={`rounded-xl border bg-white p-4 shadow-xs transition ${
+      highlighted ? 'border-blue-600 ring-1 ring-blue-600/20' : 'border-slate-200'
+    }`}
+  >
+    <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">{label}</p>
+    <p className={`mt-2 text-2xl font-bold tracking-tight ${accent}`}>{value}</p>
+    <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>
   </div>
 );
 
@@ -361,6 +414,11 @@ const AdminUsers = () => {
   const loading = result.key !== requestKey;
   const data = result.data;
   const filtersActive = hasActiveFilters(filters);
+  const loadedItems = Array.isArray(data?.items) ? data.items : [];
+  const isSinglePage = data ? data.total === loadedItems.length : true;
+  const activeCount = loadedItems.filter((user) => !user.disabled).length;
+  const missingProfileCount = loadedItems.filter((user) => !user.is_admin && user.profile_status === 'missing').length;
+  const adminCount = loadedItems.filter((user) => user.is_admin).length;
 
   const updateFilters = (changes) => setSearchParams(buildListSearchParams({ ...filters, page: 1, ...changes }));
   const clearFilters = () => setSearchParams(new URLSearchParams());
@@ -383,16 +441,27 @@ const AdminUsers = () => {
 
     content = (
       <div className={`space-y-4 transition-opacity ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
-        <p className="text-sm text-slate-600" aria-live="polite">
-          {data.total === 0
-            ? 'No accounts to show.'
-            : `Showing ${from}–${to} of ${data.total} account${data.total === 1 ? '' : 's'}${filtersActive ? ' matching your search or filters' : ''}.`}
-          {loading && <span className="ml-2 font-medium text-blue-700">Updating…</span>}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600" aria-live="polite">
+          <p>
+            {data.total === 0
+              ? 'No accounts to show.'
+              : (
+                <>
+                  Showing <span className="font-semibold text-slate-900">{from}–{to}</span> of{' '}
+                  <span className="font-semibold text-slate-900">{data.total}</span> account{data.total === 1 ? '' : 's'}
+                  {filtersActive ? ' matching your search or filters' : ''}.
+                </>
+              )}
+            {loading && <span className="ml-2 font-medium text-blue-700">Updating…</span>}
+          </p>
+          {items.length > 0 && (
+            <p className="hidden text-xs text-slate-400 md:block">Select View to inspect full account details</p>
+          )}
+        </div>
 
         {items.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center">
-            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center">
+            <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-500">
               <AdminIcon name="users" className="h-6 w-6" />
             </div>
             <h2 className="font-semibold text-slate-900">
@@ -414,33 +483,44 @@ const AdminUsers = () => {
         ) : (
           <>
             {/* Desktop table */}
-            <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
+            <div className="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-xs md:block">
               <table className="min-w-full divide-y divide-slate-200 text-sm">
                 <caption className="sr-only">Accounts, newest registration first</caption>
-                <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <thead className="bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">
                   <tr>
-                    <th scope="col" className="px-4 py-3">Account</th>
-                    <th scope="col" className="px-4 py-3">Type and status</th>
-                    <th scope="col" className="px-4 py-3">Registered</th>
-                    <th scope="col" className="px-4 py-3">Last sign-in</th>
-                    <th scope="col" className="px-4 py-3"><span className="sr-only">Details</span></th>
+                    <th scope="col" className="px-5 py-3.5">Account</th>
+                    <th scope="col" className="px-4 py-3.5">Type / Profile</th>
+                    <th scope="col" className="px-4 py-3.5">Status</th>
+                    <th scope="col" className="px-4 py-3.5">Registered</th>
+                    <th scope="col" className="px-4 py-3.5">Last sign-in</th>
+                    <th scope="col" className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {items.map((user) => (
-                    <tr key={user.uid} className="align-top hover:bg-slate-50">
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-slate-900">{user.name || 'No name recorded'}</p>
-                        <p className="wrap-anywhere text-slate-500">{user.email || 'No email address'}</p>
+                    <tr key={user.uid} className="align-middle transition hover:bg-slate-50/80">
+                      <td className="px-5 py-3.5">
+                        <div className="flex items-center gap-3">
+                          <AccountAvatar user={user} />
+                          <div className="min-w-0">
+                            <p className={`font-semibold ${user.name ? 'text-slate-900' : 'italic text-slate-500'}`}>
+                              {user.name || 'No name recorded'}
+                            </p>
+                            <p className="wrap-anywhere text-xs text-slate-500">{user.email || 'No email address'}</p>
+                          </div>
+                        </div>
                       </td>
-                      <td className="px-4 py-3">
-                        <AccountBadges user={user} profileMissing={user.profile_status === 'missing'} />
+                      <td className="px-4 py-3.5">
+                        <AccountTypeBadges user={user} profileMissing={user.profile_status === 'missing'} />
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatDateTime(user.created_at)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                        {user.last_sign_in_at ? formatDateTime(user.last_sign_in_at) : 'Never'}
+                      <td className="whitespace-nowrap px-4 py-3.5">
+                        <StatusDot disabled={user.disabled} />
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600">{formatDateTime(user.created_at)}</td>
+                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-slate-600">
+                        {user.last_sign_in_at ? formatDateTime(user.last_sign_in_at) : <span className="italic text-slate-400">Never</span>}
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
                         <Link to={`/admin/users/${encodeURIComponent(user.uid)}`} state={{ from: location.search }} className={detailsLinkClasses}>
                           View<span className="sr-only"> details for {user.email || user.name || 'this account'}</span>
                         </Link>
@@ -454,10 +534,17 @@ const AdminUsers = () => {
             {/* Mobile cards */}
             <ul className="space-y-3 md:hidden">
               {items.map((user) => (
-                <li key={user.uid} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                  <p className="font-semibold text-slate-900">{user.name || 'No name recorded'}</p>
-                  <p className="wrap-anywhere text-sm text-slate-500">{user.email || 'No email address'}</p>
-                  <div className="mt-3">
+                <li key={user.uid} className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+                  <div className="flex items-center gap-3">
+                    <AccountAvatar user={user} />
+                    <div className="min-w-0">
+                      <p className={`font-semibold ${user.name ? 'text-slate-900' : 'italic text-slate-500'}`}>
+                        {user.name || 'No name recorded'}
+                      </p>
+                      <p className="wrap-anywhere text-sm text-slate-500">{user.email || 'No email address'}</p>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                     <AccountBadges user={user} profileMissing={user.profile_status === 'missing'} />
                   </div>
                   <p className="mt-3 text-xs text-slate-500">Registered {formatDateTime(user.created_at)}</p>
@@ -484,15 +571,43 @@ const AdminUsers = () => {
   return (
     <div className="space-y-6">
       <section aria-labelledby="admin-users-title">
-        <h2 id="admin-users-title" className="text-lg font-bold text-slate-900">Accounts</h2>
-        <p className="text-sm text-slate-600">
-          Student and administrator accounts, newest registration first. Open an account to disable, enable or
-          delete it (available when the server runs with the local Firebase emulators).
+        <h2 id="admin-users-title" className="text-2xl font-bold tracking-tight text-slate-900">Accounts</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          Student and administrator accounts, newest registration first. Open an account to inspect details or manage access.
         </p>
       </section>
 
+      {data && (
+        <section aria-label="Account summary" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiCard
+            label="Total accounts"
+            value={data.total}
+            subtitle={filtersActive ? 'Matching current filters' : 'All registered users'}
+            highlighted
+          />
+          <KpiCard
+            label="Active accounts"
+            value={activeCount}
+            subtitle={isSinglePage ? 'Enabled sign-in access' : 'Enabled on this page'}
+            accent="text-emerald-600"
+          />
+          <KpiCard
+            label="Incomplete profiles"
+            value={missingProfileCount}
+            subtitle={isSinglePage ? 'Students needing onboarding' : 'Missing on this page'}
+            accent="text-amber-600"
+          />
+          <KpiCard
+            label="Administrators"
+            value={adminCount}
+            subtitle={isSinglePage ? 'Portal managers' : 'Admins on this page'}
+            accent="text-indigo-600"
+          />
+        </section>
+      )}
+
       {deletionNotice && (
-        <div role="status" className={`flex flex-col gap-3 rounded-2xl border p-4 text-sm sm:flex-row sm:items-start sm:justify-between ${FEEDBACK_TONES[deletionNotice.tone] ?? FEEDBACK_TONES.info}`}>
+        <div role="status" className={`flex flex-col gap-3 rounded-xl border p-4 text-sm sm:flex-row sm:items-start sm:justify-between ${FEEDBACK_TONES[deletionNotice.tone] ?? FEEDBACK_TONES.info}`}>
           <div>
             <p className="font-semibold">{deletionNotice.title}</p>
             <p className="mt-1">{deletionNotice.message}</p>
@@ -505,10 +620,10 @@ const AdminUsers = () => {
 
       <IncompleteDeletionsPanel />
 
-      <form role="search" onSubmit={handleSearch} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-          <div className="md:col-span-2">
-            <label htmlFor="admin-users-search" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+      <form role="search" onSubmit={handleSearch} className="space-y-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[1.8fr_0.9fr_0.9fr_0.9fr]">
+          <div>
+            <label htmlFor="admin-users-search" className="sr-only">
               Search by name or email
             </label>
             <div className="flex gap-2">
@@ -519,19 +634,19 @@ const AdminUsers = () => {
                 type="search"
                 defaultValue={filters.search}
                 maxLength={MAX_SEARCH_LENGTH}
-                placeholder="e.g. aisyah or @example.com"
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                placeholder="Search by name or email (e.g. aisyah or @example.com)..."
+                className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
               />
               <button
                 type="submit"
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 cursor-pointer"
+                className="h-10 shrink-0 rounded-lg bg-[#0f172a] px-4 text-sm font-semibold text-white transition hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 cursor-pointer"
               >
                 Search
               </button>
             </div>
           </div>
           <SelectFilter id="admin-users-type" label="Student type" value={filters.studentType}
-            options={STUDENT_TYPE_FILTERS} allLabel="All student types"
+            options={STUDENT_TYPE_FILTERS} allLabel="All types"
             onChange={(value) => updateFilters({ studentType: value })} />
           <SelectFilter id="admin-users-status" label="Account status" value={filters.status}
             options={STATUS_FILTERS} allLabel="All statuses"
@@ -544,7 +659,7 @@ const AdminUsers = () => {
           <button
             type="button"
             onClick={clearFilters}
-            className="text-sm font-semibold text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600 cursor-pointer"
+            className="text-xs font-semibold text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-blue-600 cursor-pointer"
           >
             Clear search and filters
           </button>
