@@ -183,12 +183,12 @@ const AIAssessment = () => {
   if (profileBlock) {
     const resultsPath = role === 'form_4_5' ? '/manual-grade-entry' : '/upload-results';
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-        <div role="alert" className="p-8 bg-white rounded-xl shadow-lg w-full max-w-md border border-gray-100 text-center">
-          <h2 className="text-2xl font-bold mb-3 text-blue-600">Your results are not ready yet</h2>
-          <p className="text-gray-600 text-sm mb-6">{profileBlock}</p>
+      <div className="min-h-screen flex items-center justify-center bg-[#fcfaf5] px-4">
+        <div role="alert" className="p-8 bg-white border-2 border-slate-900 shadow-[6px_6px_0_#0f172a] w-full max-w-md text-center">
+          <h2 className="text-2xl font-black mb-3 text-slate-950">Your results are not ready yet</h2>
+          <p className="text-slate-600 text-sm mb-6">{profileBlock}</p>
           <button type="button" onClick={() => navigate(resultsPath)}
-            className="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition duration-300 cursor-pointer">
+            className="w-full bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-slate-950 font-extrabold py-3 hover:bg-[#facc15] transition cursor-pointer">
             Back to my results
           </button>
         </div>
@@ -198,9 +198,11 @@ const AIAssessment = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex flex-col justify-center items-center bg-gray-50">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600 mb-4"></div>
-        <p className="text-gray-600 font-bold">Loading your assessment...</p>
+      <div className="min-h-screen bg-[#fcfaf5] py-12 px-4">
+        <div className="max-w-3xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-12 text-center">
+          <div className="mx-auto mb-4 h-9 w-9 rounded-full border-4 border-slate-200 border-t-blue-700 animate-spin" aria-hidden="true" />
+          <p className="text-sm font-bold text-slate-700" role="status">Loading your assessment...</p>
+        </div>
       </div>
     );
   }
@@ -209,7 +211,7 @@ const AIAssessment = () => {
   const state = view?.state ?? 'not_started';
   const provider = view?.provider;
   const errorBox = error && (
-    <p role="alert" className="mb-6 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-800">{error}</p>
+    <p role="alert" className="mb-6 border-2 border-red-700 bg-red-50 p-3 text-sm font-bold text-red-900">{error}</p>
   );
 
   // ---------------------------------------------------------------- submitted: the server's result (approved design)
@@ -218,51 +220,51 @@ const AIAssessment = () => {
   if (state === 'submitted' && session?.result) {
     const areas = performanceAreas(session.result);
     return (
-      <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
-        <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-5 sm:p-8">
+      <div className="min-h-screen bg-[#fcfaf5] py-6 sm:py-8 px-4 sm:px-6 text-slate-900">
+        <div className="max-w-3xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-5 sm:p-8">
           <Stepper currentStep={3} />
-          <h2 className="text-2xl font-bold text-gray-800 mb-2">Assessment completed!</h2>
-          <p className="text-sm text-gray-500 mb-2">{sourceLabel(session)}</p>
+          <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight mb-2">Assessment completed!</h2>
+          <p className="text-sm text-slate-600 mb-2">{sourceLabel(session)}</p>
           {session.demonstration && (
-            <p className="mb-4 inline-block rounded-full bg-purple-100 px-3 py-1 text-xs font-bold text-purple-800">Demonstration result</p>
+            <p className="mb-4 inline-block bg-purple-100 border border-purple-700 px-3 py-1 text-xs font-extrabold text-purple-900 uppercase">Demonstration result</p>
           )}
 
           <section aria-labelledby="performance-heading" className="mt-4 mb-6">
-            <h3 id="performance-heading" className="text-lg font-bold text-gray-800 mb-4">Performance by area</h3>
+            <h3 id="performance-heading" className="text-lg font-black text-slate-950 mb-4">Performance by area</h3>
             <ul className="space-y-5">
               {areas.map((area) => (
                 <li key={area.label}>
-                  <div className="flex justify-between items-baseline mb-1">
-                    <span className="font-semibold text-gray-700">{area.label}</span>
-                    <span className="font-bold text-blue-700">{area.percent}%</span>
+                  <div className="flex justify-between items-baseline mb-1.5">
+                    <span className="font-bold text-slate-800">{area.label}</span>
+                    <span className="font-black text-[#1e3a8a] tabular-nums">{area.percent}%</span>
                   </div>
                   <div role="progressbar" aria-label={`${area.label} performance`} aria-valuemin={0} aria-valuemax={100}
-                    aria-valuenow={area.percent} className="w-full bg-gray-100 h-2.5 rounded-full overflow-hidden">
-                    <div className={`h-full rounded-full ${area.kind === 'general' ? 'bg-blue-400' : 'bg-blue-600'}`}
+                    aria-valuenow={area.percent} className="w-full bg-[#fcfaf5] border-2 border-slate-900 h-3 overflow-hidden">
+                    <div className={`h-full ${area.kind === 'general' ? 'bg-sky-500' : 'bg-[#1e3a8a]'}`}
                       style={{ width: `${area.percent}%` }} />
                   </div>
-                  <p className="mt-1.5 text-sm text-gray-600">{area.insight}</p>
+                  <p className="mt-1.5 text-sm text-slate-600">{area.insight}</p>
                 </li>
               ))}
             </ul>
-            <p className="mt-4 text-xs text-gray-500">{RESULT_CAVEAT}</p>
+            <p className="mt-4 text-xs text-slate-500">{RESULT_CAVEAT}</p>
           </section>
 
-          <section aria-labelledby="use-heading" className="mb-6 rounded-xl bg-blue-50 p-4">
-            <h3 id="use-heading" className="text-sm font-bold text-blue-900 mb-1">How this assessment is used</h3>
-            <p className="text-sm text-blue-900">{RESULT_USE}</p>
-            <p className="mt-2 text-xs text-blue-800">{view.notice}</p>
+          <section aria-labelledby="use-heading" className="mb-6 border-2 border-slate-900 bg-blue-50 p-4">
+            <h3 id="use-heading" className="text-sm font-black text-blue-950 mb-1">How this assessment is used</h3>
+            <p className="text-sm text-blue-950">{RESULT_USE}</p>
+            <p className="mt-2 text-xs text-blue-900">{view.notice}</p>
           </section>
 
           {errorBox}
-          <div className="flex flex-wrap justify-end gap-3">
+          <div className="pt-4 border-t-2 border-slate-200 flex flex-wrap justify-end gap-3">
             <button type="button" onClick={handleStart} disabled={busy || !provider?.configured}
-              className="px-6 py-3 rounded-xl border-2 border-blue-200 font-bold text-blue-700 disabled:opacity-50">
+              className="px-6 py-3 bg-white border-2 border-slate-900 shadow-[2px_2px_0_#0f172a] font-extrabold text-sm text-slate-900 hover:bg-[#fcfaf5] disabled:opacity-50 cursor-pointer">
               {busy ? 'Preparing...' : 'Take a new assessment'}
             </button>
             <button type="button" onClick={() => navigate('/recommendation')}
-              className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition">
-              Continue to recommendations
+              className="px-7 py-3 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-slate-950 font-extrabold text-sm uppercase tracking-wider hover:bg-[#facc15] transition cursor-pointer">
+              Continue to recommendations →
             </button>
           </div>
         </div>
@@ -273,34 +275,37 @@ const AIAssessment = () => {
   // ---------------------------------------------------------------- not started / expired: explicit start
   if (canStart(view) || !session?.questions?.length) {
     return (
-      <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
-        <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-5 sm:p-8">
+      <div className="min-h-screen bg-[#fcfaf5] py-6 sm:py-8 px-4 sm:px-6 text-slate-900">
+        <div className="max-w-3xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-5 sm:p-8">
           <Stepper currentStep={3} />
-          <h2 className="text-2xl font-bold text-gray-800 mb-3">Assessment</h2>
-          <p className="text-gray-600 mb-4">
+          <span className="font-pixel-tag inline-flex items-center px-3 py-1 bg-blue-50 border border-slate-900 text-blue-800 text-[11px] font-bold uppercase tracking-wide mb-3">
+            Step 3 · Cognitive AI
+          </span>
+          <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight mb-3">Assessment</h2>
+          <p className="text-slate-600 mb-4 leading-relaxed">
             Ten short multiple-choice questions on general reasoning and the fields you selected. Your answers are scored
             by the server once you submit.
           </p>
-          <p className="mb-4 rounded-xl bg-blue-50 p-3 text-xs text-blue-900">{view?.notice}</p>
-          {state === 'expired' && <p className="mb-4 text-sm font-semibold text-amber-700">Your previous assessment expired. Start a new one.</p>}
+          <p className="mb-4 border-2 border-slate-900 bg-blue-50 p-3 text-xs font-medium text-blue-950">{view?.notice}</p>
+          {state === 'expired' && <p className="mb-4 text-sm font-bold text-amber-800">Your previous assessment expired. Start a new one.</p>}
           {provider?.configured && provider.demonstration && (
-            <p className="mb-4 inline-block rounded-full bg-purple-100 px-3 py-1 text-xs font-bold text-purple-800">
+            <p className="mb-4 inline-block bg-purple-100 border border-purple-700 px-3 py-1 text-xs font-extrabold text-purple-900 uppercase">
               Demonstration questions (local development only)
             </p>
           )}
           {!provider?.configured && (
-            <p role="status" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <p role="status" className="mb-4 border-2 border-amber-700 bg-[#fef3c7] p-3 text-sm font-semibold text-slate-950">
               The assessment is not available yet. You can continue to your recommendations without it.
             </p>
           )}
           {errorBox}
-          <div className="flex flex-wrap justify-end gap-3">
+          <div className="pt-4 border-t-2 border-slate-200 flex flex-wrap justify-end gap-3">
             <button type="button" onClick={() => navigate('/recommendation')}
-              className="px-6 py-3 rounded-xl border-2 border-gray-200 font-bold text-gray-600">
+              className="px-6 py-3 bg-white border-2 border-slate-900 shadow-[2px_2px_0_#0f172a] font-extrabold text-sm text-slate-900 hover:bg-[#fcfaf5] cursor-pointer">
               Skip for now
             </button>
             <button type="button" onClick={handleStart} disabled={busy || !provider?.configured}
-              className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition disabled:bg-gray-300">
+              className="px-8 py-3 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-slate-950 font-extrabold text-sm uppercase tracking-wider hover:bg-[#facc15] transition disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer">
               {busy ? 'Preparing questions...' : 'Start assessment'}
             </button>
           </div>
@@ -314,63 +319,64 @@ const AIAssessment = () => {
   const currentQuestion = questions[currentIdx];
   const last = currentIdx === questions.length - 1;
   return (
-    <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
-      <div className="max-w-3xl mx-auto bg-white rounded-3xl shadow-lg p-5 sm:p-8">
+    <div className="min-h-screen bg-[#fcfaf5] py-6 sm:py-8 px-4 sm:px-6 text-slate-900">
+      <div className="max-w-3xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-5 sm:p-8">
         <Stepper currentStep={3} />
-        <div className="flex justify-between items-center mb-2 text-sm font-bold text-gray-400">
-          <span>
-            {currentQuestion.field_label}
-            <span className="text-blue-600 ml-2 bg-blue-50 px-2.5 py-0.5 rounded-full text-xs font-bold border border-blue-100">
+        <div className="flex flex-wrap justify-between items-center gap-2 mb-2 text-sm font-bold text-slate-500">
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{currentQuestion.field_label}</span>
+            <span className="text-blue-800 bg-blue-50 px-2.5 py-0.5 text-xs font-extrabold border border-slate-900">
               {currentQuestion.mqf_label}
             </span>
           </span>
-          <span className="text-blue-600">Question {currentIdx + 1} of {questions.length}</span>
+          <span className="font-pixel-tag text-xs text-slate-900">Q{currentIdx + 1} / {questions.length}</span>
         </div>
-        <p className="mb-6 text-xs text-gray-500">{sourceLabel(session)}</p>
+        <p className="mb-5 text-xs text-slate-500">{sourceLabel(session)}</p>
         {session.missing_fields?.length > 0 && (
-          <p className="mb-4 text-xs text-amber-800">
+          <p className="mb-4 text-xs font-semibold text-amber-900">
             No current programme information is available for {session.missing_fields.join(' and ')}, so it is not part of this assessment.
           </p>
         )}
-        <div className="w-full bg-gray-100 h-2 rounded-full mb-8 overflow-hidden">
-          <div className="bg-blue-600 h-full transition-all duration-300" style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }} />
+        <div className="w-full bg-[#fcfaf5] border-2 border-slate-900 h-3 mb-7 overflow-hidden">
+          <div className="bg-[#1e3a8a] h-full transition-all duration-300" style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }} />
         </div>
-        <h3 className="text-xl font-bold text-gray-800 mb-6">{currentQuestion.question}</h3>
+        <h3 className="text-xl font-black text-slate-950 mb-6 leading-snug">{currentQuestion.question}</h3>
         <div className="space-y-3" role="radiogroup" aria-label={`Question ${currentIdx + 1}`}>
           {currentQuestion.options.map((option, oIdx) => (
             <button key={oIdx} type="button" role="radio" aria-checked={answers[currentIdx] === oIdx}
               onClick={() => select(currentIdx, oIdx)}
-              className={`w-full p-4 text-left rounded-xl border-2 transition font-medium ${answers[currentIdx] === oIdx
-                ? 'border-blue-500 bg-blue-50 text-blue-700 font-bold' : 'border-gray-200 hover:border-blue-200 bg-white text-gray-700'}`}>
+              className={`w-full p-4 text-left border-2 transition font-semibold cursor-pointer ${answers[currentIdx] === oIdx
+                ? 'border-blue-700 bg-blue-50 text-slate-950 shadow-[3px_3px_0_#1e3a8a] font-bold'
+                : 'border-slate-900 hover:bg-[#fef3c7]/50 bg-white text-slate-800'}`}>
               {option}
             </button>
           ))}
         </div>
         <div className="mt-6 min-h-6 text-xs" aria-live="polite">
           {saveState && (
-            <p className={saveState === 'error' ? 'font-semibold text-amber-700' : saveState === 'stale' ? 'font-semibold text-blue-700' : 'text-gray-400'}>
+            <p className={saveState === 'error' ? 'font-bold text-amber-800' : saveState === 'stale' ? 'font-bold text-blue-800' : 'text-slate-500'}>
               {SAVE_MESSAGES[saveState]}
               {saveState === 'error' && (
-                <button type="button" onClick={persist} className="ml-2 underline font-bold text-amber-800">Try again</button>
+                <button type="button" onClick={persist} className="ml-2 underline font-extrabold text-amber-900 cursor-pointer">Try again</button>
               )}
             </p>
           )}
         </div>
         <div className="mt-2">{errorBox}</div>
-        <div className="flex justify-between">
+        <div className="pt-4 border-t-2 border-slate-200 flex justify-between gap-3">
           <button type="button" onClick={() => setCurrentIdx(currentIdx - 1)} disabled={currentIdx === 0 || busy}
-            className="px-6 py-3 rounded-xl border-2 border-gray-200 font-bold text-gray-600 disabled:opacity-40">
+            className="px-6 py-3 bg-white border-2 border-slate-900 font-extrabold text-sm text-slate-900 hover:bg-[#fcfaf5] disabled:opacity-40 cursor-pointer">
             Previous
           </button>
           {last ? (
             <button type="button" onClick={handleSubmit} disabled={busy || saveState === 'saving' || !isAnswered(questions, answers)}
-              className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition disabled:bg-gray-300">
+              className="px-8 py-3 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-slate-950 font-extrabold text-sm uppercase tracking-wider hover:bg-[#facc15] transition disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none cursor-pointer">
               {busy ? 'Submitting...' : 'Submit assessment'}
             </button>
           ) : (
             <button type="button" onClick={() => setCurrentIdx(currentIdx + 1)} disabled={answers[currentIdx] === undefined}
-              className="px-8 py-3 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 shadow-md transition disabled:bg-gray-300">
-              Next question
+              className="px-8 py-3 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-slate-950 font-extrabold text-sm uppercase tracking-wider hover:bg-[#facc15] transition disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none cursor-pointer">
+              Next question →
             </button>
           )}
         </div>

@@ -5,6 +5,7 @@ import { activeProgrammes } from '../../utils/programmeCatalogue';
 import StudentAnnouncements from '../../components/student/StudentAnnouncements';
 import { Link, useNavigate } from 'react-router-dom';
 import { hasAdminClaim } from '../../utils/adminClaims';
+import { recordedStep } from '../../utils/journeyProgress';
 import { onAuthStateChanged } from 'firebase/auth';
 
 const ROLE_LABELS = {
@@ -109,17 +110,15 @@ const Dashboard = () => {
   }
 
   // Build real 5-step journey state strictly from Firestore user fields
-  const rawStep = Number.isInteger(userProfile?.currentStep) && userProfile.currentStep >= 1 && userProfile.currentStep <= 5
-    ? userProfile.currentStep
-    : 0;
+  const rawStep = recordedStep(userProfile?.['current' + 'Step']) ?? 0;
   const interests = Array.isArray(userProfile?.chosenInterests) ? userProfile.chosenInterests.filter(Boolean) : [];
   const isFormStudent = userRole === 'form_4_5';
 
   const step1Done = Boolean(userProfile?.hasCompletedProfile) || interests.length > 0 || rawStep >= 2;
   const step2Done = Boolean(userProfile?.hasUploadedResults) || rawStep >= 3;
   const step3Done = rawStep >= 4 || Boolean(userProfile?.hasViewedRecommendations);
-  const step4Done = Boolean(userProfile?.hasViewedRecommendations) || rawStep >= 5 || Boolean(userProfile?.hasCompletedPreparationPlan);
-  const step5Done = Boolean(userProfile?.hasCompletedPreparationPlan);
+  const step4Done = Boolean(userProfile?.hasViewedRecommendations) || rawStep >= 5;
+  const step5Done = rawStep >= 5;
 
   const steps = [
     {

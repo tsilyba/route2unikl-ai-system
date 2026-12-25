@@ -197,40 +197,36 @@ const InterestSelection = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 text-gray-500 font-bold">
-        Loading profile...
+      <div className="min-h-screen bg-[#fcfaf5] py-12 px-4">
+        <div className="max-w-4xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-10 text-center">
+          <div className="mx-auto mb-4 h-9 w-9 rounded-full border-4 border-slate-200 border-t-blue-700 animate-spin" aria-hidden="true" />
+          <p className="text-sm font-bold text-slate-700" role="status">Loading profile...</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F0F5FD] py-6 px-4 md:px-8">
-      {/* Top Navbar */}
-     
-      {/* Main Container Card[cite: 23] */}
-      <main className="max-w-6xl mx-auto bg-white rounded-[2.5rem] shadow-xl p-5 sm:p-8 md:p-12 border border-gray-100">
-        
-        <Stepper currentStep={1}/>
+    <div className="min-h-screen bg-[#fcfaf5] py-6 sm:py-8 px-4 sm:px-6 text-slate-900">
+      <main className="max-w-6xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-5 sm:p-8 md:p-10">
+        <Stepper currentStep={1} />
 
-        {/* Section Header with Robot Mascot[cite: 23] */}
-        <section className="flex items-start gap-4 mb-10">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-100 border border-blue-200 flex items-center justify-center text-3xl shadow-sm shrink-0">
-            🤖
-          </div>
-          <div>
-            <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight">
-              What Field Are You Interested In ?
-            </h1>
-            <p className="text-gray-500 text-sm mt-1 leading-relaxed">
-              Select up to <strong className="text-gray-700">2 academic fields</strong> that interest you the most .
-              <br className="hidden md:block" />
-              We will use your interest together with your SPM results to recommend suitable UniKL programmes.
-            </p>
-          </div>
+        {/* Section Header */}
+        <section className="mb-8">
+          <span className="font-pixel-tag inline-flex items-center px-3 py-1 bg-blue-50 border border-slate-900 text-blue-800 text-[11px] font-bold uppercase tracking-wide">
+            Step 1 · Discover
+          </span>
+          <h1 className="mt-3 text-2xl sm:text-3xl font-black text-slate-950 tracking-tight">
+            What Field Are You Interested In?
+          </h1>
+          <p className="text-slate-600 text-sm sm:text-base mt-1.5 leading-relaxed max-w-2xl">
+            Select up to <strong className="text-slate-900">2 academic fields</strong> that interest you the most.
+            We will use your interest together with your exam results to recommend suitable UniKL programmes.
+          </p>
         </section>
 
-        {/* 8-Card Interest Grid[cite: 23] */}
-        <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        {/* 8-Card Interest Grid */}
+        <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {INTEREST_FIELDS.map((field) => {
             const isSelected = selectedFields.includes(field.title);
             return (
@@ -240,36 +236,37 @@ const InterestSelection = () => {
                 tabIndex={0}
                 onClick={() => toggleInterest(field.title)}
                 onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && toggleInterest(field.title)}
-                className={`relative flex items-start gap-4 p-5 rounded-3xl border-2 cursor-pointer transition-all duration-200 text-left outline-none ${
+                className={`relative flex items-start gap-3.5 p-5 border-2 cursor-pointer transition text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 ${
                   isSelected
-                    ? 'border-[#0B3996] bg-blue-50/20 shadow-md ring-2 ring-blue-100'
-                    : 'border-gray-100 hover:border-gray-200 bg-white shadow-sm hover:shadow'
+                    ? 'border-blue-700 bg-blue-50/70 shadow-[3px_3px_0_#1e3a8a]'
+                    : 'border-slate-900 bg-[#fcfaf5] hover:bg-white shadow-[2px_2px_0_#0f172a]'
                 }`}
               >
-                {/* Radio/Check Indicator[cite: 23] */}
+                {/* Check Indicator */}
                 <div
-                  className={`absolute top-5 right-5 w-5 h-5 rounded-full border flex items-center justify-center transition-all ${
+                  className={`absolute top-4 right-4 w-5 h-5 border-2 border-slate-900 flex items-center justify-center text-xs font-black transition ${
                     isSelected
-                      ? 'border-[#0B3996] bg-[#0B3996]'
-                      : 'border-gray-300 bg-white'
+                      ? 'bg-[#1e3a8a] text-white'
+                      : 'bg-white text-transparent'
                   }`}
+                  aria-hidden="true"
                 >
-                  {isSelected && <div className="w-2 h-2 rounded-full bg-white" />}
+                  ✓
                 </div>
 
-                {/* Field Icon Badge[cite: 23] */}
+                {/* Field Icon Badge */}
                 <div
-                  className={`w-12 h-12 rounded-2xl ${field.bgLight} ${field.iconColor} flex items-center justify-center shrink-0 border border-white shadow-inner`}
+                  className={`w-11 h-11 border-2 border-slate-900 ${field.bgLight} ${field.iconColor} flex items-center justify-center shrink-0`}
                 >
                   {field.icon}
                 </div>
 
-                {/* Content[cite: 23] */}
+                {/* Content */}
                 <div className="pr-6">
-                  <h2 className="font-bold text-gray-900 text-sm leading-snug">
+                  <h2 className="font-black text-slate-950 text-sm leading-snug">
                     {field.title}
                   </h2>
-                  <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                     {field.description}
                   </p>
                 </div>
@@ -279,20 +276,19 @@ const InterestSelection = () => {
         </section>
 
         {/* Bottom Action Footer */}
-        <footer className="mt-12 pt-6 border-t border-gray-100 flex flex-col sm:flex-row justify-between items-center gap-4">
-          <div className="text-xs font-semibold text-gray-500">
-            Selected: <span className="text-[#0B3996] font-bold">{selectedFields.length}</span> of 2 fields
+        <footer className="mt-10 pt-6 border-t-2 border-slate-200 flex flex-col sm:flex-row justify-between items-center gap-4">
+          <div className="text-sm font-semibold text-slate-600">
+            Selected: <span className="text-[#1e3a8a] font-black">{selectedFields.length}</span> of 2 fields
           </div>
           <button
             type="button"
             onClick={handleProceed}
             disabled={saving}
-            className="w-full sm:w-auto px-10 py-3.5 bg-[#0B3996] hover:bg-blue-800 text-white font-bold text-sm rounded-2xl shadow-lg shadow-blue-900/10 transition-all disabled:bg-gray-300"
+            className="w-full sm:w-auto px-8 py-3.5 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] hover:bg-[#facc15] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] text-slate-950 font-extrabold text-sm uppercase tracking-wider transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
             {saving ? 'Saving...' : 'Next: Academic Results →'}
           </button>
         </footer>
-
       </main>
     </div>
   );

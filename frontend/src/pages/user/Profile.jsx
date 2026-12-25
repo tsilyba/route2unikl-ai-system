@@ -120,6 +120,7 @@ const Profile = () => {
     try {
       const written = await saveProfileEdits({ db, doc, updateDoc }, user.uid, loadedProfile, userData);
       setLoadedProfile({ ...loadedProfile, ...written });
+      alert(Object.keys(written).length ? "Profile updated successfully! ✨" : "No changes to save.");
       setSaveFeedback({
         tone: 'success',
         text: Object.keys(written).length ? 'Profile updated successfully!' : 'No changes to save.',
