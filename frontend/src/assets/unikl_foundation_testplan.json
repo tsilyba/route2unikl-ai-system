@@ -183,7 +183,7 @@
     "min_requirements_text": "Pass SPM / SPMV / O-level with at least grade B in subjects inclusive: Mathematics or Additional Mathematics, Physics, Chemistry, Biology, one (1) other subjects",
     "short_description": "Preparatory program for the Bachelor of Medicine and Surgery.",
     "knowledge_context": "Rigorous pre-medical preparation covering human biology, organic and inorganic chemistry, foundation biochemistry, and medical sciences for entry into the Bachelor of Medicine and Bachelor of Surgery (MBBS).",
-    "link": "https://www.unikl.edu.my/program/foundation-in-medical-sciences-mbbs",
+    "link": "https://www.unikl.edu.my/program/foundation-in-medical-sciences/",
     "alternative_pathway_ids": [
       "unikl_mestech_diploma_medical_health_sciences",
       "unikl_rcmp_diploma_nursing"
@@ -225,7 +225,7 @@
     "min_requirements_text": "Pass SPM / SPMV / O-level with at least grade B in subjects inclusive: Mathematics or Additional Mathematics, Physics, Chemistry, Biology, one (1) other subjects",
     "short_description": "Preparatory program for the Bachelor of Pharmacy degree.",
     "knowledge_context": "Focuses on pharmaceutical chemistry fundamentals, cellular biology, and biochemistry foundations required for progression into the Bachelor of Pharmacy (Hons) programme.",
-    "link": "https://www.unikl.edu.my/program/foundation-in-medical-sciences-pharmacy",
+    "link": "https://www.unikl.edu.my/program/foundation-in-medical-sciences/",
     "alternative_pathway_ids": [
       "unikl_rcmp_diploma_pharmacy",
       "unikl_mestech_diploma_medical_lab_tech"
@@ -393,7 +393,7 @@
     "min_requirements_text": "Pass in SPM/SPMV with at least five (5) credits including Mathematics and two (2) science subjects, with a pass in Bahasa Melayu and English;",
     "short_description": "Specialized engineering foundation pathway for Korean universities.",
     "knowledge_context": "Specialized engineering preparatory pathway featuring intensive Korean language proficiency, engineering calculus, object-oriented programming, and computer hardware maintenance for degree studies at partner South Korean universities.",
-    "link": "https://www.unikl.edu.my/program/foundation-korean-engineering",
+    "link": "https://www.unikl.edu.my/program/foundation-in-science-and-technology-for-korean-university/",
     "alternative_pathway_ids": [
       "unikl_miit_diploma_it",
       "unikl_bmi_diploma_electrical_electronics"
@@ -632,7 +632,7 @@
     "min_requirements_text": "Pass in SPM or its equivalent with at least credits (minimum Grade C and higher) in Mathematics and Natural Sciences or Technical Based Subjects;",
     "short_description": "Hands-on skills in electrical and electronic systems.",
     "knowledge_context": "Provides practical training in engineering physics, electrical and electronics workshop practices, analog and digital electronics, and electrical circuit analysis.",
-    "link": "https://www.unikl.edu.my/program/diploma-electrical-electronics",
+    "link": "https://www.unikl.edu.my/program/diploma-of-electrical-and-electronics-engineering-technology/",
     "alternative_pathway_ids": [
       "unikl_msi_diploma_industrial_automation",
       "unikl_mimet_diploma_marine_electrical"
@@ -680,7 +680,7 @@
     "min_requirements_text": "Pass in SPM or its equivalent with at least credits (minimum Grade C and higher) in Mathematics and Natural Sciences or Technical Based Subjects;",
     "short_description": "Advanced techniques and safety in industrial welding processes.",
     "knowledge_context": "Covers industrial welding processes, metallurgy, welding joint design, symbols and blueprint reading, quality inspection, and fabrication safety standards.",
-    "link": "https://www.unikl.edu.my/program/diploma-welding",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-in-welding/",
     "alternative_pathway_ids": [
       "unikl_msi_diploma_mechanical_design",
       "unikl_mimet_diploma_naval_architecture"
@@ -716,7 +716,7 @@
     "min_requirements_text": "Pass in SPM or its equivalent with at least credits (minimum Grade C and higher) in Mathematics and Natural Sciences or Technical Based Subjects;",
     "short_description": "Practical skills in diagnosing and maintaining automotive vehicles.",
     "knowledge_context": "Delivers hands-on competency in internal combustion engine fundamentals, modern engine technology, autotronics, vehicle diagnostics, and automotive air-conditioning systems.",
-    "link": "https://www.unikl.edu.my/program/diploma-automotive-maintenance",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-in-automotive-maintenance/",
     "alternative_pathway_ids": [
       "unikl_midi_diploma_railway_system",
       "unikl_msi_diploma_mechanical_design"
@@ -764,7 +764,7 @@
     "min_requirements_text": "Pass in SPM or its equivalent with at least credits (minimum Grade C and higher) in Mathematics and Natural Sciences or Technical Based Subjects;",
     "short_description": "Specialized training in aircraft electronic systems maintenance.",
     "knowledge_context": "Specializes in aviation physics, aircraft structures, flight instruments, aircraft electrical systems, and radar/navigation avionics maintenance compliant with aviation standards.",
-    "link": "https://www.unikl.edu.my/program/diploma-avionics",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-in-avionics-maintenance/",
     "alternative_pathway_ids": [
       "unikl_miat_diploma_aeroplane_maintenance",
       "unikl_bmi_diploma_electrical_electronics"
@@ -806,7 +806,7 @@
     "min_requirements_text": "Pass in SPM or its equivalent with at least credits (minimum Grade C and higher) in Mathematics and Natural Sciences or Technical Based Subjects;",
     "short_description": "Comprehensive training in aircraft mechanical maintenance.",
     "knowledge_context": "Provides comprehensive training in aerodynamics physics, airframe components and aircraft structures, turbine engine systems, and aircraft instrument maintenance.",
-    "link": "https://www.unikl.edu.my/program/diploma-aeroplane-maintenance",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-in-aeroplane-maintenance/",
     "alternative_pathway_ids": [
       "unikl_miat_diploma_avionics_maintenance",
       "unikl_mfi_diploma_automotive_maintenance"
@@ -848,7 +848,7 @@
     "min_requirements_text": "Sijil Pelajaran Malaysia (SPM) or equivalent with at least credit in three (3) subjects including Mathematics and sciences or technical based subjects.",
     "short_description": "Learn the mechanics and operation of ship propulsion systems.",
     "knowledge_context": "Covers marine engineering propulsion systems, fundamentals of thermodynamics, shipboard electrical and electronics technology, and marine materials structure.",
-    "link": "https://www.unikl.edu.my/program/diploma-marine-engineering",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-in-marine-engineering/",
     "alternative_pathway_ids": [
       "unikl_mimet_diploma_naval_architecture",
       "unikl_mimet_diploma_marine_electrical"
@@ -896,7 +896,7 @@
     "min_requirements_text": "Sijil Pelajaran Malaysia (SPM) or equivalent with at least credit in three (3) subjects including Mathematics and sciences or technical based subjects.",
     "short_description": "Focus on electrical systems specific to marine environments.",
     "knowledge_context": "Focuses on marine electrical power generation, shipboard electronics, occupational safety and health in shipyard operations, and technical mathematics.",
-    "link": "https://www.unikl.edu.my/program/diploma-marine-electrical",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-in-electrical-and-electronics-marine/",
     "alternative_pathway_ids": [
       "unikl_mimet_diploma_marine_engineering",
       "unikl_bmi_diploma_electrical_electronics"
@@ -938,7 +938,7 @@
     "min_requirements_text": "Sijil Pelajaran Malaysia (SPM) or equivalent with at least credit in three (3) subjects including Mathematics and sciences or technical based subjects.",
     "short_description": "Learn the principles of designing and constructing watercraft.",
     "knowledge_context": "Teaches technical mathematics, hull geometry, shipbuilding and vessel maintenance technology, hydrostatics, and marine welding technology.",
-    "link": "https://www.unikl.edu.my/program/diploma-naval-architecture",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-naval-architecture-and-shipbuilding/",
     "alternative_pathway_ids": [
       "unikl_mimet_diploma_marine_engineering",
       "unikl_mfi_diploma_welding"
@@ -980,7 +980,7 @@
     "min_requirements_text": "Sijil Pelajaran Malaysia (SPM) or equivalent with at least credit in three (3) subjects including Mathematics and sciences or technical based subjects.",
     "short_description": "Skills in drafting, designing, and developing mechanical components.",
     "knowledge_context": "Develops skills in technical mathematics, CAD engineering drawing, material science, mechanics of machines, and conventional machining processes.",
-    "link": "https://www.unikl.edu.my/program/diploma-mechanical-design",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-in-mechanical-design-and-development/",
     "alternative_pathway_ids": [
       "unikl_msi_diploma_industrial_automation",
       "unikl_mfi_diploma_welding"
@@ -1028,7 +1028,7 @@
     "min_requirements_text": "Sijil Pelajaran Malaysia (SPM) or equivalent with at least credit in three (3) subjects including Mathematics and sciences or technical based subjects.",
     "short_description": "Master the systems that automate modern manufacturing.",
     "knowledge_context": "Integrates technical mathematics, engineering science, electrical technology, PLC programming, robotics, and industrial C computing for smart manufacturing.",
-    "link": "https://www.unikl.edu.my/program/diploma-industrial-automation",
+    "link": "https://www.unikl.edu.my/program/diploma-of-electronic-engineering-technology-industrial-automation-and-control/",
     "alternative_pathway_ids": [
       "unikl_bmi_diploma_electrical_electronics",
       "unikl_msi_diploma_mechanical_design"
@@ -1082,7 +1082,7 @@
     "min_requirements_text": "Sijil Pelajaran Malaysia (SPM) or equivalent with at least credit in three (3) subjects including Mathematics and sciences or technical based subjects.",
     "short_description": "Specialized knowledge in railway operations and maintenance.",
     "knowledge_context": "Covers technical mathematics, basic electrical railway traction, rolling stock maintenance, signaling systems, and railway track safety operations.",
-    "link": "https://www.unikl.edu.my/program/diploma-railway-system",
+    "link": "https://www.unikl.edu.my/program/diploma-of-engineering-technology-railway-system/",
     "alternative_pathway_ids": [
       "unikl_mfi_diploma_automotive_maintenance",
       "unikl_bmi_diploma_electrical_electronics"
@@ -1124,7 +1124,7 @@
     "min_requirements_text": "SPM or equivalent with at least credit in mathematics and, natural sciences or technical based subjects.",
     "short_description": "Apply chemical engineering principles to food production safely.",
     "knowledge_context": "Combines technical mathematics, organic and analytical chemistry, principles of chemical processes, food safety, and engineering drawing for food manufacturing.",
-    "link": "https://www.unikl.edu.my/program/diploma-chemical-food",
+    "link": "https://www.unikl.edu.my/program/diploma-in-chemical-engineering-technology-food/",
     "alternative_pathway_ids": [
       "unikl_micet_diploma_chemical_engineering"
     ],
@@ -1171,7 +1171,7 @@
     "min_requirements_text": "SPM or equivalent with at least credit in mathematics and, natural sciences or technical based subjects.",
     "short_description": "Core skills in chemical plant operations and processes.",
     "knowledge_context": "Focuses on general chemistry, technical mathematics, organic and analytical chemistry, electrical technology, and chemical plant unit operations.",
-    "link": "https://www.unikl.edu.my/program/diploma-chemical-engineering",
+    "link": "https://www.unikl.edu.my/program/diploma-in-chemical-engineering-technology/",
     "alternative_pathway_ids": [
       "unikl_micet_diploma_chemical_food"
     ],
@@ -1218,7 +1218,7 @@
     "min_requirements_text": "Pass SPM or its equivalent with a minimum of three (3) credits in any subject",
     "short_description": "Business and operational management of maritime industries.",
     "knowledge_context": "Covers introduction to maritime operations, maritime economics, principles of shipping, port and terminal management, and international freight logistics.",
-    "link": "https://www.unikl.edu.my/program/diploma-maritime-management",
+    "link": "https://www.unikl.edu.my/program/diploma-in-maritime-management/",
     "alternative_pathway_ids": [
       "unikl_mitec_diploma_industrial_logistics"
     ],
@@ -1259,7 +1259,7 @@
     "min_requirements_text": "Pass SPM or its equivalent with a minimum of three (3) credits in any subject",
     "short_description": "Master supply chain operations and material transport.",
     "knowledge_context": "Trains students in basic statistics, fundamentals of logistics and supply chain management, warehouse inventory control, procurement, and principles of economics.",
-    "link": "https://www.unikl.edu.my/program/diploma-industrial-logistics",
+    "link": "https://www.unikl.edu.my/program/diploma-in-industrial-logistics/",
     "alternative_pathway_ids": [
       "unikl_mimet_diploma_maritime_management"
     ],
@@ -1420,7 +1420,7 @@
     "min_requirements_text": "Pass in SPM or its equivalent with pass in Bahasa Melayu and English and five (5) credits in the following subjects: Mathematics, one (1) Science subject (Biology, Chemistry, Physics, General Science/Applied Science) and any other three (3) subjects including Bahasa Melayu and/or English;",
     "short_description": "Operate advanced diagnostic imaging equipment like X-rays and MRIs.",
     "knowledge_context": "Covers fundamental radiation physics for radiographers, pathology, occupational safety and health, human anatomy and physiology, and diagnostic X-ray/CT imaging techniques.",
-    "link": "https://www.unikl.edu.my/program/diploma-medical-imaging",
+    "link": "https://www.unikl.edu.my/program/diploma-in-medical-imaging/",
     "alternative_pathway_ids": [
       "unikl_mestech_diploma_medical_lab_tech",
       "unikl_rcmp_diploma_physiotherapy"
@@ -1468,7 +1468,7 @@
     "min_requirements_text": "Pass in SPM or its equivalent with pass in Bahasa Melayu and English and five (5) credits in the following subjects: Mathematics, one (1) Science subject (Biology, Chemistry, Physics, General Science/Applied Science) and any other three (3) subjects including Bahasa Melayu and/or English;",
     "short_description": "Perform critical laboratory tests to assist in medical diagnoses.",
     "knowledge_context": "Trains students in basic microbiology, clinical biochemistry, human anatomy and physiology, hematology, and diagnostic pathology laboratory analysis.",
-    "link": "https://www.unikl.edu.my/program/diploma-medical-laboratory",
+    "link": "https://www.unikl.edu.my/program/diploma-of-medical-laboratory-technology/",
     "alternative_pathway_ids": [
       "unikl_rcmp_diploma_pharmacy",
       "unikl_mestech_diploma_medical_health_sciences"
@@ -1516,7 +1516,7 @@
     "min_requirements_text": "Pass in SPM or its equivalent with pass in Bahasa Melayu and English and five (5) credits in the following subjects: Mathematics, one (1) Science subject (Biology, Chemistry, Physics, General Science/Applied Science) and any other three (3) subjects including Bahasa Melayu and/or English;",
     "short_description": "Broad foundational knowledge in various health science disciplines.",
     "knowledge_context": "Prepares assistant medical officers in operation theatre procedures, human anatomy and physiology, emergency medicine, trauma care, and community clinical health.",
-    "link": "https://www.unikl.edu.my/program/diploma-medical-health",
+    "link": "https://www.unikl.edu.my/program/diploma-in-medical-and-health-sciences/",
     "alternative_pathway_ids": [
       "unikl_rcmp_diploma_nursing",
       "unikl_rcmp_diploma_physiotherapy"
