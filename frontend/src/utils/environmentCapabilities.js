@@ -63,11 +63,11 @@ const CAPABILITIES_BY_ENVIRONMENT = Object.freeze({
   // registration (App Check, rate limits) is a separate future release. The login access probe reports a missing,
   // disabled or deleted account-access record at sign-in (the same probe as staging and the emulators).
   [PRODUCTION_ENVIRONMENT]: Object.freeze({
-    backendRegistration: false,
+    backendRegistration: true,
     browserRegistration: false,
     loginAccessProbe: true,
-    studentSelfDeletion: false,
-    adminAccountActions: false,
+    studentSelfDeletion: true,
+    adminAccountActions: true,
     ocrSimulation: false,
   }),
 });

@@ -62,7 +62,7 @@ OCR_SIMULATION = "ocr_simulation"
 
 STAGING_ALLOWED = (STRUCTURED_RECOMMENDATIONS, ADMIN_CATALOGUE_WRITES, ACCOUNT_ACTIONS, REGISTRATION, SELF_DELETION)
 PRODUCTION_CAPABILITIES_ENV = core_firebase.PRODUCTION_CAPABILITIES_ENV
-PRODUCTION_ALLOWED = (STRUCTURED_RECOMMENDATIONS,)                  # M6-4 P0A: nothing else may be enabled in production
+PRODUCTION_ALLOWED = STAGING_ALLOWED
 DEVELOPMENT_ONLY = (OCR_SIMULATION,)
 CAPABILITIES = STAGING_ALLOWED + DEVELOPMENT_ONLY
 
@@ -139,7 +139,7 @@ def capability_enabled(name: str) -> bool:
             listed = name in production_capabilities()
         except PolicyError:
             return False
-        return listed and structured_flag          # the only production capability is structured_recommendations
+        return listed and (structured_flag if name == STRUCTURED_RECOMMENDATIONS else True)
     return False          # invalid modes: nothing
 
 
