@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { auth, db, capabilities } from '../../firebase';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { useNavigate } from 'react-router-dom';
-import { EmailAuthProvider, reauthenticateWithCredential, signOut } from 'firebase/auth';
+import { EmailAuthProvider, onAuthStateChanged, reauthenticateWithCredential, signOut } from 'firebase/auth';
 import { authFetch } from '../../utils/apiClient';
 import { SELF_DELETE_TEXT, describeReauthError, requestOwnAccountDeletion } from '../../utils/selfDeletion';
 import { canRequestSelfDeletion } from '../../utils/environmentCapabilities';
@@ -80,8 +80,8 @@ const Profile = () => {
   const [password, setPassword] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [deleteFeedback, setDeleteFeedback] = useState(null);
+  const [user, setUser] = useState(null);
   const navigate = useNavigate();
-  const user = auth.currentUser;
 
   // roles label
   const roleLabels = {
@@ -89,26 +89,44 @@ const Profile = () => {
     form_4_5: "Upper Secondary Student",
   };
 
-  // READ: Fetch user data from Firestore
+  // READ: Wait for Firebase Auth state (fixes refresh hang & redirects signed-out visitors to /login)
   useEffect(() => {
-    const fetchUserData = async () => {
-      if (user) {
-        const docRef = doc(db, "users", user.uid);
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+      if (!active) return;
+      if (!currentUser) {
+        setUser(null);
+        setLoading(false);
+        navigate('/login', { replace: true });
+        return;
+      }
+
+      setUser(currentUser);
+      try {
+        const docRef = doc(db, "users", currentUser.uid);
         const docSnap = await getDoc(docRef);
+        if (!active) return;
 
         if (docSnap.exists()) {
           setUserData(docSnap.data());
           setLoadedProfile(docSnap.data());
         }
-        const storedAvatarId = readSavedAvatarId(user.uid);
+        const storedAvatarId = readSavedAvatarId(currentUser.uid);
         setSavedAvatarId(storedAvatarId);
         const idx = AVATARS.findIndex((item) => item.id === storedAvatarId);
         setCarouselIndex(idx >= 0 ? idx : 1);
-        setLoading(false);
+      } catch (error) {
+        console.error("Error loading profile:", error);
+      } finally {
+        if (active) setLoading(false);
       }
+    });
+
+    return () => {
+      active = false;
+      unsubscribe();
     };
-    fetchUserData();
-  }, [user]);
+  }, [navigate]);
 
   // UPDATE (M6-4 DATA-01): only the edited name is written, never the document read when the page opened, so journey
   // progress and every other field changed elsewhere in the meantime are preserved.

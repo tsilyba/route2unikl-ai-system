@@ -30,24 +30,26 @@ const Dashboard = () => {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      if (user) {
-        try {
-          const userDoc = await getDoc(doc(db, "users", user.uid));
-          if (userDoc.exists()) {
-            const data = userDoc.data();
-            setUserProfile(data);
-            setUserRole(data.role);
-          } else if (!(await hasAdminClaim(user).catch(() => false))) {
-            setProfileMissing(true);
-          }
-        } catch (err) {
-          console.error("Error fetching user role:", err);
+      if (!user) {
+        navigate('/login', { replace: true });
+        return;
+      }
+      try {
+        const userDoc = await getDoc(doc(db, "users", user.uid));
+        if (userDoc.exists()) {
+          const data = userDoc.data();
+          setUserProfile(data);
+          setUserRole(data.role);
+        } else if (!(await hasAdminClaim(user).catch(() => false))) {
+          setProfileMissing(true);
         }
+      } catch (err) {
+        console.error("Error fetching user role:", err);
       }
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [navigate]);
 
   // Fetch Programs Effect (unchanged)
   useEffect(() => {

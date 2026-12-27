@@ -10,7 +10,7 @@ const Footer = () => {
           <span className="font-medium">Smart Academic Pathway System</span>
         </p>
         <p className="text-xs sm:text-sm text-slate-500 font-medium">
-          © 2026 Route2UniKL FYP Prototype · Designed for Form 4, Form 5 &amp; SPM Leavers
+          © 2026 Route2UniKL
         </p>
       </div>
     </footer>

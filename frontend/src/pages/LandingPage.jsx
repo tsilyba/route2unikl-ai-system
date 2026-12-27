@@ -12,22 +12,22 @@ const ROADMAP_STEPS = [
     id: 1,
     shortTitle: 'Interest',
     tag: 'Step 1 · Discover',
-    title: 'Choose Your Interest Clusters',
-    desc: 'Pick up to 2 areas you enjoy—such as Computing, Engineering Technology, Maritime, or Allied Health—to focus your pathway.',
+    title: 'Choose Your Interest',
+    desc: 'Pick up to 2 areas you enjoy to focus your pathway.',
     previewEyebrow: 'Interest Selection',
     previewBadge: 'Up to 2 Clusters',
     previewTitle: 'Which fields excite you most?',
     options: [
-      { label: 'IT & Computing — Software, AI & Networking', active: true },
-      { label: 'Engineering Technology — Robotics & Systems', active: false },
+      { label: 'IT & Computing', active: true },
+      { label: 'Engineering Technology', active: false },
     ],
   },
   {
     id: 2,
-    shortTitle: 'Exam Results',
+    shortTitle: 'Results',
     tag: 'Step 2 · Verify',
     title: 'Enter Your Academic Results',
-    desc: 'Add your SPM results or latest Form 4 / Form 5 examination grades so recommendations respect real UniKL entry requirements.',
+    desc: 'Add your SPM results or latest Form 4 / Form 5 exam slip',
     previewEyebrow: 'Academic Profile',
     previewBadge: 'SPM & Form 4/5',
     previewTitle: 'Sample grade eligibility summary',
@@ -38,12 +38,12 @@ const ROADMAP_STEPS = [
   },
   {
     id: 3,
-    shortTitle: 'Cognitive AI',
-    tag: 'Step 3 · Not MBTI',
-    title: 'Skill-Aligned Cognitive Assessment',
-    desc: 'Scenario-based aptitude questions mapped to real course skills—not generic MBTI personality quizzes.',
-    previewEyebrow: 'Scenario Q3 / 12',
-    previewBadge: 'Skill-Aligned · Not MBTI',
+    shortTitle: 'Assessment',
+    tag: 'Step 3 · Assess',
+    title: 'AI Assessment',
+    desc: 'Scenario-based questions mapped to real course skills.',
+    previewEyebrow: 'Scenario Q3 / 10',
+    previewBadge: 'Skill-Aligned',
     previewTitle: '“A campus lab sensor stops sending temperature logs. What is your first debugging step?”',
     options: [
       { label: 'A. Inspect the data packet logs & isolate firmware vs. wiring fault', active: true },
@@ -69,7 +69,7 @@ const ROADMAP_STEPS = [
     shortTitle: 'Prep Plan',
     tag: 'Step 5 · Prepare',
     title: 'Personalised Preparation Plan',
-    desc: 'Access curated online learning resources and core subject guides to get a head start before intake.',
+    desc: 'Access online learning resources and core subject guides to get a head start before intake.',
     previewEyebrow: 'Study Roadmap',
     previewBadge: 'Curated Resources',
     previewTitle: 'Recommended pre-university topics',
@@ -198,9 +198,7 @@ const LandingPage = () => {
             <h2 className="mt-3 text-3xl sm:text-4xl font-black tracking-tight text-slate-950">
               Your 5-Step Roadmap to UniKL
             </h2>
-            <p className="mt-2 text-sm sm:text-base text-slate-600 max-w-2xl mx-auto">
-              Click any step below to preview how Route2UniKL guides you from exam grades to your personalised preparation plan.
-            </p>
+
           </div>
 
           {/* Step Selector Tabs */}
@@ -298,7 +296,7 @@ const LandingPage = () => {
               Ready to unlock your UniKL roadmap?
             </h2>
             <p className="mt-2.5 text-sm sm:text-base text-blue-100 leading-relaxed">
-              Join Form 4, Form 5, and SPM Leavers discovering their exact UniKL Foundation &amp; Diploma fit in under 5 minutes.
+              Join to discover UniKL Foundation &amp; Diploma programs.
             </p>
           </div>
 
@@ -307,7 +305,7 @@ const LandingPage = () => {
             onClick={() => navigate('/register')}
             className={`self-start md:self-center shrink-0 px-7 py-3.5 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-sm font-extrabold uppercase tracking-wider text-slate-950 hover:bg-[#facc15] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] transition cursor-pointer ${FOCUS}`}
           >
-            Create Free Account
+            Sign Up
           </button>
         </div>
       </section>
