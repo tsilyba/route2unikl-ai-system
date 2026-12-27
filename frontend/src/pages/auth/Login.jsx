@@ -114,21 +114,39 @@ const Login = () => {
   };
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-gray-50">
-      <div className="p-8 bg-white rounded-xl shadow-lg w-full max-w-md border border-gray-100">
-        <h2 className="text-3xl font-bold mb-6 text-center text-blue-600">Login</h2>
+    <div
+      className="flex items-center justify-center min-h-[calc(100vh-8rem)] bg-[#fcfaf5] px-4 py-12 text-slate-900"
+      style={{
+        backgroundImage: 'radial-gradient(rgba(15, 23, 42, 0.12) 1px, transparent 1px)',
+        backgroundSize: '20px 20px',
+      }}
+    >
+      <div className="p-6 sm:p-8 bg-white border-2 border-slate-900 shadow-[6px_6px_0_#0f172a] w-full max-w-md">
+        <div className="text-center mb-6">
+        
+          <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-950">Login</h2>
+          <p className="mt-1 text-sm text-slate-600">Sign in to continue</p>
+        </div>
 
         {/* Display an error banner if login fails */}
-        {error && <div className="mb-4 p-3 bg-red-100 text-red-700 rounded-md text-sm" role="alert">{error}</div>}
+        {error && (
+          <div className="mb-4 p-3 bg-red-50 border-2 border-red-700 text-red-800 text-sm font-semibold" role="alert">
+            {error}
+          </div>
+        )}
 
-        <form onSubmit={handleLogin} className="space-y-5">
+        <form onSubmit={handleLogin} className="space-y-4">
           {/* Email Input */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email Address</label>
+            <label htmlFor="login-email" className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+              Email Address
+            </label>
             <input
+              id="login-email"
               type="email"
               required
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              autoComplete="email"
+              className="w-full px-4 py-3 bg-[#fcfaf5] border-2 border-slate-900 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
               placeholder="example@gmail.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -137,11 +155,15 @@ const Login = () => {
 
           {/* Password Input */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
+            <label htmlFor="login-password" className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+              Password
+            </label>
             <input
+              id="login-password"
               type="password"
               required
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              autoComplete="current-password"
+              className="w-full px-4 py-3 bg-[#fcfaf5] border-2 border-slate-900 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
               placeholder="Enter your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -150,7 +172,10 @@ const Login = () => {
 
           {/* Forgot Password Link */}
           <div className="flex justify-end">
-            <Link to="/forgot-password" className="text-sm text-blue-600 hover:underline">
+            <Link
+              to="/forgot-password"
+              className="text-sm font-bold text-blue-700 hover:text-blue-900 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
+            >
               Forgot password?
             </Link>
           </div>
@@ -159,22 +184,22 @@ const Login = () => {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition duration-300 disabled:opacity-60 disabled:cursor-not-allowed"
+            className="w-full py-3.5 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-sm font-extrabold uppercase tracking-wider text-slate-950 hover:bg-[#facc15] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] transition disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
             {loading ? 'Logging in...' : 'Log In'}
           </button>
         </form>
 
-        <div className="mt-6 text-center text-gray-600">
+        <div className="mt-6 pt-5 border-t border-slate-200 text-center text-slate-600">
           {REGISTRATION_OFFERED ? (
             <p className="text-sm">
               Don't have an account?{' '}
-              <Link to="/register" className="text-blue-600 hover:underline font-semibold">
+              <Link to="/register" className="text-blue-700 hover:text-blue-900 hover:underline font-extrabold">
                 Register here
               </Link>
             </p>
           ) : (
-            <p className="text-sm" role="status">{REGISTRATION_UNAVAILABLE_MESSAGE}</p>
+            <p className="text-sm font-medium" role="status">{REGISTRATION_UNAVAILABLE_MESSAGE}</p>
           )}
         </div>
       </div>

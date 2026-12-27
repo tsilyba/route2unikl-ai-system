@@ -23,11 +23,11 @@ const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:rin
 
 const Badge = ({ children, tone = 'blue' }) => {
   const tones = {
-    blue: 'bg-blue-50 text-blue-700 border-blue-100', green: 'bg-emerald-50 text-emerald-700 border-emerald-100',
-    amber: 'bg-amber-50 text-amber-800 border-amber-200', gray: 'bg-gray-100 text-gray-600 border-gray-200',
-    purple: 'bg-purple-100 text-purple-800 border-purple-200', red: 'bg-red-50 text-red-700 border-red-100',
+    blue: 'bg-blue-50 text-blue-800 border-slate-900', green: 'bg-emerald-50 text-emerald-800 border-emerald-700',
+    amber: 'bg-[#fef3c7] text-slate-950 border-slate-900', gray: 'bg-[#fcfaf5] text-slate-700 border-slate-400',
+    purple: 'bg-purple-100 text-purple-900 border-purple-700', red: 'bg-red-50 text-red-800 border-red-700',
   };
-  return <span className={`inline-block max-w-full break-words text-[11px] font-bold px-2.5 py-1 rounded-full border ${tones[tone]}`}>{children}</span>;
+  return <span className={`inline-block max-w-full break-words text-[11px] font-bold px-2.5 py-0.5 border ${tones[tone]}`}>{children}</span>;
 };
 
 // One button for every preparation link: a filled "plan" where the academic requirements are met, an outlined
@@ -36,8 +36,9 @@ const PlanButton = ({ listName, programId, onPlan, className = '' }) => {
   const suitable = isSuitableList(listName);
   return (
     <button type="button" onClick={() => onPlan(programId)}
-      className={`w-full sm:w-auto inline-flex items-center justify-center gap-1 px-5 py-2.5 rounded-xl font-bold text-xs transition ${FOCUS} ${suitable
-        ? 'bg-blue-600 hover:bg-blue-700 text-white' : 'border-2 border-blue-600 text-blue-700 bg-white hover:bg-blue-50'} ${className}`}>
+      className={`w-full sm:w-auto inline-flex items-center justify-center gap-1 px-5 py-2.5 border-2 border-slate-900 font-extrabold text-xs uppercase tracking-wider transition cursor-pointer ${FOCUS} ${suitable
+        ? 'bg-[#f5b935] hover:bg-[#facc15] text-slate-950 shadow-[2px_2px_0_#0f172a]'
+        : 'bg-white hover:bg-[#fef3c7] text-slate-900 shadow-[2px_2px_0_#0f172a]'} ${className}`}>
       {planActionLabel(listName)} <span aria-hidden="true">→</span>
     </button>
   );
@@ -82,31 +83,31 @@ const ScoreBreakdown = ({ score }) => (
 );
 
 const RecommendationCard = ({ item, assessment, onPlan, listName = 'recommendations', label }) => (
-  <article className="bg-white rounded-3xl p-4 sm:p-5 md:p-6 border-2 border-blue-100 shadow-sm flex flex-col gap-4 min-w-0">
+  <article className="bg-[#fcfaf5] p-4 sm:p-5 md:p-6 border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] flex flex-col gap-4 min-w-0">
     <div className="flex flex-col sm:flex-row sm:justify-between sm:items-start gap-3">
       <ProgrammeHeader item={item} />
       <div className="sm:text-right shrink-0">
-        <p className="text-xs font-bold text-blue-600 uppercase">{label ?? rankLabel(item)}</p>
-        <p className="text-2xl font-extrabold text-gray-900">{scoreText(item.score)}</p>
-        <p className="text-[11px] text-gray-500">{SCORE_NAME}</p>
+        <p className="text-xs font-extrabold text-blue-800 uppercase">{label ?? rankLabel(item)}</p>
+        <p className="text-2xl font-black text-slate-950 tabular-nums">{scoreText(item.score)}</p>
+        <p className="text-[11px] font-medium text-slate-500">{SCORE_NAME}</p>
       </div>
     </div>
-    {item.short_description && <p className="text-sm text-gray-600 leading-relaxed">{item.short_description}</p>}
+    {item.short_description && <p className="text-sm text-slate-600 leading-relaxed">{item.short_description}</p>}
     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-      <div className="bg-gray-50 rounded-2xl p-3"><dt className="font-bold text-gray-500 uppercase text-[10px]">Requirements</dt>
+      <div className="bg-white border border-slate-300 p-3"><dt className="font-extrabold text-slate-500 uppercase text-[10px]">Requirements</dt>
         <dd className="mt-1"><Badge tone={claimTone(item)}>{item.claim === 'verified' ? 'Confirmed' : 'Provisional'}</Badge>
-          <span className="block text-gray-800 mt-1">{claimLabel(item)}</span></dd></div>
-      <div className="bg-gray-50 rounded-2xl p-3"><dt className="font-bold text-gray-500 uppercase text-[10px]">Intake</dt>
-        <dd className="text-gray-800 mt-1" title={item.intake?.intended ?? undefined}>{intakeLabel(item.intake)}</dd></div>
-      <div className="bg-gray-50 rounded-2xl p-3"><dt className="font-bold text-gray-500 uppercase text-[10px]">Interest</dt>
-        <dd className="text-gray-800 mt-1">{interestLabel(item)}</dd></div>
-      <div className="bg-gray-50 rounded-2xl p-3"><dt className="font-bold text-gray-500 uppercase text-[10px]">Assessment</dt>
-        <dd className="text-gray-800 mt-1">{assessmentLabel(item, assessment)}</dd></div>
+          <span className="block text-slate-800 mt-1">{claimLabel(item)}</span></dd></div>
+      <div className="bg-white border border-slate-300 p-3"><dt className="font-extrabold text-slate-500 uppercase text-[10px]">Intake</dt>
+        <dd className="text-slate-800 mt-1" title={item.intake?.intended ?? undefined}>{intakeLabel(item.intake)}</dd></div>
+      <div className="bg-white border border-slate-300 p-3"><dt className="font-extrabold text-slate-500 uppercase text-[10px]">Interest</dt>
+        <dd className="text-slate-800 mt-1">{interestLabel(item)}</dd></div>
+      <div className="bg-white border border-slate-300 p-3"><dt className="font-extrabold text-slate-500 uppercase text-[10px]">Assessment</dt>
+        <dd className="text-slate-800 mt-1">{assessmentLabel(item, assessment)}</dd></div>
     </dl>
     <ScoreBreakdown score={item.score} />
     {cardExplanations(item).length > 0 && (
-      <details className="rounded-2xl border border-gray-100 p-3">
-        <summary className={`cursor-pointer text-xs font-bold text-gray-700 rounded ${FOCUS}`}>Requirements and explanations</summary>
+      <details className="bg-white border border-slate-300 p-3">
+        <summary className={`cursor-pointer text-xs font-bold text-slate-800 ${FOCUS}`}>Requirements and explanations</summary>
         <Explanations items={cardExplanations(item)} />
       </details>
     )}
@@ -295,26 +296,28 @@ const Recommendation = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex flex-col justify-center items-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-4 border-blue-600 mb-4"></div>
-        <p className="text-gray-600 font-bold">Checking the programme requirements against your results...</p>
+      <div className="min-h-screen bg-[#fcfaf5] py-12 px-4">
+        <div className="max-w-4xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-12 text-center">
+          <div className="mx-auto mb-4 h-9 w-9 rounded-full border-4 border-slate-200 border-t-blue-700 animate-spin" aria-hidden="true" />
+          <p className="text-sm font-bold text-slate-700" role="status">Checking the programme requirements against your results...</p>
+        </div>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <div role="alert" className="p-8 bg-white rounded-3xl shadow-lg w-full max-w-md border border-gray-100 text-center">
-          <h2 className="text-xl font-bold mb-3 text-blue-600">Recommendations are not available</h2>
-          <p className="text-gray-600 text-sm mb-6">{error}</p>
+      <div className="min-h-screen bg-[#fcfaf5] flex items-center justify-center px-4">
+        <div role="alert" className="p-8 bg-white border-2 border-slate-900 shadow-[6px_6px_0_#0f172a] w-full max-w-md text-center">
+          <h2 className="text-xl font-black mb-3 text-slate-950">Recommendations are not available</h2>
+          <p className="text-slate-600 text-sm mb-6">{error}</p>
           <div className="flex flex-col gap-3">
             {errorCode === 'ACADEMIC_PROFILE_NOT_READY' ? (
-              <button type="button" onClick={() => navigate(resultsPath)} className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl">Go to my results</button>
+              <button type="button" onClick={() => navigate(resultsPath)} className="w-full bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-slate-950 font-extrabold py-3 cursor-pointer">Go to my results</button>
             ) : (
-              <button type="button" onClick={() => setReload((n) => n + 1)} className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl">Try again</button>
+              <button type="button" onClick={() => setReload((n) => n + 1)} className="w-full bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-slate-950 font-extrabold py-3 cursor-pointer">Try again</button>
             )}
-            <button type="button" onClick={() => navigate('/dashboard')} className="w-full bg-gray-100 text-gray-700 font-bold py-3 rounded-xl">Back to dashboard</button>
+            <button type="button" onClick={() => navigate('/dashboard')} className="w-full bg-white border-2 border-slate-900 text-slate-900 font-bold py-3 cursor-pointer">Back to dashboard</button>
           </div>
         </div>
       </div>
@@ -329,14 +332,17 @@ const Recommendation = () => {
   const intake = response.intended_intake?.value;
   const showTop = response.recommendations.length > 0 || split.tied.length > 0;
   return (
-    <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
-      <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-lg p-4 sm:p-6 md:p-10 border border-gray-100">
+    <div className="min-h-screen bg-[#fcfaf5] py-6 sm:py-8 px-4 sm:px-6 text-slate-900">
+      <div className="max-w-6xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-5 sm:p-8 md:p-10">
         <Stepper currentStep={4} />
         <header className="text-center max-w-3xl mx-auto mb-8">
-          <h1 className="text-xl sm:text-2xl md:text-4xl font-extrabold text-gray-900 tracking-tight break-words">
+          <span className="font-pixel-tag inline-flex items-center px-3 py-1 bg-blue-50 border border-slate-900 text-blue-800 text-[11px] font-bold uppercase tracking-wide mb-3">
+            Step 4 · Matches
+          </span>
+          <h1 className="text-2xl sm:text-3xl md:text-4xl font-black text-slate-950 tracking-tight break-words">
             {predictive ? 'Your preparation guidance' : 'Your UniKL programme recommendations'}
           </h1>
-          <p className="text-gray-500 text-sm mt-2 leading-relaxed">
+          <p className="text-slate-600 text-sm mt-2 leading-relaxed">
             Based on your saved results, your interests ({interests.join(', ') || 'none selected'}) and your intake
             {' '}(<span title={intake ?? undefined}>{intakeName(intake)}</span>).
           </p>
@@ -349,8 +355,8 @@ const Recommendation = () => {
         </header>
 
         {!predictive && provisional > 0 && (
-          <aside className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs sm:text-sm text-amber-900 mb-6" aria-label="About provisional requirements">
-            <p className="font-bold mb-1">About “Provisional” requirements</p>
+          <aside className="border-2 border-amber-700 bg-[#fef3c7] p-4 text-xs sm:text-sm text-slate-950 mb-6" aria-label="About provisional requirements">
+            <p className="font-black mb-1">About “Provisional” requirements</p>
             <p>{PROVISIONAL_NOTICE}</p>
           </aside>
         )}
@@ -359,10 +365,10 @@ const Recommendation = () => {
           <>
             {showTop && (
               <section aria-labelledby="recommended">
-                <h2 id="recommended" className="text-lg sm:text-xl font-extrabold text-gray-800 mb-2">
+                <h2 id="recommended" className="text-lg sm:text-xl font-black text-slate-950 mb-2">
                   {response.recommendations.length > 0 ? 'Recommended for you' : 'Your strongest matches'}
                 </h2>
-                <p className="text-sm text-gray-500 mb-4">{response.recommendations.length > 0
+                <p className="text-sm text-slate-600 mb-4">{response.recommendations.length > 0
                   ? rankingMessage(response.ranking, response.assessment)
                   : evidenceMessage(response.ranking, response.assessment)}</p>
                 {response.recommendations.length > 0 && (
@@ -374,10 +380,10 @@ const Recommendation = () => {
                 )}
                 {split.tied.length > 0 && (
                   <div className={response.recommendations.length > 0 ? 'mt-8' : ''} aria-labelledby="tied">
-                    <h3 id="tied" className="text-base sm:text-lg font-extrabold text-gray-800 mb-1">
+                    <h3 id="tied" className="text-base sm:text-lg font-black text-slate-950 mb-1">
                       {split.position === 'top' ? 'Tied for the highest matching score' : 'Tied for the next place'} ({split.tied.length})
                     </h3>
-                    <p className="text-sm text-gray-600 mb-4">{tiedMessage(split, { assessmentUsed, interestsSelected: interests.length > 0 })}</p>
+                    <p className="text-sm text-slate-600 mb-4">{tiedMessage(split, { assessmentUsed, interestsSelected: interests.length > 0 })}</p>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                       {split.tied.map((item) => (
                         <RecommendationCard key={item.program_id} item={item} assessment={response.assessment} onPlan={openPlan}
@@ -389,21 +395,21 @@ const Recommendation = () => {
               </section>
             )}
             {!showTop && hasPositiveOutcome(response) && (
-              <p className="rounded-2xl bg-blue-50 p-4 text-sm text-blue-900">{rankingMessage(response.ranking, response.assessment)}</p>
+              <p className="border-2 border-slate-900 bg-blue-50 p-4 text-sm text-blue-950 font-medium">{rankingMessage(response.ranking, response.assessment)}</p>
             )}
             {!hasPositiveOutcome(response) && <NoEligibleProgrammes response={response} resultsPath={resultsPath} navigate={navigate} />}
             <GroupedSections response={response} onPlan={openPlan} />
           </>
         )}
 
-        <p className="mt-10 text-xs text-gray-500 leading-relaxed">{predictive ? '' : response.notice}</p>
-        <div className="mt-6 pt-6 border-t border-gray-100 flex flex-col sm:flex-row justify-between gap-3">
-          <button type="button" onClick={() => navigate('/dashboard')} className={`w-full sm:w-auto px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs rounded-2xl ${FOCUS}`}>
+        <p className="mt-10 text-xs text-slate-500 leading-relaxed">{predictive ? '' : response.notice}</p>
+        <div className="mt-6 pt-6 border-t-2 border-slate-200 flex flex-col sm:flex-row justify-between gap-3">
+          <button type="button" onClick={() => navigate('/dashboard')} className={`w-full sm:w-auto px-6 py-3 bg-white border-2 border-slate-900 text-slate-900 hover:bg-[#fcfaf5] font-extrabold text-xs uppercase tracking-wider cursor-pointer ${FOCUS}`}>
             ← Back to dashboard
           </button>
           {response.recommendations?.[0] && (
             <button type="button" onClick={() => openPlan(response.recommendations[0].program_id)}
-              className={`w-full sm:w-auto px-8 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-2xl shadow-lg ${FOCUS}`}>
+              className={`w-full sm:w-auto px-8 py-3 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] hover:bg-[#facc15] text-slate-950 font-extrabold text-xs uppercase tracking-wider cursor-pointer ${FOCUS}`}>
               Next: preparation plan →
             </button>
           )}

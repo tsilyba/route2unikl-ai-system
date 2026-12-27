@@ -12,3 +12,7 @@
 body:has(.firebase-emulator-warning) {
   padding-bottom: 3rem;
 }
+
+.font-pixel-tag {
+  font-family: "Silkscreen", monospace;
+}

@@ -157,15 +157,14 @@ const AdminLayout = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800">
-      <AdminSidebar variant="desktop" onLogout={handleLogout} />
+    <div className="min-h-screen bg-[#f8fafc] text-slate-800">
+      <AdminSidebar variant="desktop" />
 
       {mobileNavOpen && (
         <>
           <div className="fixed inset-0 z-40 bg-slate-900/60 lg:hidden" aria-hidden="true" onClick={closeMobileNav} />
           <AdminSidebar
             variant="mobile"
-            onLogout={handleLogout}
             onNavigate={() => setMobileNavOpen(false)}
             onClose={closeMobileNav}
           />

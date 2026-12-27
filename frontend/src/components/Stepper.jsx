@@ -7,19 +7,21 @@ const DEFAULT_STEPS = [
 ];
 
 // Workflow progress. Below the md breakpoint a compact "Step X of N" line, the current step title and a progress bar
-// replace the five circles (which do not fit narrow screens); from md upwards the original stepper is unchanged.
+// replace the five squares (which do not fit narrow screens); from md upwards the full stepper is shown.
 const Stepper = ({ currentStep = 1, steps = DEFAULT_STEPS }) => {
   const total = steps.length;
   const current = Math.min(Math.max(currentStep, 1), total);
   return (
     <>
-      <div className="md:hidden mb-6 border-b border-gray-100 pb-4" data-testid="stepper-compact">
+      <div className="md:hidden mb-6 border-b-2 border-slate-900 pb-4" data-testid="stepper-compact">
         <div className="flex items-baseline justify-between gap-3">
-          <p className="text-xs font-bold text-blue-600 uppercase tracking-wider shrink-0">Step {current} of {total}</p>
-          <p className="text-sm font-bold text-gray-800 text-right break-words min-w-0">{steps[current - 1]}</p>
+          <p className="font-pixel-tag text-[11px] font-bold text-blue-800 uppercase tracking-wide shrink-0">
+            Step {current} of {total}
+          </p>
+          <p className="text-sm font-black text-slate-950 text-right break-words min-w-0">{steps[current - 1]}</p>
         </div>
         <div
-          className="mt-2 h-2 w-full rounded-full bg-gray-100 overflow-hidden"
+          className="mt-2.5 h-2.5 w-full bg-[#fcfaf5] border-2 border-slate-900 overflow-hidden"
           role="progressbar"
           aria-label="Progress through the Route2UniKL steps"
           aria-valuemin={1}
@@ -27,11 +29,11 @@ const Stepper = ({ currentStep = 1, steps = DEFAULT_STEPS }) => {
           aria-valuenow={current}
           aria-valuetext={`Step ${current} of ${total}: ${steps[current - 1]}`}
         >
-          <div className="h-full rounded-full bg-blue-600 transition-all" style={{ width: `${(current / total) * 100}%` }} />
+          <div className="h-full bg-[#1e3a8a] transition-all" style={{ width: `${(current / total) * 100}%` }} />
         </div>
       </div>
 
-      <div className="hidden md:flex justify-between items-center mb-12 border-b pb-8" data-testid="stepper-full">
+      <div className="hidden md:flex justify-between items-center mb-10 border-b-2 border-slate-200 pb-7" data-testid="stepper-full">
         {steps.map((step, idx) => {
           const stepNum = idx + 1;
           const isCompleted = stepNum < currentStep;
@@ -39,14 +41,14 @@ const Stepper = ({ currentStep = 1, steps = DEFAULT_STEPS }) => {
 
           return (
             <div key={idx} className="flex flex-col items-center flex-1 relative" aria-current={isCurrent ? 'step' : undefined}>
-              {/* Step Circle */}
+              {/* Step Square */}
               <div
-                className={`w-10 h-10 rounded-full flex items-center justify-center font-bold mb-2 z-10 transition-all ${
+                className={`w-10 h-10 border-2 border-slate-900 flex items-center justify-center font-black text-sm mb-2 z-10 transition-all ${
                   isCompleted
-                    ? 'bg-blue-600 text-white shadow-md'
+                    ? 'bg-emerald-600 text-white shadow-[2px_2px_0_#0f172a]'
                     : isCurrent
-                    ? 'bg-blue-600 text-white shadow-md ring-4 ring-blue-100'
-                    : 'bg-gray-100 text-gray-400'
+                    ? 'bg-[#f5b935] text-slate-950 shadow-[3px_3px_0_#0f172a]'
+                    : 'bg-[#fcfaf5] text-slate-400 border-slate-300'
                 }`}
               >
                 {isCompleted ? '✓' : stepNum}
@@ -54,8 +56,8 @@ const Stepper = ({ currentStep = 1, steps = DEFAULT_STEPS }) => {
 
               {/* Step Label */}
               <span
-                className={`text-xs font-bold text-center px-1 ${
-                  isCurrent || isCompleted ? 'text-blue-600' : 'text-gray-400'
+                className={`text-xs font-extrabold text-center px-1 ${
+                  isCurrent ? 'text-slate-950' : isCompleted ? 'text-emerald-700' : 'text-slate-400'
                 }`}
               >
                 {step}
@@ -65,7 +67,7 @@ const Stepper = ({ currentStep = 1, steps = DEFAULT_STEPS }) => {
               {idx < steps.length - 1 && (
                 <div
                   className={`absolute top-5 left-1/2 w-full h-[2px] -z-0 transition-all ${
-                    stepNum < currentStep ? 'bg-blue-600' : 'bg-gray-200'
+                    stepNum < currentStep ? 'bg-slate-900' : 'bg-slate-200'
                   }`}
                 />
               )}

@@ -78,24 +78,45 @@ const Register = () => {
   };
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-gray-50">
-      <div className="p-8 bg-white rounded-xl shadow-lg w-full max-w-md border border-gray-100">
-        <h2 className="text-3xl font-bold mb-6 text-center text-blue-600">Join Route2MIIT</h2>
-        
+    <div
+      className="flex items-center justify-center min-h-[calc(100vh-8rem)] bg-[#fcfaf5] px-4 py-12 text-slate-900"
+      style={{
+        backgroundImage: 'radial-gradient(rgba(15, 23, 42, 0.12) 1px, transparent 1px)',
+        backgroundSize: '20px 20px',
+      }}
+    >
+      <div className="p-6 sm:p-8 bg-white border-2 border-slate-900 shadow-[6px_6px_0_#0f172a] w-full max-w-md">
+        <div className="text-center mb-6">
+          <span className="font-pixel-tag inline-flex items-center px-3 py-1 bg-[#fef3c7] border border-slate-900 text-slate-900 text-[11px] font-bold uppercase tracking-wide">
+            New Student Account
+          </span>
+          <h2 className="mt-3 text-3xl font-black tracking-tight text-slate-950">Sign Up</h2>
+          <p className="mt-1 text-sm text-slate-600">Create your account to start</p>
+        </div>
+
         {REGISTRATION_UNAVAILABLE && (
-          <div role="status" className="mb-4 p-3 bg-gray-100 text-gray-700 rounded-md text-sm">{REGISTRATION_UNAVAILABLE_MESSAGE}</div>
+          <div role="status" className="mb-4 p-3 bg-[#fef3c7] border-2 border-slate-900 text-slate-900 text-sm font-semibold">
+            {REGISTRATION_UNAVAILABLE_MESSAGE}
+          </div>
         )}
 
-        {error && <div className="mb-4 p-3 bg-red-100 text-red-700 rounded-md text-sm">{error}</div>}
+        {error && (
+          <div role="alert" className="mb-4 p-3 bg-red-50 border-2 border-red-700 text-red-800 text-sm font-semibold">
+            {error}
+          </div>
+        )}
 
-        <form onSubmit={handleRegister} className="space-y-5">
-          
+        <form onSubmit={handleRegister} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Full Name</label>
-            <input 
-              type="text" 
+            <label htmlFor="register-name" className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+              Full Name
+            </label>
+            <input
+              id="register-name"
+              type="text"
               required
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              autoComplete="name"
+              className="w-full px-4 py-3 bg-[#fcfaf5] border-2 border-slate-900 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
               placeholder="e.g., Ali Bin Abu"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -103,11 +124,15 @@ const Register = () => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Email Address</label>
-            <input 
-              type="email" 
+            <label htmlFor="register-email" className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+              Email Address
+            </label>
+            <input
+              id="register-email"
+              type="email"
               required
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              autoComplete="email"
+              className="w-full px-4 py-3 bg-[#fcfaf5] border-2 border-slate-900 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -115,11 +140,15 @@ const Register = () => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
-            <input 
-              type="password" 
+            <label htmlFor="register-password" className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+              Password
+            </label>
+            <input
+              id="register-password"
+              type="password"
               required
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              autoComplete="new-password"
+              className="w-full px-4 py-3 bg-[#fcfaf5] border-2 border-slate-900 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
               placeholder="Minimum 6 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -128,11 +157,15 @@ const Register = () => {
 
           {/* Confirm Password Input Field */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Confirm Password</label>
-            <input 
-              type="password" 
+            <label htmlFor="register-confirm-password" className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+              Confirm Password
+            </label>
+            <input
+              id="register-confirm-password"
+              type="password"
               required
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+              autoComplete="new-password"
+              className="w-full px-4 py-3 bg-[#fcfaf5] border-2 border-slate-900 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-600/20 outline-none transition"
               placeholder="Re-enter your password"
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
@@ -140,9 +173,12 @@ const Register = () => {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">I am a...</label>
-            <select 
-              className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white"
+            <label htmlFor="register-role" className="block text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-1.5">
+              I am a...
+            </label>
+            <select
+              id="register-role"
+              className="w-full px-4 py-3 bg-[#fcfaf5] border-2 border-slate-900 text-slate-900 font-semibold focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-600/20 outline-none transition cursor-pointer"
               value={role}
               onChange={(e) => setRole(e.target.value)}
             >
@@ -154,16 +190,16 @@ const Register = () => {
           <button
             type="submit"
             disabled={REGISTRATION_UNAVAILABLE}
-            className="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-3.5 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-sm font-extrabold uppercase tracking-wider text-slate-950 hover:bg-[#facc15] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2"
           >
             Create Account
           </button>
         </form>
-        
-        <div className="mt-6 text-center text-gray-600">
+
+        <div className="mt-6 pt-5 border-t border-slate-200 text-center text-slate-600">
           <p className="text-sm">
             Already have an account?{' '}
-            <Link to="/login" className="text-blue-600 hover:underline font-semibold">
+            <Link to="/login" className="text-blue-700 hover:text-blue-900 hover:underline font-extrabold">
               Log in here
             </Link>
           </p>

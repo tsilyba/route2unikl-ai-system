@@ -14,7 +14,9 @@ const linkClasses = ({ isActive }) =>
   [
     'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition',
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400',
-    isActive ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-300 hover:bg-slate-800 hover:text-white',
+    isActive
+      ? 'bg-blue-600 text-white shadow-sm ring-1 ring-blue-500/40'
+      : 'text-slate-300 hover:bg-slate-800/80 hover:text-white',
   ].join(' ');
 
 const NavEntry = ({ item, onNavigate }) => {
@@ -47,7 +49,7 @@ const NavEntry = ({ item, onNavigate }) => {
 
 const NavItems = ({ onNavigate }) => (
   <>
-    <p className="px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Overview</p>
+    <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Overview</p>
     <ul className="space-y-1">
       {getNavSection('overview').map((item) => (
         <li key={item.key}>
@@ -56,7 +58,7 @@ const NavItems = ({ onNavigate }) => (
       ))}
     </ul>
 
-    <p className="mt-6 px-3 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Management</p>
+    <p className="mt-6 px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Management</p>
     <ul className="space-y-1">
       {getNavSection('management').map((item) => (
         <li key={item.key}>
@@ -69,30 +71,27 @@ const NavItems = ({ onNavigate }) => (
 
 const Brand = () => (
   <div className="flex items-center gap-3">
-    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white" aria-hidden="true">
+    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600/20 text-amber-400 ring-1 ring-blue-500/40" aria-hidden="true">
       <AdminIcon name="shield" className="h-5 w-5" />
     </div>
     <div className="leading-tight">
-      <p className="text-base font-bold text-white">Route2UniKL</p>
-      <p className="text-xs font-semibold uppercase tracking-wider text-blue-300">Admin</p>
+      <p className="text-[15px] font-bold tracking-tight text-white">Route2UniKL</p>
+      <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400">Admin</p>
     </div>
   </div>
 );
 
-const LogoutButton = ({ onLogout }) => (
-  <button
-    type="button"
-    onClick={onLogout}
-    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-red-600 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 cursor-pointer"
-  >
-    <AdminIcon name="logout" />
-    <span>Log out</span>
-  </button>
+const SidebarFooter = () => (
+  <div className="shrink-0 border-t border-slate-800/90 px-5 py-3.5">
+    <p className="text-[11px] font-medium tracking-wide text-slate-400">
+      Route2UniKL Admin
+    </p>
+  </div>
 );
 
 const FOCUSABLE = 'a[href], button:not([disabled])';
 
-const AdminSidebar = ({ variant, onLogout, onNavigate, onClose }) => {
+const AdminSidebar = ({ variant, onNavigate, onClose }) => {
   const panelRef = useRef(null);
   const closeButtonRef = useRef(null);
   const isMobile = variant === 'mobile';
@@ -127,9 +126,9 @@ const AdminSidebar = ({ variant, onLogout, onNavigate, onClose }) => {
         aria-modal="true"
         aria-label="Admin navigation"
         onKeyDown={handleKeyDown}
-        className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-slate-900 shadow-2xl lg:hidden"
+        className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-[#0f172a] shadow-2xl lg:hidden"
       >
-        <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800 px-4">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-800/90 px-4">
           <Brand />
           <button
             type="button"
@@ -144,24 +143,20 @@ const AdminSidebar = ({ variant, onLogout, onNavigate, onClose }) => {
         <nav aria-label="Admin" className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
           <NavItems onNavigate={onNavigate} />
         </nav>
-        <div className="shrink-0 border-t border-slate-800 p-3">
-          <LogoutButton onLogout={onLogout} />
-        </div>
+        <SidebarFooter />
       </div>
     );
   }
 
   return (
-    <aside className="hidden bg-slate-900 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col">
-      <div className="flex h-16 shrink-0 items-center border-b border-slate-800 px-5">
+    <aside className="hidden bg-[#0f172a] lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-64 lg:flex-col">
+      <div className="flex h-16 shrink-0 items-center border-b border-slate-800/90 px-5">
         <Brand />
       </div>
       <nav aria-label="Admin" className="min-h-0 flex-1 overflow-y-auto px-3 py-5">
         <NavItems onNavigate={onNavigate} />
       </nav>
-      <div className="shrink-0 border-t border-slate-800 p-3">
-        <LogoutButton onLogout={onLogout} />
-      </div>
+      <SidebarFooter />
     </aside>
   );
 };

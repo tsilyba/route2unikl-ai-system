@@ -42,19 +42,19 @@ import {
 } from '../../utils/academicProfileApi';
 
 const TONES = {
-  success: 'border-green-200 bg-green-50 text-green-900',
-  warning: 'border-amber-200 bg-amber-50 text-amber-900',
-  error: 'border-red-200 bg-red-50 text-red-900',
-  neutral: 'border-gray-200 bg-gray-50 text-gray-800',
+  success: 'border-emerald-700 bg-emerald-50 text-emerald-950',
+  warning: 'border-amber-700 bg-[#fef3c7] text-slate-950',
+  error: 'border-red-700 bg-red-50 text-red-900',
+  neutral: 'border-slate-900 bg-[#fcfaf5] text-slate-900',
 };
 
 const StatusCard = ({ title, text, buttonLabel, onAction }) => (
-  <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-    <div className="p-8 bg-white rounded-xl shadow-lg w-full max-w-md border border-gray-100 text-center" role="alert">
-      <h2 className="text-2xl font-bold mb-3 text-blue-600">{title}</h2>
-      <p className="text-gray-600 text-sm mb-6">{text}</p>
+  <div className="min-h-screen flex items-center justify-center bg-[#fcfaf5] px-4">
+    <div className="p-8 bg-white border-2 border-slate-900 shadow-[6px_6px_0_#0f172a] w-full max-w-md text-center" role="alert">
+      <h2 className="text-2xl font-black mb-3 text-slate-950">{title}</h2>
+      <p className="text-slate-600 text-sm mb-6">{text}</p>
       <button type="button" onClick={onAction}
-        className="w-full bg-blue-600 text-white font-bold py-3 rounded-lg hover:bg-blue-700 transition duration-300 cursor-pointer">
+        className="w-full bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-slate-950 font-extrabold py-3 hover:bg-[#facc15] transition cursor-pointer">
         {buttonLabel}
       </button>
     </div>
@@ -64,16 +64,16 @@ const StatusCard = ({ title, text, buttonLabel, onAction }) => (
 const ReadinessPanel = ({ readiness, isSchool }) => {
   const info = readinessInfo(readiness.state, readiness.evidence_type);
   return (
-    <section className={`rounded-2xl border p-5 ${TONES[info.tone]}`} aria-live="polite">
-      <p className="text-xs font-bold uppercase tracking-wider opacity-70">{isSchool ? 'Your current school grades' : 'Your results'}</p>
-      <h3 className="text-lg font-bold">{info.title}</h3>
+    <section className={`border-2 p-5 ${TONES[info.tone]}`} aria-live="polite">
+      <p className="text-xs font-extrabold uppercase tracking-wider opacity-80">{isSchool ? 'Your current school grades' : 'Your results'}</p>
+      <h3 className="text-lg font-black">{info.title}</h3>
       <p className="mt-1 text-sm">{info.message}</p>
-      {readiness.evidence_type && <p className="mt-1 text-xs font-semibold">Recorded as: {EVIDENCE_LABELS[readiness.evidence_type]}</p>}
+      {readiness.evidence_type && <p className="mt-1 text-xs font-bold">Recorded as: {EVIDENCE_LABELS[readiness.evidence_type]}</p>}
       {readiness.checks.length > 0 && (
         <ul className="mt-3 space-y-1 text-sm">
           {readiness.checks.map((c) => (
             <li key={c.code} className="flex gap-2"><span aria-hidden="true">{c.ok ? '✓' : '○'}</span>
-              <span className={c.ok ? '' : 'font-semibold'}>{checkLabel(c.code)}</span><span className="sr-only">{c.ok ? '(done)' : '(missing)'}</span></li>
+              <span className={c.ok ? '' : 'font-bold'}>{checkLabel(c.code)}</span><span className="sr-only">{c.ok ? '(done)' : '(missing)'}</span></li>
           ))}
         </ul>
       )}
@@ -83,8 +83,8 @@ const ReadinessPanel = ({ readiness, isSchool }) => {
 };
 
 const IntakePanel = ({ intake }) => (
-  <section className={`rounded-2xl border p-4 text-sm ${TONES[intakeTone(intake.state)]}`} aria-live="polite">
-    <h3 className="font-bold">Intended intake</h3>
+  <section className={`border-2 p-4 text-sm ${TONES[intakeTone(intake.state)]}`} aria-live="polite">
+    <h3 className="font-black">Intended intake</h3>
     <p className="mt-1">{intake.message}</p>
   </section>
 );
@@ -199,7 +199,14 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
       text="We couldn't load your academic profile right now. Please check your connection and that the Route2UniKL server is running, then try again." />;
   }
   if (page.state === 'loading' || !reference || !data) {
-    return <div className="min-h-screen flex items-center justify-center font-bold text-gray-500">Loading your profile...</div>;
+    return (
+      <div className="min-h-screen bg-[#fcfaf5] py-12 px-4">
+        <div className="max-w-4xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-10 text-center">
+          <div className="mx-auto mb-4 h-9 w-9 rounded-full border-4 border-slate-200 border-t-blue-700 animate-spin" aria-hidden="true" />
+          <p className="text-sm font-bold text-slate-700" role="status">Loading your profile...</p>
+        </div>
+      </div>
+    );
   }
 
   const draft = data.ocr_draft;
@@ -208,17 +215,17 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
   const blocker = continueBlocker({ dirty, conflict, saving, reviewingDraft: mode.kind === 'ocr', assessment: data.readiness.assessment });
 
   return (
-    <div className="min-h-screen bg-gray-50 py-6 sm:py-10 px-3 sm:px-4">
-      <div className="max-w-6xl mx-auto bg-white rounded-3xl shadow-lg p-5 sm:p-8">
+    <div className="min-h-screen bg-[#fcfaf5] py-6 sm:py-8 px-4 sm:px-6 text-slate-900">
+      <div className="max-w-6xl mx-auto bg-white border-2 border-slate-900 shadow-[4px_4px_0_#0f172a] p-5 sm:p-8">
         {stepper}
-        <h2 className="text-2xl font-bold text-gray-800 mb-6">{title}</h2>
-        {banner && <p role="status" className={`mb-6 rounded-xl border p-3 text-sm ${TONES[banner.tone]}`}>{banner.text}</p>}
+        <h2 className="text-2xl sm:text-3xl font-black text-slate-950 tracking-tight mb-6">{title}</h2>
+        {banner && <p role="status" className={`mb-6 border-2 p-3 text-sm font-semibold ${TONES[banner.tone]}`}>{banner.text}</p>}
         {conflict && (
-          <div role="alert" className="mb-6 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900 sm:flex-row sm:items-center sm:justify-between">
+          <div role="alert" className="mb-6 flex flex-col gap-3 border-2 border-red-700 bg-red-50 p-4 text-sm text-red-900 sm:flex-row sm:items-center sm:justify-between">
             <p><strong>Your results were changed elsewhere</strong> (for example in another tab). Nothing was saved here.
               Reloading shows the latest saved results and discards the changes on this page.</p>
             <button type="button" onClick={reloadLatest}
-              className="shrink-0 rounded-lg bg-red-600 px-4 py-2 font-bold text-white hover:bg-red-700 cursor-pointer">
+              className="shrink-0 bg-red-700 border-2 border-slate-900 px-4 py-2 font-bold text-white hover:bg-red-800 cursor-pointer">
               Reload latest saved results
             </button>
           </div>
@@ -230,8 +237,8 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
             {data.profile && <IntakePanel intake={data.readiness.intake} />}
 
             {allowOcr && !isSchool && (
-              <section className="rounded-2xl border-2 border-dashed border-gray-200 bg-gray-50 p-5 text-sm">
-                <h3 className="font-bold text-gray-800">Reading your result slip</h3>
+              <section className="border-2 border-dashed border-slate-400 bg-[#fcfaf5] p-5 text-sm">
+                <h3 className="font-black text-slate-950">Reading your result slip</h3>
                 {!draft && (
                   <ResultSlipReader disabled={saving || mode.kind === 'ocr'} onReading={(updated) => {
                     setData(updated);
@@ -243,32 +250,32 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
                 )}
                 {draft && (
                   <div className="mt-2 space-y-2">
-                    <p className="text-gray-700">{draft.expired
+                    <p className="text-slate-700">{draft.expired
                       ? 'A reading of your result slip has expired and can no longer be confirmed. Please enter your results instead; the expired reading is removed when you next save, or you can discard it now.'
                       : 'A reading of your result slip is waiting. Check every subject and grade, correct anything wrong, then confirm.'}</p>
                     {!draft.expired && draft.grades_needing_correction > 0 && (
-                      <p className="rounded-lg border border-amber-300 bg-amber-50 p-2 text-amber-900">
+                      <p className="border-2 border-amber-700 bg-[#fef3c7] p-2 text-slate-900">
                         {draft.grades_needing_correction === 1 ? '1 grade' : `${draft.grades_needing_correction} grades`} could not be read
                         clearly. You will need to choose {draft.grades_needing_correction === 1 ? 'it' : 'them'} before confirming.
                       </p>
                     )}
-                    {draft.origin === 'simulated' && <p className="text-xs text-amber-700">Sample reading for development; not from a real result slip.</p>}
+                    {draft.origin === 'simulated' && <p className="text-xs text-amber-800">Sample reading for development; not from a real result slip.</p>}
                     {draft.origin === 'developer_demo' && <p className="text-xs text-purple-800">Developer demonstration reading of a fictional result slip.</p>}
                     <div className="flex flex-wrap gap-2">
                       {!draft.expired && mode.kind !== 'ocr' && (
-                        <button type="button" className="rounded-lg bg-blue-600 px-3 py-2 font-bold text-white hover:bg-blue-700 cursor-pointer"
+                        <button type="button" className="bg-[#1e3a8a] border-2 border-slate-900 px-3 py-2 font-bold text-white hover:bg-blue-900 cursor-pointer"
                           onClick={() => startMode('ocr', { ...formFromProfile(data.profile), rows: rowsFromReview(draft.entries), declaration: false })}>
                           Review the reading
                         </button>
                       )}
-                      <button type="button" disabled={saving} className="rounded-lg border border-gray-300 bg-white px-3 py-2 font-bold hover:bg-gray-50 cursor-pointer"
+                      <button type="button" disabled={saving} className="border-2 border-slate-900 bg-white px-3 py-2 font-bold hover:bg-[#fcfaf5] cursor-pointer"
                         onClick={() => runOcrAction(discardOcrDraft)}>Discard the reading</button>
                     </div>
                   </div>
                 )}
                 {!draft && capabilities.ocrSimulation && (
                   <button type="button" onClick={() => runOcrAction(simulateOcrDraft)}
-                    className="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-50 cursor-pointer">
+                    className="mt-3 border-2 border-amber-700 bg-white px-3 py-2 text-xs font-bold text-amber-900 hover:bg-[#fef3c7] cursor-pointer">
                     Load a sample reading (local development only)
                   </button>
                 )}
@@ -276,10 +283,10 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
             )}
 
             {legacy && !data.profile && mode.kind === 'edit' && (
-              <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5 text-sm text-blue-900">
-                <h3 className="font-bold">We found results you saved earlier</h3>
+              <section className="border-2 border-slate-900 bg-blue-50 p-5 text-sm text-blue-950">
+                <h3 className="font-black">We found results you saved earlier</h3>
                 <p className="mt-1">{legacy.note}</p>
-                <button type="button" className="mt-3 rounded-lg bg-blue-600 px-3 py-2 font-bold text-white hover:bg-blue-700 cursor-pointer"
+                <button type="button" className="mt-3 bg-[#1e3a8a] border-2 border-slate-900 px-3 py-2 font-bold text-white hover:bg-blue-900 cursor-pointer"
                   onClick={() => startMode('edit', { ...(current ?? mode.form), rows: rowsFromReview(legacy.entries) })}>
                   Use them as a starting point
                 </button>
@@ -287,7 +294,7 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
             )}
           </div>
 
-          <div className="lg:col-span-2 rounded-2xl border border-gray-200 bg-gray-50 p-5 sm:p-6">
+          <div className="lg:col-span-2 border-2 border-slate-900 bg-[#fcfaf5] p-5 sm:p-6">
             <AcademicProfileForm
               key={mode.key}
               reference={reference}
@@ -298,19 +305,19 @@ const AcademicProfilePage = ({ requiredRole, studentType, title, deniedMessage, 
               onChange={setCurrent}
               onCancel={mode.kind === 'ocr' ? () => startMode('edit', formFromProfile(data.profile)) : null}
               intro={mode.kind === 'ocr'
-                ? <p className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">Reviewing a result-slip reading. Nothing is saved until you confirm.</p>
+                ? <p className="border-2 border-slate-900 bg-blue-50 p-3 text-sm text-blue-950 font-semibold">Reviewing a result-slip reading. Nothing is saved until you confirm.</p>
                 : null}
             />
           </div>
         </div>
 
-        <div className="mt-8 flex flex-col items-end gap-2">
+        <div className="mt-8 pt-6 border-t-2 border-slate-200 flex flex-col items-end gap-2">
           <button type="button" disabled={Boolean(blocker)} onClick={() => navigate('/ai-assessment')}
             aria-describedby={blocker ? 'continue-blocker' : undefined}
-            className="rounded-xl bg-blue-600 px-6 py-3 font-bold text-white shadow hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-600 disabled:shadow-none cursor-pointer">
+            className="bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] px-7 py-3 font-extrabold text-sm uppercase tracking-wider text-slate-950 hover:bg-[#facc15] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] transition disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none cursor-pointer">
             Continue to AI assessment →
           </button>
-          {blocker && <p id="continue-blocker" className="text-right text-sm text-gray-600">{blocker}</p>}
+          {blocker && <p id="continue-blocker" className="text-right text-sm font-medium text-slate-600">{blocker}</p>}
         </div>
       </div>
     </div>
