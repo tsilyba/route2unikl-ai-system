@@ -100,6 +100,14 @@ describe('production registration is closed (M6-4 P0A)', () => {
     assert.ok(linkAt > login.indexOf('{REGISTRATION_OFFERED ? (') && linkAt < login.indexOf(') : ('));
   });
 
+  test('the landing page leads to registration only when a registration path exists, otherwise to sign-in', () => {
+    const landing = readFileSync(new URL('../pages/LandingPage.jsx', import.meta.url), 'utf8');
+    assert.match(landing, /const REGISTRATION_OFFERED = registrationPlan\(capabilities\) !== REGISTRATION_PLANS\.unavailable;/);
+    assert.equal((landing.match(/'\/register'/g) || []).length, 1, 'one registration target, inside the REGISTRATION_OFFERED choice');
+    assert.match(landing, /navigate\(REGISTRATION_OFFERED \? '\/register' : '\/login'\)/);
+    assert.ok(!/to="\/register"/.test(landing), 'no unconditional registration link');
+  });
+
   test('a direct visit to /register is refused by the page itself (submit disabled, notice shown, no call made)', () => {
     const register = readFileSync(new URL('../pages/auth/Register.jsx', import.meta.url), 'utf8');
     assert.match(register, /const REGISTRATION_UNAVAILABLE = REGISTRATION_PLAN === REGISTRATION_PLANS\.unavailable;/);

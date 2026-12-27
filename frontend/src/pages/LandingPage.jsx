@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { auth } from '../firebase';
+import { auth, capabilities } from '../firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import { hasAdminClaim, ADMIN_HOME, STUDENT_HOME } from '../utils/adminClaims';
+import { REGISTRATION_PLANS, registrationPlan } from '../utils/environmentCapabilities';
 import uniklRobotImg from '../assets/avatars/UniklRobot.png';
+
+// The same rule as the Login page: offer registration only where this environment has a registration path
+// (none in production since M6-4 P0A); otherwise the call to action leads to sign-in.
+const REGISTRATION_OFFERED = registrationPlan(capabilities) !== REGISTRATION_PLANS.unavailable;
 
 const FOCUS = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2';
 
@@ -304,10 +309,10 @@ const LandingPage = () => {
 
           <button
             type="button"
-            onClick={() => navigate('/register')}
+            onClick={() => navigate(REGISTRATION_OFFERED ? '/register' : '/login')}
             className={`self-start md:self-center shrink-0 px-7 py-3.5 bg-[#f5b935] border-2 border-slate-900 shadow-[3px_3px_0_#0f172a] text-sm font-extrabold uppercase tracking-wider text-slate-950 hover:bg-[#facc15] hover:translate-x-[1px] hover:translate-y-[1px] hover:shadow-[2px_2px_0_#0f172a] transition cursor-pointer ${FOCUS}`}
           >
-            Create Free Account
+            {REGISTRATION_OFFERED ? 'Create Free Account' : 'Sign In'}
           </button>
         </div>
       </section>
