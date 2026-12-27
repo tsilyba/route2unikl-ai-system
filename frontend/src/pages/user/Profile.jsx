@@ -7,6 +7,7 @@ import { authFetch } from '../../utils/apiClient';
 import { SELF_DELETE_TEXT, describeReauthError, requestOwnAccountDeletion } from '../../utils/selfDeletion';
 import { canRequestSelfDeletion } from '../../utils/environmentCapabilities';
 import { saveProfileEdits } from '../../utils/profileEdit';
+import { emailVerificationBadge, emailVerificationState } from '../../utils/emailVerification';
 import avatarCatalog from '../../assets/avatars/avatars.json';
 import aviatorImg from '../../assets/avatars/aviator.jpeg';
 import digitalCreatorImg from '../../assets/avatars/digital_creator.jpeg';
@@ -205,6 +206,8 @@ const Profile = () => {
   };
 
   const displayName = userData.name?.trim() || user?.email || 'Student';
+  // Only what Firebase Authentication reports (User.emailVerified); no badge while it is unknown.
+  const emailBadge = emailVerificationBadge(emailVerificationState(user));
   const initials = displayName
     .split(/[\s@._-]+/)
     .filter(Boolean)
@@ -473,9 +476,16 @@ const Profile = () => {
                     className="flex-1 min-w-0 bg-transparent text-slate-600 text-sm sm:text-base font-medium outline-none cursor-not-allowed"
                     value={user.email}
                   />
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-50 border border-emerald-700 text-emerald-800 text-xs font-extrabold shrink-0">
-                    <span aria-hidden="true">✓</span> Verified
-                  </span>
+                  {emailBadge?.tone === 'verified' && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-emerald-50 border border-emerald-700 text-emerald-800 text-xs font-extrabold shrink-0">
+                      <span aria-hidden="true">✓</span> {emailBadge.label}
+                    </span>
+                  )}
+                  {emailBadge?.tone === 'unverified' && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-amber-50 border border-amber-700 text-amber-900 text-xs font-extrabold shrink-0">
+                      {emailBadge.label}
+                    </span>
+                  )}
                 </div>
               </div>
 
