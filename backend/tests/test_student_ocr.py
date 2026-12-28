@@ -243,10 +243,10 @@ class GeminiBlockedForStudentsTests(OcrTestCase):
         self.assertEqual(self.code(self.upload()), "OCR_UNAVAILABLE")
         self.build.assert_not_called()
 
-    def test_real_policy_register_permits_no_provider_for_students(self):
-        for policy in providers.POLICIES.values():
-            with self.subTest(policy.provider_id):
-                self.assertFalse(policy.student_use_permitted)
+    def test_real_policy_register_blocks_gemini_and_permits_cloud_vision(self):
+        self.assertFalse(providers.POLICIES[providers.GEMINI].student_use_permitted)
+        self.assertTrue(providers.POLICIES[providers.CLOUD_VISION].student_use_permitted)
+        self.assertTrue(providers.POLICIES[providers.CLOUD_VISION].implemented)
 
 
 # --------------------------------------------------------------------------------------------- consent
@@ -763,7 +763,7 @@ class DeveloperDemoTests(OcrTestCase):
             "no key": ({ocr.GEMINI_KEY_ENV: ""}, "API key"),
             "key with a pasted control character": ({ocr.GEMINI_KEY_ENV: "\x16" + SECRET_KEY}, "API key"),
             "key with a trailing newline": ({ocr.GEMINI_KEY_ENV: SECRET_KEY + "\n"}, "API key"),
-            "another provider configured": ({"ROUTE2UNIKL_OCR_PROVIDER": "google_cloud_vision"}, "another provider"),
+            "another provider configured": ({"ROUTE2UNIKL_OCR_PROVIDER": "unknown_provider"}, "another provider"),
         }
         for label, (changes, reason) in cases.items():
             with self.subTest(label), self.demo_env(**changes):

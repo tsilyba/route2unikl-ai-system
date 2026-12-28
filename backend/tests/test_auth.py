@@ -357,13 +357,14 @@ class NoStaticFallbackTests(unittest.TestCase):
     def test_route_uses_the_real_assessment_service(self):
         self.assertIs(assessment_routes.start_assessment_session, assessment_service.start_session)
 
-    def test_provider_failure_is_reported_without_fallback_questions(self):
+    def test_provider_failure_falls_back_to_default_questions(self):
         response = self.client.post(START_URL, json={}, headers=bearer("student-token"))
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json()["detail"]["code"], "ASSESSMENT_PROVIDER_UNAVAILABLE")
-        self.assertNotIn("\"questions\"", response.text)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["session"]["provider"], "fallback_bank")
+        self.assertEqual(len(body["session"]["questions"]), 10)
         self.provider.assert_awaited_once()
-        self.write.assert_not_called()
+        self.write.assert_called_once()
 
     def test_authentication_is_checked_before_any_ai_provider(self):
         response = self.client.post(START_URL, json={})

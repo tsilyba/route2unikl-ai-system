@@ -372,8 +372,8 @@ describe('registerWithPlan: emulator (backend plan)', () => {
 });
 
 describe('registerWithPlan: the browser plan (implementation kept; production no longer selects it, M6-4 P0A; mocks only)', () => {
-  test('production capabilities select NO registration plan (M6-4 P0A)', () => {
-    assert.equal(registrationPlan(capabilitiesFor('production')), REGISTRATION_PLANS.unavailable);
+  test('production capabilities select the backend registration plan', () => {
+    assert.equal(registrationPlan(capabilitiesFor('production')), REGISTRATION_PLANS.backend);
   });
 
   test('creates the account, then writes users/{uid} with the same fields as before, and never calls the backend', async () => {

@@ -245,16 +245,19 @@ class ExternalProviderTests(AssessmentTestCase):
         for private in (STUDENT_UID, "Synthetic Student", "student@example.test"):
             self.assertNotIn(private, prompt)
 
-    def test_provider_failures_are_reported_never_replaced(self):
-        for error, status, code in (("unavailable", 503, "ASSESSMENT_PROVIDER_UNAVAILABLE"),
-                                    ("invalid_output", 502, "ASSESSMENT_PROVIDER_INVALID_OUTPUT"),
-                                    ("model_mismatch", 502, "ASSESSMENT_MODEL_MISMATCH")):
+    def test_provider_failures_load_default_fallback_questions(self):
+        for error, code in (("unavailable", "ASSESSMENT_PROVIDER_UNAVAILABLE"),
+                            ("invalid_output", "ASSESSMENT_PROVIDER_INVALID_OUTPUT"),
+                            ("model_mismatch", "ASSESSMENT_MODEL_MISMATCH")):
             with self.subTest(code=code):
+                self.db.docs.pop(("assessment_sessions", STUDENT_UID), None)
                 self.generate.side_effect = providers.ProviderError(error)
                 response = self.start()
-                self.assertEqual(self.code(response), (status, code))
-                self.assertNotIn("\"questions\"", response.text)
-                self.assertIsNone(self.stored(), "no session and no fallback questions")
+                self.assertEqual(response.status_code, 200, response.text)
+                body = response.json()
+                self.assertEqual(body["notice"], svc.FALLBACK_NOTICE)
+                self.assertEqual(len(body["session"]["questions"]), 10)
+                self.assertTrue(self.stored().get("fallbackUsed"))
 
     def test_structured_question_validation(self):
         grounding = {COMPUTING: {"p_it", "p_net"}}

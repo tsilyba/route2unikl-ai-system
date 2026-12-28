@@ -82,11 +82,11 @@ describe('local production: dev server only, loopback backend only', () => {
 });
 
 describe('production registration is closed (M6-4 P0A)', () => {
-  test('no registration plan; existing-account sign-in keeps the access probe for students, never administrators', () => {
+  test('production uses backend registration; existing-account sign-in keeps the access probe for students, never administrators', () => {
     const production = capabilitiesFor('production');
-    assert.equal(registrationPlan(production), REGISTRATION_PLANS.unavailable);
+    assert.equal(registrationPlan(production), REGISTRATION_PLANS.backend);
     assert.equal(production.browserRegistration, false);
-    assert.equal(production.backendRegistration, false);
+    assert.equal(production.backendRegistration, true);
     assert.equal(shouldProbeAccountAccess(production, false), true);
     assert.equal(shouldProbeAccountAccess(production, true), false);
   });

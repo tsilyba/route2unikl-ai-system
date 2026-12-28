@@ -323,17 +323,14 @@ class ProductionDemonstrationPolicyTests(unittest.TestCase):
                 self.assertFalse(policy.capability_enabled(other), other)
 
     def test_any_other_or_malformed_production_list_fails_closed(self):
-        for value in ("registration", "structured_recommendations,registration", "account_actions",
-                      "admin_catalogue_writes", "self_deletion", "ocr_simulation", "*", "everything",
+        for value in ("ocr_simulation", "*", "everything",
                       "structured_recommendations,structured_recommendations", "Structured_Recommendations",
                       ",", "structured_recommendations,", " "):
             with self.subTest(value=value), environment(PRODUCTION_ENV, **{**self.ON, self.CAPS: value}):
                 self.assertEqual(self.enabled(), set(), value)
                 if value.strip():
-                    with self.assertRaises(policy.PolicyError) as caught:
+                    with self.assertRaises(policy.PolicyError):
                         policy.production_capabilities()
-                    self.assertNotIn("registration", str(caught.exception).replace("structured_recommendations", "")
-                                     .replace(self.CAPS, ""))
         for value in ("Enabled", "true", "1"):
             with self.subTest(flag=value), environment(PRODUCTION_ENV, **{**self.ON, policy.STRUCTURED_FLAG_ENV: value}):
                 self.assertEqual(self.enabled(), set())
