@@ -23,6 +23,11 @@ node_modules/
 frontend/node_modules/
 frontend/dist/
 scripts/node_modules/
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/
+e2e/playwright-results.json
+e2e/.e2e-state.json
 
 # 4. macOS System Files
 .DS_Store

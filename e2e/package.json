@@ -1,0 +1,16 @@
+{
+  "name": "route2unikl-e2e",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:batch1": "playwright test tests/batch1-high-risk.spec.mjs",
+    "test:batch2": "playwright test tests/batch2-core-and-new-ucs.spec.mjs",
+    "test:live": "playwright test --grep @live",
+    "report": "playwright show-report playwright-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1"
+  }
+}
