@@ -117,7 +117,7 @@ async def generate(provider_id: str, model: str, prompt: str) -> Tuple[Dict[str,
     key = os.environ.get(policy.key_env or "", "")
     if provider_id == OPENAI:
         url, headers = OPENAI_ENDPOINT, {"Authorization": f"Bearer {key}"}
-        body = {"model": model, "temperature": 0.4, "response_format": {"type": "json_object"},
+        body = {"model": model, "response_format": {"type": "json_object"},
                 "messages": [{"role": "system", "content": "Return only one JSON object that follows the instructions."},
                              {"role": "user", "content": prompt}]}
     elif provider_id == OLLAMA:

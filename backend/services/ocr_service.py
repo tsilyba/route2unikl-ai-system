@@ -254,6 +254,8 @@ def build_provider(provider_id: str):
     """The provider client for an enabled provider (credentials read from the server environment only)."""
     if provider_id == providers.GEMINI:
         return providers.gemini_from_environment(timeout_seconds=PROVIDER_TIMEOUT_SECONDS)
+    if provider_id == providers.CLOUD_VISION:
+        return providers.cloud_vision_from_environment(timeout_seconds=PROVIDER_TIMEOUT_SECONDS)
     raise providers.OcrProviderError(providers.PROVIDER_NOT_CONFIGURED)
 
 

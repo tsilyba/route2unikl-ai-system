@@ -39,6 +39,8 @@ export const APP_CHECK_DEBUG_TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]
 // M6-4 P0A: LOCAL PRODUCTION — the Vite dev server (never a build, never a hosted site) against the REAL production
 // project with the backend on a loopback address (FYP demonstration). Only the API address rule changes.
 export const LOCAL_PRODUCTION_VARIABLE = 'VITE_ROUTE2UNIKL_LOCAL_PRODUCTION';
+export const PRODUCTION_APP_CHECK_SITE_KEY_VARIABLE = 'VITE_PRODUCTION_APP_CHECK_SITE_KEY';
+export const LOCAL_PRODUCTION_DEBUG_TOKEN_VARIABLE = 'VITE_LOCAL_PRODUCTION_APP_CHECK_DEBUG_TOKEN';
 
 export const EMULATOR_ENVIRONMENT = 'emulator';
 export const STAGING_ENVIRONMENT = 'staging';
@@ -73,8 +75,12 @@ export const STAGING_OPTIONAL_VARIABLES = Object.freeze([
   STAGING_APP_CHECK_SITE_KEY_VARIABLE, LOCAL_STAGING_VARIABLE, LOCAL_STAGING_DEBUG_TOKEN_VARIABLE,
 ]);
 
-// Optional production variables (M6-4 P0A); emulator and staging modes refuse them.
-export const PRODUCTION_OPTIONAL_VARIABLES = Object.freeze([LOCAL_PRODUCTION_VARIABLE]);
+// Optional production variables (M6-4 P0A + App Check); emulator and staging modes refuse them.
+export const PRODUCTION_OPTIONAL_VARIABLES = Object.freeze([
+  LOCAL_PRODUCTION_VARIABLE,
+  PRODUCTION_APP_CHECK_SITE_KEY_VARIABLE,
+  LOCAL_PRODUCTION_DEBUG_TOKEN_VARIABLE,
+]);
 
 /** True for a local production configuration in the dev server (validated by resolveFirebaseEnvironment). */
 export const isLocalProduction = (env) => env?.[ENVIRONMENT_VARIABLE] === PRODUCTION_ENVIRONMENT

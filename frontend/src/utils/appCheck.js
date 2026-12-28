@@ -21,9 +21,13 @@ import {
   APP_CHECK_DEBUG_TOKEN_PATTERN,
   APP_CHECK_SITE_KEY_PATTERN,
   EMULATOR_ENVIRONMENT,
+  LOCAL_PRODUCTION_DEBUG_TOKEN_VARIABLE,
   LOCAL_STAGING_DEBUG_TOKEN_VARIABLE,
+  PRODUCTION_APP_CHECK_SITE_KEY_VARIABLE,
+  PRODUCTION_ENVIRONMENT,
   STAGING_APP_CHECK_SITE_KEY_VARIABLE,
   STAGING_ENVIRONMENT,
+  isLocalProduction,
   isLocalStaging,
 } from './firebaseEnvironment.js';
 
@@ -48,7 +52,15 @@ export const appCheckSettings = (env, environment) => {
       ? token : null;
     return Object.freeze({ required: true, siteKey, debugToken });
   }
-  // Production, or no valid environment: a token is required and none can be obtained (fail closed).
+  if (environment === PRODUCTION_ENVIRONMENT) {
+    const key = env?.[PRODUCTION_APP_CHECK_SITE_KEY_VARIABLE];
+    const siteKey = typeof key === 'string' && APP_CHECK_SITE_KEY_PATTERN.test(key) ? key : null;
+    const token = env?.[LOCAL_PRODUCTION_DEBUG_TOKEN_VARIABLE];
+    const debugToken = isLocalProduction(env) && typeof token === 'string' && APP_CHECK_DEBUG_TOKEN_PATTERN.test(token)
+      ? token : null;
+    return Object.freeze({ required: true, siteKey, debugToken });
+  }
+  // No valid environment: a token is required and none can be obtained (fail closed).
   return Object.freeze({ required: true, siteKey: null, debugToken: null });
 };
 

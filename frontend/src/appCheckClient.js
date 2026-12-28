@@ -10,7 +10,7 @@ import { auth, firebaseEnvironment } from './firebase';
 import { ReCaptchaEnterpriseProvider, getToken, initializeAppCheck } from 'firebase/app-check';
 import { appCheckSettings, createAppCheckTokenSource } from './utils/appCheck';
 
-const settings = appCheckSettings(__ROUTE2UNIKL_BROWSER_ENV__, firebaseEnvironment);
+const settings = appCheckSettings({ ...__ROUTE2UNIKL_BROWSER_ENV__, DEV: import.meta.env.DEV }, firebaseEnvironment);
 
 export const appCheck = Object.freeze({
   required: settings.required,

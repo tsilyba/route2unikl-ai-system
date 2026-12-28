@@ -381,9 +381,6 @@ const Profile = () => {
                 <span aria-hidden="true">›</span>
               </button>
 
-              <p className="text-xs text-slate-500 max-w-sm">
-                Avatar preview is saved in this browser only until <code className="font-mono">avatarId</code> is enabled in Firestore rules.
-              </p>
             </div>
           </div>
         </section>
